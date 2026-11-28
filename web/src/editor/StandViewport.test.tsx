@@ -91,6 +91,25 @@ describe("просмотр экрана «Анимация»: мышь над м
 
     vi.mocked(engine.motion_bone_at).mockReturnValue(undefined);
     fireEvent.pointerDown(overlay(), { button: 0, clientX: 400, clientY: 400, pointerId: 1 });
+    fireEvent.pointerUp(overlay(), { button: 0, pointerId: 1 });
+    expect(screen.getByLabelText("кость").textContent).toBe("нет");
+  });
+
+  it("левая кнопка мимо модели вращает вид и не снимает выбор; щелчок без движения снимает", () => {
+    vi.mocked(engine.motion_bone_at).mockReturnValue(1);
+    open();
+    fireEvent.pointerDown(overlay(), { button: 0, clientX: 40, clientY: 50, pointerId: 1 });
+    expect(screen.getByLabelText("кость").textContent).toBe("Spine");
+
+    vi.mocked(engine.motion_bone_at).mockReturnValue(undefined);
+    fireEvent.pointerDown(overlay(), { button: 0, clientX: 400, clientY: 400, pointerId: 1 });
+    fireEvent.pointerMove(overlay(), { clientX: 430, clientY: 420, pointerId: 1 });
+    expect(engine.motion_turn).toHaveBeenCalledWith(30, 20);
+    fireEvent.pointerUp(overlay(), { button: 0, pointerId: 1 });
+    expect(screen.getByLabelText("кость").textContent).toBe("Spine");
+
+    fireEvent.pointerDown(overlay(), { button: 0, clientX: 400, clientY: 400, pointerId: 1 });
+    fireEvent.pointerUp(overlay(), { button: 0, pointerId: 1 });
     expect(screen.getByLabelText("кость").textContent).toBe("нет");
   });
 

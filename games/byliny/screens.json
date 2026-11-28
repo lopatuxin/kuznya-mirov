@@ -1,0 +1,65 @@
+{
+  "ui_reference": [1600, 900],
+  "world_elements": [
+    {"kind":"bar","for":{"has":["enemy"],"without":["boss"]},"anchor":"top","offset":[0,-0.2],"size":[0.95,0.09],"value":"health","max":"max_health","color":"#c65748","back_color":"#151a17dd"},
+    {"kind":"bar","for":{"has":["boss"]},"anchor":"top","offset":[0,-0.22],"size":[2.35,0.13],"value":"health","max":"max_health","color":"#cf6849","back_color":"#151a17dd"},
+    {"kind":"label","for":{"has":["boss"]},"anchor":"top","offset":[0,-0.56],"size":[2.6,0.43],"text":"{title}","font":"ui","align":"center","color":"#ffe3ac"},
+    {"kind":"label","for":{"has":["loot"]},"anchor":"top","offset":[0,-0.34],"size":[4.4,0.39],"text":"{title}","font":"ui","align":"center","color":"#ffe3ac"}
+  ],
+  "screens": [
+    {
+      "name": "game",
+      "world_runs": true,
+      "keys": { "Escape": ["show_screen", "pause"] },
+      "elements": [
+        {"kind":"panel","anchor":"top_left","offset":[28,26],"size":[555,106],"color":"#172521eb"},
+        {"kind":"panel","anchor":"top_left","offset":[28,26],"size":[4,106],"color":"#c2935f"},
+        {"kind":"label","anchor":"top_left","offset":[52,40],"size":[505,37],"text":"Калинов мост","font":"ui","font_size":34,"color":"#f6e6c5","align":"left"},
+        {"kind":"label","anchor":"top_left","offset":[54,84],"size":[507,28],"text":"{stage_text}","font":"ui","font_size":21,"color":"#c6c1a6","align":"left","for":{"has":["hero"]}},
+        {"kind":"panel","anchor":"bottom","offset":[0,23],"size":[1220,100],"color":"#172521eb"},
+        {"kind":"panel","anchor":"bottom","offset":[0,121],"size":[1220,2],"color":"#a1815a"},
+        {"kind":"panel","anchor":"bottom","offset":[-303,39],"size":[1,70],"color":"#677367"},
+        {"kind":"panel","anchor":"bottom","offset":[329,39],"size":[1,70],"color":"#677367"},
+        {"kind":"label","anchor":"bottom","offset":[-458,78],"size":[250,30],"text":"Здоровье {health}/{max_health}","font":"ui","font_size":20,"color":"#f6e6c5","align":"left","for":{"has":["hero"]}},
+        {"kind":"bar","anchor":"bottom","offset":[-452,66],"size":[260,9],"value":"health","max":"max_health","color":"#bd6153","back_color":"#0c1714","for":{"has":["hero"]}},
+        {"kind":"label","anchor":"bottom","offset":[-458,40],"size":[250,21],"text":"Уровень {level}  ·  Опыт {xp}/{xp_goal}","font":"ui","font_size":16,"color":"#c6c1a6","align":"left","for":{"has":["hero"]}},
+        {"kind":"bar","anchor":"bottom","offset":[-452,31],"size":[260,5],"value":"xp","max":"xp_goal","color":"#d3a468","back_color":"#0c1714","for":{"has":["hero"]}},
+        {"kind":"label","anchor":"bottom","offset":[12,78],"size":[578,27],"text":"ЛКМ · бежать / бить     F · широкий удар     Пробел · рывок","font":"ui","font_size":19,"color":"#f6e6c5","align":"center"},
+        {"kind":"label","anchor":"bottom","offset":[12,46],"size":[578,25],"text":"Q · зелье     E · подобрать     I · сумка     Esc · пауза","font":"ui","font_size":18,"color":"#c6c1a6","align":"center"},
+        {"kind":"label","anchor":"bottom","offset":[474,78],"size":[245,30],"text":"Зелья {potions}  ·  Ярость {rage}","font":"ui","font_size":20,"color":"#f6e6c5","align":"left","for":{"has":["hero"]}},
+        {"kind":"bar","anchor":"bottom","offset":[472,66],"size":[248,7],"value":"rage","max":"max_rage","color":"#e5ab64","back_color":"#0c1714","for":{"has":["hero"]}},
+        {"kind":"label","anchor":"bottom","offset":[474,38],"size":[245,23],"text":"{skill_text}","font":"ui","font_size":17,"color":"#c6c1a6","align":"left","for":{"has":["hero"]}},
+        {"kind":"label","anchor":"bottom","offset":[0,141],"size":[1040,38],"text":"{status_text}","font":"ui","font_size":25,"color":"#f6e6c5","align":"center","for":{"has":["hero"],"without":["hero_dead"]}},
+        {"kind":"label","anchor":"bottom","offset":[0,182],"size":[750,30],"text":"{loot_text}","font":"ui","font_size":22,"color":"#ffe3ac","align":"center","for":{"has":["hero"],"without":["bag_open","hero_dead"]}},
+        {"kind":"panel","anchor":"top_right","offset":[28,26],"size":[425,148],"color":"#172521eb","for":{"has":["hero","bag_open"]}},
+        {"kind":"panel","anchor":"top_right","offset":[28,26],"size":[425,3],"color":"#c2935f","for":{"has":["hero","bag_open"]}},
+        {"kind":"label","anchor":"top_right","offset":[50,40],"size":[380,32],"text":"Походная сумка","font":"ui","font_size":28,"color":"#f6e6c5","align":"left","for":{"has":["hero","bag_open"]}},
+        {"kind":"label","anchor":"top_right","offset":[50,78],"size":[380,47],"text":"{loot_text}","font":"ui","font_size":19,"color":"#f6e6c5","align":"left","for":{"has":["hero","bag_open"]},"wrap":true},
+        {"kind":"label","anchor":"top_right","offset":[50,127],"size":[380,34],"text":"1 · надеть     2 · след. вещь     I · закрыть","font":"ui","font_size":17,"color":"#c6c1a6","align":"left","for":{"has":["hero","bag_open"]}},
+        {"kind":"panel","anchor":"top_right","offset":[28,197],"size":[425,106],"color":"#172521eb","for":{"has":["hero","bag_open"]}},
+        {"kind":"label","anchor":"top_right","offset":[50,209],"size":[380,26],"text":"Снаряжение","font":"ui","font_size":22,"color":"#f6e6c5","align":"left","for":{"has":["hero","bag_open"]}},
+        {"kind":"label","anchor":"top_right","offset":[50,244],"size":[380,49],"text":"{gear_text}","font":"ui","font_size":18,"color":"#c6c1a6","align":"left","for":{"has":["hero","bag_open"]},"wrap":true},
+        {"kind":"panel","anchor":"center","offset":[0,-15],"size":[540,193],"color":"#172521eb","for":{"has":["hero","hero_dead"]}},
+        {"kind":"panel","anchor":"center","offset":[0,-111],"size":[540,3],"color":"#c2935f","for":{"has":["hero","hero_dead"]}},
+        {"kind":"label","anchor":"center","offset":[0,-65],"size":[490,46],"text":"Герой пал","font":"ui","font_size":38,"color":"#f6e6c5","align":"center","for":{"has":["hero","hero_dead"]}},
+        {"kind":"label","anchor":"center","offset":[0,-14],"size":[490,32],"text":"Нажми R, чтобы начать бой снова","font":"ui","font_size":22,"color":"#c6c1a6","align":"center","for":{"has":["hero","hero_dead"]}},
+        {"kind":"button","anchor":"center","offset":[0,44],"size":[267,45],"text":"Начать новый поход","font":"ui","font_size":22,"text_color":"#f6e6c5","color":"#3d5144","color_hover":"#4b6454","color_pressed":"#283e33","on_click":["new_game","game"],"for":{"has":["hero","hero_dead"]}},
+        {"kind":"button","anchor":"top_right","offset":[28,26],"size":[254,48],"text":"Повторить поход","font":"ui","font_size":22,"text_color":"#221a13","color":"#dbb27c","color_hover":"#ebc794","color_pressed":"#bb8e59","on_click":["new_game","game"],"for":{"has":["hero","run_won"],"without":["bag_open"]}}
+      ]
+    },
+    {
+      "name": "pause",
+      "world_runs": false,
+      "keys": { "Escape": ["resume"] },
+      "elements": [
+        {"kind":"panel","anchor":"center","offset":[0,0],"size":[7000,5000],"color":"#0f1916ac"},
+        {"kind":"panel","anchor":"center","offset":[0,0],"size":[510,322],"color":"#172521eb"},
+        {"kind":"panel","anchor":"center","offset":[0,-160],"size":[510,3],"color":"#c2935f"},
+        {"kind":"label","anchor":"center","offset":[0,-100],"size":[445,60],"text":"Пауза","font":"ui","font_size":48,"color":"#f6e6c5","align":"center"},
+        {"kind":"button","anchor":"center","offset":[0,-27],"size":[320,52],"text":"Продолжить","font":"ui","font_size":22,"text_color":"#221a13","color":"#dbb27c","color_hover":"#ebc794","color_pressed":"#bb8e59","on_click":["resume"]},
+        {"kind":"button","anchor":"center","offset":[0,40],"size":[320,52],"text":"Начать новый поход","font":"ui","font_size":22,"text_color":"#f6e6c5","color":"#3d5144","color_hover":"#4b6454","color_pressed":"#283e33","on_click":["new_game","game"]},
+        {"kind":"button","anchor":"center","offset":[0,107],"size":[320,52],"text":"К списку игр","font":"ui","font_size":22,"text_color":"#f6e6c5","color":"#3d5144","color_hover":"#4b6454","color_pressed":"#283e33","on_click":["exit"]}
+      ]
+    }
+  ]
+}

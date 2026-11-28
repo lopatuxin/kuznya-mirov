@@ -19,7 +19,6 @@ export type StandOverlayFrame = {
 };
 
 const RING_COLORS = ["#ff6b6b", "#6bd68a", "#6bb2ff"] as const;
-const JOINT_COLOR = "rgba(230, 233, 239, 0.4)";
 const SELECTED_COLOR = "#5ab0ff";
 
 function shifted(point: CanvasPoint, offset: CanvasPoint): CanvasPoint {
@@ -43,8 +42,8 @@ function drawRing(context: CanvasRenderingContext2D, ring: readonly MaybePoint[]
 }
 
 /**
- * Что редактор рисует поверх просмотра движка — «Анимация», требования 10–11: суставы, кость, выбранная щелчком, и кольца
- * её поворота. Саму модель рисует движок.
+ * Что редактор рисует поверх просмотра движка — «Анимация», требования 10–11: кость, выбранная щелчком, и кольца
+ * её поворота. Суставы точками не рисуются: они мешали смотреть модель. Саму модель рисует движок.
  */
 export function drawStandOverlay(context: CanvasRenderingContext2D, frame: StandOverlayFrame): void {
   const { pose, bones, selectedBone, rings, activeRing, offset, pixelRatio } = frame;
@@ -52,15 +51,6 @@ export function drawStandOverlay(context: CanvasRenderingContext2D, frame: Stand
   context.scale(pixelRatio, pixelRatio);
   context.lineCap = "round";
   context.lineJoin = "round";
-
-  context.fillStyle = JOINT_COLOR;
-  for (const point of pose.points) {
-    if (!point) continue;
-    const [x, y] = shifted(point, offset);
-    context.beginPath();
-    context.arc(x, y, 2.5, 0, Math.PI * 2);
-    context.fill();
-  }
 
   const selected = selectedBone === null ? null : pose.points[selectedBone];
   if (selectedBone !== null && selected) {

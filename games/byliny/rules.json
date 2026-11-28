@@ -1,0 +1,6 @@
+{
+  "rules": [
+    { "kind": "check", "for": { "has": ["hero"] }, "do": [["run", "byliny_step"]] },
+    { "kind": "walk", "for": { "has": ["fighter"] }, "avoid": { "has": ["obstacle"] } }
+  ]
+}

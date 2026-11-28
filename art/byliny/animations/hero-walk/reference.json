@@ -1,0 +1,18 @@
+{
+  "source": "https://commons.wikimedia.org/wiki/File:A-novel-walking-speed-estimation-scheme-and-its-application-to-treadmill-control-for-gait-1743-0003-9-62-S1.ogv",
+  "title": "A novel walking speed estimation scheme and its application to treadmill control for gait rehabilitation (Yoon et al., 2012, BioMedical Engineering OnLine 9:62), supplemental video S1",
+  "license": "CC BY 2.0",
+  "local_copy": "source/gait-treadmill.ogv",
+  "segment_s": [30, 36],
+  "segment_reason": "постоянная скорость дорожки 1.0 м/с, свободный мах руками, боковая неподвижная камера",
+  "subject": "человек на беговой дорожке, вид сбоку, шаг на месте; голова вне кадра",
+  "approved_by_owner": "подверждаю видео",
+  "approved_at": "2026-11-28",
+  "scope": "мах руками и темп цикла ходьбы героя «За Калиновым мостом» (движение ходьба_героя)",
+  "limits": [
+    "голова вне кадра — наклон головы и взгляд не измерялись",
+    "разрешение 640x480 — углы суставов с погрешностью ±4-6°",
+    "дальняя рука большей частью закрыта корпусом — её мах принят зеркальным ближней",
+    "телосложение субъекта стройнее героя — амплитуды переносились как углы, не как позиции"
+  ]
+}

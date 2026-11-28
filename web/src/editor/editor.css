@@ -2285,6 +2285,12 @@ body.is-resizing-panel {
   font-size: 12.5px;
 }
 
+.stand-viewport__hint {
+  margin-left: auto;
+  color: var(--editor-text-faint);
+  font-size: 12px;
+}
+
 .stand-viewport__overlay {
   position: absolute;
   top: var(--stand-toolbar-height);
