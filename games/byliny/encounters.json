@@ -1,0 +1,90 @@
+{
+  "waves": [
+    {
+      "trigger_y": 50.4,
+      "route": "Лесная тропа · Идите на север",
+      "title": "1/3 · Упыри на тропе",
+      "spawns": [
+        { "foe": "upyr", "x": 29.3, "y": 45.7, "loot": "flail" },
+        { "foe": "upyr", "x": 32.8, "y": 45.6 },
+        { "foe": "upyr", "x": 31.0, "y": 43.5 }
+      ]
+    },
+    {
+      "trigger_y": 39.7,
+      "route": "Тропа чиста · Идите на поляну",
+      "title": "2/3 · Стая на поляне",
+      "spawns": [
+        { "foe": "stray", "x": 28.1, "y": 38.0 },
+        { "foe": "stray", "x": 34.0, "y": 38.2 },
+        { "foe": "stray", "x": 27.1, "y": 36.0 },
+        { "foe": "stray", "x": 35.3, "y": 36.3 },
+        { "foe": "upyr", "x": 30.0, "y": 34.7 },
+        { "foe": "upyr", "x": 32.2, "y": 34.6 },
+        { "foe": "stray", "x": 24.5, "y": 34.3 },
+        { "foe": "stray", "x": 37.9, "y": 34.8 },
+        { "foe": "upyr", "x": 34.9, "y": 32.2 },
+        { "foe": "wood_ghoul", "x": 28.5, "y": 31.7, "loot": "wolf_coat" },
+        { "foe": "wood_ghoul", "x": 33.7, "y": 30.3 },
+        { "foe": "stray", "x": 24.7, "y": 30.6 },
+        { "foe": "stray", "x": 37.8, "y": 30.7 },
+        { "foe": "elder", "x": 31.1, "y": 28.6, "loot": "river_axe" }
+      ]
+    },
+    {
+      "trigger_y": 29.4,
+      "route": "Поляна чиста · Идите к мосту",
+      "title": "3/3 · Страж Калинова моста",
+      "spawns": [
+        { "foe": "guardian", "x": 31.0, "y": 24.9, "loot": "guard_mail" }
+      ]
+    }
+  ],
+  "foes": {
+    "upyr": {
+      "title": "Упырь", "color": "#8b5848", "size": 0.92, "height": 1.47,
+      "health": 28, "damage": 7, "xp": 8, "speed": 3.8, "reach": 1.28,
+      "windup": 23, "recovery": 53
+    },
+    "stray": {
+      "title": "Упырь", "color": "#805d4c", "size": 0.79, "height": 1.28,
+      "health": 21, "damage": 4, "xp": 3, "speed": 3.75, "reach": 1.16,
+      "windup": 27, "recovery": 57
+    },
+    "wood_ghoul": {
+      "title": "Лесной упырь", "color": "#7d526d", "size": 1.02, "height": 1.65,
+      "health": 35, "damage": 8, "xp": 8, "speed": 3.55, "reach": 1.39,
+      "windup": 25, "recovery": 55
+    },
+    "elder": {
+      "title": "Матёрый упырь", "color": "#94634c", "size": 1.21, "height": 1.91,
+      "health": 55, "damage": 12, "xp": 17, "speed": 3.25, "reach": 1.58,
+      "windup": 31, "recovery": 62
+    },
+    "guardian": {
+      "title": "Чудо-юдо", "color": "#9a4836", "size": 1.9, "height": 2.72,
+      "health": 168, "damage": 34, "xp": 43, "speed": 2.85, "reach": 3.18,
+      "windup": 59, "recovery": 66, "boss": true
+    }
+  },
+  "items": {
+    "club": { "title": "Дубинка", "slot": "weapon", "damage": 0, "sweep": 0 },
+    "coat": { "title": "Кафтан", "slot": "armor", "health": 0, "armor": 0 },
+    "flail": {
+      "title": "Кистень", "rarity": "Обычный", "color": "#e2cc97",
+      "slot": "weapon", "damage": 5, "sweep": 9
+    },
+    "wolf_coat": {
+      "title": "Волчья шуба", "rarity": "Необычная", "color": "#8ccfe3",
+      "slot": "armor", "health": 17, "armor": 1
+    },
+    "river_axe": {
+      "title": "Речной топор", "rarity": "Редкий", "color": "#bfa5ea",
+      "slot": "weapon", "damage": 11, "sweep": 3
+    },
+    "guard_mail": {
+      "title": "Кольчуга стража", "rarity": "Редкая", "color": "#bfa5ea",
+      "slot": "armor", "health": 8, "armor": 4
+    }
+  }
+}

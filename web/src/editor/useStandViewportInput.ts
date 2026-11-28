@@ -6,9 +6,11 @@ import type { AnimationStand } from "./useAnimationStand";
 
 /** Поправки пишутся с точностью до сотой градуса: разница меньше — кольцо не сдвинулось. */
 const ROUNDING = 0.005;
+/** Движение меньше этого — щелчок, а не перетаскивание: снимает выбор кости, а не вращает вид. */
+const CLICK_SLOP = 4;
 
 type Gesture =
-  | { kind: "rotate"; x: number; y: number }
+  | { kind: "rotate"; x: number; y: number; moved: number; deselect: boolean }
   | { kind: "ring"; axis: number; bone: number; boneName: string; phase: number; turn: BoneTurn; original: BoneTurn };
 
 export type StandViewportInput = {
@@ -28,7 +30,8 @@ export type StandViewportInput = {
 
 /**
  * Мышь над просмотром — «Анимация», требования 6 и 10: левая кнопка выбирает кость на модели или тянет кольцо её поворота,
- * правая вращает вид, колесо приближает. Точки считаются от холста движка, а не от холста поверх него.
+ * левая мимо модели и правая где угодно вращают вид, колесо приближает. Точки считаются от холста движка, а не от холста
+ * поверх него.
  *
  * `show_motion` собирает стенд заново и забывает хват кольца, поэтому кольцо тянется шагами: каждый шаг считает угол от
  * прежней точки на уже пересобранном стенде и прибавляет его к повороту кости.
@@ -87,6 +90,10 @@ export function useStandViewportInput(stand: AnimationStand, worldCanvasRef: Ref
     const gesture = gestureRef.current;
     gestureRef.current = null;
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (gesture?.kind === "rotate") {
+      if (gesture.deselect && gesture.moved < CLICK_SLOP) standRef.current.selectBone(null);
+      return;
+    }
     if (gesture?.kind !== "ring") return;
     const current = standRef.current;
     current.engine?.motion_ring_release();
@@ -104,7 +111,7 @@ export function useStandViewportInput(stand: AnimationStand, worldCanvasRef: Ref
       if (engine === null || info === null || point === null) return;
       if (event.button === 2) {
         event.currentTarget.setPointerCapture(event.pointerId);
-        gestureRef.current = { kind: "rotate", x: event.clientX, y: event.clientY };
+        gestureRef.current = { kind: "rotate", x: event.clientX, y: event.clientY, moved: 0, deselect: false };
         return;
       }
       if (event.button !== 0) return;
@@ -116,7 +123,13 @@ export function useStandViewportInput(stand: AnimationStand, worldCanvasRef: Ref
           return;
         }
       }
-      standRef.current.selectBone((engine.motion_bone_at(point[0], point[1]) as number | undefined) ?? null);
+      const bone = (engine.motion_bone_at(point[0], point[1]) as number | undefined) ?? null;
+      if (bone !== null) {
+        standRef.current.selectBone(bone);
+        return;
+      }
+      event.currentTarget.setPointerCapture(event.pointerId);
+      gestureRef.current = { kind: "rotate", x: event.clientX, y: event.clientY, moved: 0, deselect: true };
     },
     onPointerMove: (event) => {
       const { engine, selectedBone } = standRef.current;
@@ -125,7 +138,10 @@ export function useStandViewportInput(stand: AnimationStand, worldCanvasRef: Ref
       if (engine === null || point === null) return;
       if (gesture?.kind === "rotate") {
         isCameraMovedRef.current = true;
-        engine.motion_turn(event.clientX - gesture.x, event.clientY - gesture.y);
+        const dx = event.clientX - gesture.x;
+        const dy = event.clientY - gesture.y;
+        gesture.moved += Math.abs(dx) + Math.abs(dy);
+        engine.motion_turn(dx, dy);
         gesture.x = event.clientX;
         gesture.y = event.clientY;
       } else if (gesture?.kind === "ring") {

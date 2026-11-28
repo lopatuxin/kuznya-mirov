@@ -28,7 +28,7 @@ type StandViewportProps = {
 
 /**
  * Середина экрана «Анимация» — «Редактор», «Анимация», требования 6–7, 10–12: кнопки видов над просмотром,
- * текст ошибки `motions.json`, рисование поверх модели (суставы, кость, кольца поворота) и шкала под ним. Модель на холсте
+ * текст ошибки `motions.json`, рисование поверх модели (выбранная кость, кольца поворота) и шкала под ним. Модель на холсте
  * рисует движок, а что с ней можно сделать мышью, решает `useStandViewportInput`.
  */
 export function StandViewport({ stand, worldCanvasRef, boneName, projectErrorLines, isEditable }: StandViewportProps): React.JSX.Element {
@@ -39,7 +39,7 @@ export function StandViewport({ stand, worldCanvasRef, boneName, projectErrorLin
   const { engine, info } = stand;
   const errorLines = [...projectErrorLines, ...(stand.error === null ? [] : stand.error.split("\n"))];
 
-  // Кадр страницы: движение идёт вперёд, движок ставит позу, поверх неё рисуются суставы и кольца.
+  // Кадр страницы: движение идёт вперёд, движок ставит позу, поверх неё рисуются выбранная кость и кольца.
   useEffect(() => {
     const overlay = overlayRef.current;
     const world = worldCanvasRef.current;
@@ -114,6 +114,7 @@ export function StandViewport({ stand, worldCanvasRef, boneName, projectErrorLin
             </button>
           ))}
         </div>
+        <span className="stand-viewport__hint">Вращение — тянуть мышью мимо модели, колесо — приближение</span>
       </div>
       {errorLines.length > 0 && (
         <div className="editor-alert editor-alert--error stand-viewport__error" role="alert">

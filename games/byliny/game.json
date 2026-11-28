@@ -1,0 +1,39 @@
+{
+  "name": "За Калиновым мостом",
+  "scene": {
+    "width": 62,
+    "height": 66,
+    "view_height": 18,
+    "background": "#232c2b",
+    "camera": { "pitch": 55, "projection": "orthographic" },
+    "light": {
+      "sun_from": 68,
+      "sun_height": 43,
+      "shadow": 0.44,
+      "sun_color": "#ffe4b4",
+      "sky_color": "#b2cbc7",
+      "shade_color": "#687f79"
+    }
+  },
+  "max_objects": 1024,
+  "start_screen": "game",
+  "files": {
+    "properties": "properties.json",
+    "scene": "scene.json",
+    "rules": "rules.json",
+    "screens": "screens.json",
+    "code": "code.lua",
+    "fonts": { "ui": "fonts/Rubik.ttf" },
+    "tables": { "encounters": "encounters.json" },
+    "models": {
+      "hero": {
+        "path": "models/dobrynya.glb",
+        "walk": "ходьба_героя",
+        "feet": ["mixamorig:LeftFoot", "mixamorig:RightFoot"],
+        "spine": "mixamorig:Spine",
+        "hands": ["mixamorig:LeftHand", "mixamorig:RightHand"]
+      }
+    },
+    "motions": "motions.json"
+  }
+}
