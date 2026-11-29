@@ -39,6 +39,7 @@ pub struct ModelDecl {
     pub cutaway: Option<String>,
     pub idle: Option<String>,
     pub walk: Option<String>,
+    pub run: Option<String>,
     pub climb: Option<String>,
     pub feet: Option<[String; 2]>,
     pub spine: Option<String>,
@@ -101,8 +102,8 @@ fn parse_model_decl(
 ) -> Option<ModelDecl> {
     let obj = expect_object(value, file, path, errors)?;
     let known = [
-        "path", "look", "shadow", "solid", "walkable", "cutaway", "idle", "walk", "climb", "feet",
-        "spine", "hands", "hand", "support",
+        "path", "look", "shadow", "solid", "walkable", "cutaway", "idle", "walk", "run", "climb",
+        "feet", "spine", "hands", "hand", "support",
     ];
     reject_unknown_keys(obj, &known, file, path, errors);
     if !obj.keys().all(|key| known.contains(&key.as_str())) {
@@ -114,9 +115,10 @@ fn parse_model_decl(
             Some(value) => expect_string(value, file, &join(path, key), errors).map(Some),
         }
     };
-    let (idle, walk, climb) = (
+    let (idle, walk, run, climb) = (
         motion("idle", errors),
         motion("walk", errors),
+        motion("run", errors),
         motion("climb", errors),
     );
     let feet = match obj.get("feet") {
@@ -218,6 +220,7 @@ fn parse_model_decl(
         cutaway: cutaway?,
         idle: idle?,
         walk: walk?,
+        run: run?,
         climb: climb?,
         feet: feet?,
         spine: spine?,
@@ -512,6 +515,7 @@ fn attach_motion(
         for (key, named) in [
             ("idle", decl.idle.is_some()),
             ("walk", decl.walk.is_some()),
+            ("run", decl.run.is_some()),
             ("climb", decl.climb.is_some()),
             ("feet", decl.feet.is_some()),
             ("spine", decl.spine.is_some()),
@@ -552,6 +556,7 @@ fn attach_motion(
     motions::attach(skeleton, decl, motions, errors);
     skeleton.idle = named_clip(skeleton, "idle", &decl.idle, field, errors);
     skeleton.walk = named_clip(skeleton, "walk", &decl.walk, field, errors);
+    skeleton.run = named_clip(skeleton, "run", &decl.run, field, errors);
     skeleton.climb = named_clip(skeleton, "climb", &decl.climb, field, errors);
 }
 

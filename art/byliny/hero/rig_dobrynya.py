@@ -1,9 +1,15 @@
 """Риг Добрыни и ходьба на стенд: скелет Tripo (имена Mixamo) сохраняется при экспорте,
 клип Walk_Loop набора UAL переносится на него расчётом retarget_ual Орды.
 
-Запускать Blender без окна: blender --background --factory-startup --python rig_dobrynya.py -- rig|walk.
+Запускать Blender без окна: blender --background --factory-startup --python rig_dobrynya.py -- rig|walk|run.
 rig — чистка меша с весами, рост 1.74, экспорт GLB со скином; walk — перенос ходьбы, экспорт с клипом,
-проверка шва цикла и опоры стоп, рендеры сбоку. Отчёт строкой RIG_JSON / WALK_JSON в stdout.
+проверка шва цикла и опоры стоп, рендеры сбоку; run — перенос бега (Jog_Fwd_Loop) вторым клипом
+и повторный перенос ходьбы из UAL1 (импорт GLB сжимает её темп и рвёт шов), проверка обоих клипов.
+Отчёт строкой RIG_JSON / WALK_JSON / RUN_JSON в stdout.
+После rig|walk — node art/byliny/hero/fit_walk/hem.mjs games/byliny/models/dobrynya.glb (веса подола,
+иначе штанины выходят сквозь кафтан в шаге). Бег в готовую модель прививается без переэкспорта ходьбы
+и подола: node art/byliny/hero/merge_run_clip.mjs <текущая.glb> <run-сборка.glb> <выход.glb>,
+затем fit_run_arms.py пересчитывает поправки бега.
 """
 import json
 import math
@@ -112,11 +118,42 @@ def walk():
         if act != action:
             bpy.data.actions.remove(act)
     export_glb([tgt, tgt.children[0]], True)
+    check("Ходьба", "walk")
 
+
+def run():
+    clear()
+    bpy.ops.import_scene.gltf(filepath=bd.OUT)
+    tgt = next(a for a in arms() if "mixamorig:Hips" in a.data.bones)
+    bpy.ops.import_scene.fbx(filepath=UAL1)
+    src = next(a for a in arms() if "pelvis" in a.data.bones)
+    # Импорт GLB кладёт секунды клипа на сетку 24 fps, и повторный экспорт с force sampling
+    # сжимает темп ходьбы и рвёт шов петли; поэтому ходьба переносится из UAL1 заново.
+    for act in list(bpy.data.actions):
+        if act.name in ("Ходьба", "Бег"):
+            bpy.data.actions.remove(act)
+    walk_clip = next(a.name for a in bpy.data.actions if a.name.endswith("Walk_Loop"))
+    retarget_ual.retarget(src, tgt, walk_clip, "Ходьба")
+    clip = next(a.name for a in bpy.data.actions if a.name.endswith("Jog_Fwd_Loop"))
+    action, start, end = retarget_ual.retarget(src, tgt, clip, "Бег")
+    bpy.context.scene.render.fps = 30
+    mesh = next(m for m in bpy.context.scene.objects if m.type == "MESH" and m.parent == tgt)
+    for o in list(bpy.context.scene.objects):
+        if o not in (tgt, mesh):
+            bpy.data.objects.remove(o, do_unlink=True)
+    for act in list(bpy.data.actions):
+        if act.name not in ("Ходьба", "Бег"):
+            bpy.data.actions.remove(act)
+    export_glb([tgt, mesh], True)
+    check("Ходьба", "walk")
+    check("Бег", "run")
+
+
+def check(action_name, prefix):
     clear()
     bpy.ops.import_scene.gltf(filepath=bd.OUT)
     arm = arms()[0]
-    act = bpy.data.actions["Ходьба"]
+    act = bpy.data.actions[action_name]
     arm.animation_data.action = act
     deps = bpy.context.evaluated_depsgraph_get()
     feet = {"left": [], "right": []}
@@ -162,10 +199,10 @@ def walk():
         bpy.context.scene.frame_set(int(act.frame_range[0]) + round(n * phase))
         eye.location = (4.0, 0.0, 0.95)
         eye.rotation_euler = (math.pi / 2, 0.0, math.pi / 2)
-        scene.render.filepath = os.path.join(RENDER_DIR, f"walk_side_{i}.png")
+        scene.render.filepath = os.path.join(RENDER_DIR, f"{prefix}_side_{i}.png")
         bpy.ops.render.render(write_still=True)
     bpy.data.objects.remove(eye, do_unlink=True)
-    print("WALK_JSON " + json.dumps(report))
+    print(prefix.upper() + "_JSON " + json.dumps(report))
 
 
 stage = tail()[0] if tail() else "rig"
@@ -173,5 +210,7 @@ if stage == "rig":
     rig()
 elif stage == "walk":
     walk()
+elif stage == "run":
+    run()
 else:
     raise SystemExit("unknown stage: " + stage)

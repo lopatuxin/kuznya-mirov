@@ -25,7 +25,7 @@
         {"kind":"label","anchor":"bottom","offset":[-458,40],"size":[250,21],"text":"Уровень {level}  ·  Опыт {xp}/{xp_goal}","font":"ui","font_size":16,"color":"#c6c1a6","align":"left","for":{"has":["hero"]}},
         {"kind":"bar","anchor":"bottom","offset":[-452,31],"size":[260,5],"value":"xp","max":"xp_goal","color":"#d3a468","back_color":"#0c1714","for":{"has":["hero"]}},
         {"kind":"label","anchor":"bottom","offset":[12,78],"size":[578,27],"text":"ЛКМ · бежать / бить     F · широкий удар     Пробел · рывок","font":"ui","font_size":19,"color":"#f6e6c5","align":"center"},
-        {"kind":"label","anchor":"bottom","offset":[12,46],"size":[578,25],"text":"Q · зелье     E · подобрать     I · сумка     Esc · пауза","font":"ui","font_size":18,"color":"#c6c1a6","align":"center"},
+        {"kind":"label","anchor":"bottom","offset":[12,46],"size":[578,25],"text":"Q · зелье     E · подобрать     I · сумка     Esc · пауза     Shift · шаг","font":"ui","font_size":18,"color":"#c6c1a6","align":"center"},
         {"kind":"label","anchor":"bottom","offset":[474,78],"size":[245,30],"text":"Зелья {potions}  ·  Ярость {rage}","font":"ui","font_size":20,"color":"#f6e6c5","align":"left","for":{"has":["hero"]}},
         {"kind":"bar","anchor":"bottom","offset":[472,66],"size":[248,7],"value":"rage","max":"max_rage","color":"#e5ab64","back_color":"#0c1714","for":{"has":["hero"]}},
         {"kind":"label","anchor":"bottom","offset":[474,38],"size":[245,23],"text":"{skill_text}","font":"ui","font_size":17,"color":"#c6c1a6","align":"left","for":{"has":["hero"]}},

@@ -7,6 +7,7 @@ local sweep_reach = 2.9
 local sweep_half_arc = math.rad(105)
 local dash_steps = 12
 local dash_speed = 16
+local run_speed = 10
 
 local run
 
@@ -96,7 +97,8 @@ local function begin_run(hero)
     skill_points = 0, strength = 0, vitality = 0,
   }
   hero.fighter = true
-  hero.walk_speed = normal_speed
+  hero.walk_speed = run_speed
+  hero.run_speed = run_speed
   hero.hero_dead = false
   hero.run_won = false
   hero.bag_open = false
@@ -111,7 +113,7 @@ local function begin_run(hero)
   hero.loot_text = ""
   refresh_skills(hero)
   refresh_gear(hero)
-  notice(hero, "Идите по тропе к Смородине")
+  notice(hero, "Идите по тропе к Смородине · Shift — шаг")
 end
 
 local function gain_xp(hero, amount)
@@ -412,11 +414,11 @@ local function move_and_attack(hero, enemies, x, y)
   end
   if run.dash_point then
     run.dash_point = nil
-    hero.walk_speed = run.normal_speed
     if not walking then
       hero.walk_to = nil
     end
   end
+  hero.walk_speed = hero.run_held and run.normal_speed or run_speed
   if wants_dash and run.step >= run.dash_ready then
     dash(hero, target, x, y)
     return
