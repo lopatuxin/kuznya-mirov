@@ -297,6 +297,8 @@ pub struct Skeleton {
     pub clips: Vec<Clip>,
     pub idle: Option<usize>,
     pub walk: Option<usize>,
+    /// Бег: играется, пока скорость объекта не меньше его `run_speed`.
+    pub run: Option<usize>,
     /// Движение тела на лестнице.
     pub climb: Option<usize>,
     pub legs: Option<[Leg; 2]>,
@@ -1333,6 +1335,7 @@ mod tests {
             clips: Vec::new(),
             idle: None,
             walk: None,
+            run: None,
             climb: None,
             legs: None,
             spine: None,

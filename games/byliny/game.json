@@ -29,6 +29,7 @@
       "hero": {
         "path": "models/dobrynya.glb",
         "walk": "ходьба_героя",
+        "run": "бег_героя",
         "feet": ["mixamorig:LeftFoot", "mixamorig:RightFoot"],
         "spine": "mixamorig:Spine",
         "hands": ["mixamorig:LeftHand", "mixamorig:RightHand"]

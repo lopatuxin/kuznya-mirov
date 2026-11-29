@@ -16,11 +16,12 @@ const FULL: f32 = 0.9999;
 /// Секунды движений на шаг партии.
 const STEP_SECONDS: f32 = runner::STEP_SECONDS as f32;
 
-/// Какое движение объект хочет играть: стойку, ходьбу, лазание или названное в `animation`.
+/// Какое движение объект хочет играть: стойку, ходьбу, бег, лазание или названное в `animation`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Want {
     Idle,
     Walk,
+    Run,
     Climb,
     Named(usize),
 }
@@ -84,6 +85,7 @@ impl MotionState {
         let (clip, looped) = match want {
             Want::Idle => (skeleton.idle, true),
             Want::Walk => (skeleton.walk.or(skeleton.idle), true),
+            Want::Run => (skeleton.run.or(skeleton.walk).or(skeleton.idle), true),
             Want::Climb => (skeleton.climb.or(skeleton.idle), true),
             Want::Named(clip) => (Some(clip), false),
         };
@@ -190,7 +192,8 @@ impl MotionState {
 }
 
 /// Один шаг партии для всех объектов со скелетом: движение, названное в `animation`; без него — лазание, пока объект
-/// лезет по лестнице, ходьба, пока он сдвинулся за шаг, и стойка, пока стоит. Название, которого нет в модели, движением не считается.
+/// лезет по лестнице, бег, пока он сдвинулся за шаг со скоростью не меньше своего `run_speed`, ходьба — медленнее,
+/// и стойка, пока стоит. Название, которого нет в модели, движением не считается.
 pub fn advance(world: &mut World) {
     for id in 0..world.slot_count() as u32 {
         if !world.is_alive(id) {
@@ -205,11 +208,25 @@ pub fn advance(world: &mut World) {
         let want = match named {
             Some(clip) => Want::Named(clip),
             None if world.flag(id, property::CLIMBING) => Want::Climb,
-            None if state.moved_to(position) => Want::Walk,
+            None if state.moved_to(position) => walk_or_run(world, id, &state, position),
             None => Want::Idle,
         };
         state.advance(want, position);
         world.set_motion(id, state);
+    }
+}
+
+/// Ходьба или бег: бег — когда путь за шаг даёт скорость не меньше `run_speed` объекта; без своего `run_speed`
+/// объект ходит при любой скорости.
+fn walk_or_run(world: &World, id: u32, state: &MotionState, position: Vec2) -> Want {
+    let Some(last) = state.last else {
+        return Want::Walk;
+    };
+    let speed = (position[0] - last[0]).hypot(position[1] - last[1]) / STEP_SECONDS as f64;
+    match world.number_like(id, property::RUN_SPEED) {
+        // допуск 0.1%: путь за шаг считается с точностью f32 и чуть ниже заданной скорости
+        Some(run_speed) if run_speed > 0.0 && speed >= run_speed * 0.999 => Want::Run,
+        _ => Want::Walk,
     }
 }
 
@@ -248,6 +265,7 @@ mod tests {
             clips: vec![clip("Idle"), clip("Jog"), clip("Roll")],
             idle: Some(0),
             walk: Some(1),
+            run: None,
             climb: None,
             legs: None,
             spine: None,
@@ -321,6 +339,23 @@ mod tests {
         skeleton.walk = None;
         state.advance(Want::Walk, [1.0, 0.0]);
         assert_eq!(state.blend(&skeleton).current().playing.clip, Some(0));
+    }
+
+    #[test]
+    fn run_plays_its_own_clip_looped_and_falls_back_to_walk_without_one() {
+        let mut skeleton = skeleton();
+        skeleton.run = Some(2);
+        let mut state = MotionState::default();
+        state.advance(Want::Run, [1.0, 0.0]);
+        let blend = state.blend(&skeleton);
+        assert_eq!(blend.current().playing.clip, Some(2));
+        assert!(blend.current().playing.looped);
+        skeleton.run = None;
+        assert_eq!(
+            state.blend(&skeleton).current().playing.clip,
+            Some(1),
+            "без своего бега играется ходьба"
+        );
     }
 
     #[test]

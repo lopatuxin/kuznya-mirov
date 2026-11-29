@@ -33,6 +33,7 @@
     "run_won": "flag",
     "bag_open": "flag",
     "move_request": "flag",
+    "run_held": "flag",
     "sweep_request": "flag",
     "dash_request": "flag",
     "potion_request": "flag",

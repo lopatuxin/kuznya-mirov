@@ -138,7 +138,10 @@ fn click_body(game: &mut Game, enemy: u32) {
 }
 
 fn center(game: &Game, object: u32) -> [f64; 2] {
-    Body::of_object(&game.world, object).unwrap().center
+    Body::of_object(&game.world, object)
+        .or_else(|| Body::of_model(&game.world, object))
+        .unwrap()
+        .center
 }
 
 fn fight(game: &mut Game, hero: u32) -> bool {
@@ -179,6 +182,57 @@ fn fight(game: &mut Game, hero: u32) -> bool {
         advance(game, 24);
     }
     panic!("враги остались на поле боя");
+}
+
+#[test]
+fn shift_held_turns_the_run_into_a_walk_and_back() {
+    let mut game = start();
+    let hero = flagged(&game, "hero")[0];
+    press(&mut game, "MouseLeft", [31.0, 47.5]);
+    advance(&mut game, 15);
+    assert_eq!(number(&game, hero, "walk_speed"), 10.0);
+    let (run_clip, walk_clip) = {
+        let skeleton = game
+            .world
+            .model_of(hero)
+            .unwrap()
+            .skeleton
+            .as_ref()
+            .unwrap();
+        (
+            skeleton.run.expect("бег назван в модели героя"),
+            skeleton.walk,
+        )
+    };
+    assert_eq!(current_clip(&game, hero), Some(run_clip));
+    game.key_down("ShiftLeft");
+    let input = game.take_input_snapshot();
+    game.step(input);
+    advance(&mut game, 15);
+    assert_eq!(number(&game, hero, "walk_speed"), 6.5);
+    assert_eq!(current_clip(&game, hero), walk_clip);
+    game.key_up("ShiftLeft");
+    let input = game.take_input_snapshot();
+    game.step(input);
+    advance(&mut game, 15);
+    assert_eq!(number(&game, hero, "walk_speed"), 10.0);
+    assert_eq!(current_clip(&game, hero), Some(run_clip));
+}
+
+fn current_clip(game: &Game, hero: u32) -> Option<usize> {
+    let skeleton = game
+        .world
+        .model_of(hero)
+        .unwrap()
+        .skeleton
+        .as_ref()
+        .unwrap();
+    game.world
+        .motion(hero)
+        .blend(skeleton)
+        .current()
+        .playing
+        .clip
 }
 
 #[test]

@@ -493,7 +493,7 @@ pub fn mip_chain(image: &Image, srgb: bool, max_side: u32) -> Vec<MipLevel> {
         height: image.height,
         pixels: image.pixels.clone(),
     };
-    let cutout = srgb && level.pixels.chunks_exact(4).any(|pixel| pixel[3] < 255);
+    let cutout = srgb && level.pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] < 255);
     if cutout {
         bleed_into_transparent(&mut level);
     }
@@ -516,7 +516,7 @@ pub fn mip_chain(image: &Image, srgb: bool, max_side: u32) -> Vec<MipLevel> {
 fn bleed_into_transparent(level: &mut MipLevel) {
     let (width, height) = (level.width as usize, level.height as usize);
     let pixels = &mut level.pixels;
-    let mut filled: Vec<bool> = pixels.chunks_exact(4).map(|pixel| pixel[3] > 0).collect();
+    let mut filled: Vec<bool> = pixels.as_chunks::<4>().0.iter().map(|pixel| pixel[3] > 0).collect();
     let mut queue: VecDeque<usize> = (0..filled.len()).filter(|&i| filled[i]).collect();
     while let Some(from) = queue.pop_front() {
         let (x, y) = (from % width, from / width);

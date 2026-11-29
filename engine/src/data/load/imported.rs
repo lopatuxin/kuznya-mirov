@@ -139,6 +139,7 @@ mod tests {
             cutaway: None,
             idle: None,
             walk: None,
+            run: None,
             climb: None,
             feet: None,
             spine: None,
