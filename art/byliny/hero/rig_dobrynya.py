@@ -4,6 +4,8 @@
 Запускать Blender без окна: blender --background --factory-startup --python rig_dobrynya.py -- rig|walk.
 rig — чистка меша с весами, рост 1.74, экспорт GLB со скином; walk — перенос ходьбы, экспорт с клипом,
 проверка шва цикла и опоры стоп, рендеры сбоку. Отчёт строкой RIG_JSON / WALK_JSON в stdout.
+После walk — node art/byliny/hero/fit_walk/hem.mjs games/byliny/models/dobrynya.glb (веса подола, иначе штанины
+выходят сквозь кафтан в шаге).
 """
 import json
 import math
