@@ -12,6 +12,10 @@ services:
       # PUT (deploy/nginx.conf), поэтому без :ro. Образ по-прежнему несёт свою копию games/
       # (см. Dockerfile) для публикации без такого монтирования.
       - ./games:/usr/share/nginx/html/games
+      # Страница (wasm движка и редактор) тоже из рабочей копии, как games/: правки движка
+      # видны на стенде после npm run build в web/ без пересборки образа. Образ несёт свою
+      # копию dist (см. Dockerfile) для публикации без монтирования.
+      - ./web/dist:/usr/share/nginx/html
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost/health"]
       interval: 10s
