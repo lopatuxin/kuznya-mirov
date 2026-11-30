@@ -5,11 +5,11 @@
 кисть в переднем махе у пояса-низа груди, в заднем у бедра, цикл ~0.8 с. Разрешение
 субъекта ~240 px — углы качественные, ±5°; темп цикла ±0.1 с.
 Руки приведены к висячему положению тем же расчётом, что в ходьбе: развал от полуширины
-корпуса в позе клипа (0.95-1.45 м) с запасом 3 см, 10-26°; сторона — из знака X rest-плеча
+корпуса в позе клипа (0.95-1.45 м) с запасом 3 см, 10-16°: согнутое предплечье уходит
+наружу ровно на этот угол; сторона — из знака X rest-плеча
 (имена Left/Right у Tripo-рига зеркальны относительно вида). Ладони к бёдрам доворотом
-вокруг оси руки на ±90° плюс кадр кисти; пальцы расслабляются до 50% сгиба клипа.
-Клип «Бег» хранит кулак (сгиб суставов 77-87°): при 25%, как в ходьбе, пальцы выпрямляются
-и растопыриваются (видно на стенде), а референс показывает расслабленную чашечку — отсюда 50%.
+вокруг оси руки на ±90° плюс кадр кисти. Пальцы — расслабленная чашечка: явный сгиб от прямой кисти
+покоя вокруг оси сгиба пальцев (FINGER_FLEX); доля кулака клипа гнула их у этой модели вбок.
 
 Поправки считаются в локальных осях костей движок-совместимо: движок right-умножает
 euler XYZ (градусы) на локальный поворот клипа, а канал GLB хранит rest_local * basis,
@@ -36,13 +36,16 @@ MOTIONS = os.path.join(ROOT, "games", "byliny", "motions.json")
 AMP = 24.0
 FLEX_BASE = 85.0
 FLEX_FWD = 10.0
-REF_CYCLE = 0.8
+REF_CYCLE = 0.72  # круг бега из run_from_data.mjs (ноги по измерениям бега), с
 KEYS = 8
 SAMPLES = 32
 HANG_ABD_MIN = 10.0
-HANG_ABD_MAX = 26.0
+HANG_ABD_MAX = 16.0  # согнутое предплечье уходит наружу ровно на угол отведения плеча
 TORSO_CLEARANCE = 0.03
-FINGER_RELAX = 0.5
+# Расслабленная кисть бегуна: сгиб каждого сустава от прямой кисти покоя вокруг оси сгиба пальцев, градусы
+# (основание, средний, кончик). Кулак клипа и его половина у этой модели гнут пальцы вбок, а не к ладони.
+FINGER_FLEX = {"Index": (25, 40, 20), "Middle": (30, 45, 25), "Ring": (35, 50, 25), "Pinky": (40, 50, 25),
+               "Thumb": (10, 15, 15)}
 FINGERS = ("Index", "Middle", "Ring", "Pinky", "Thumb")
 
 SIDES = ("Left", "Right")
@@ -188,17 +191,17 @@ def main():
                 theta, flex = desired(phase, side)
                 key = (side, role)
                 pb = bones[key]
+                sh = (side, "shoulder")
+                el = (side, "elbow")
+                dw_sh = rot_x(math.radians(-theta), "X") @ align[sh] @ rest[sh] @ twist_q[side]
+                dw_el = rot_x(math.radians(-theta - flex), "X") @ align[el] @ rest[el] @ twist_q[side]
                 if role == "shoulder":
-                    dw = rot_x(math.radians(-theta), "X") @ align[key] @ rest[key] @ twist_q[side]
+                    dw = dw_sh
                     dl = parent_world[(phase, key)].inverted() @ dw
                 elif role == "elbow":
-                    sh = (side, "shoulder")
-                    dw_sh = rot_x(math.radians(-theta), "X") @ align[sh] @ rest[sh] @ twist_q[side]
-                    dw = rot_x(math.radians(-theta - flex), "X") @ align[key] @ rest[key] @ twist_q[side]
+                    dw = dw_el
                     dl = dw_sh.inverted() @ dw
                 else:
-                    el = (side, "elbow")
-                    dw_el = rot_x(math.radians(-theta - flex), "X") @ align[el] @ rest[el] @ twist_q[side]
                     palm_local = rest[key].inverted() @ Vector((0, -1, 0))
                     fore = dw_el @ Vector((0, 1, 0))
                     medial = Vector((-side_sign[side], 0, 0))
@@ -208,7 +211,12 @@ def main():
                     if k == 0:
                         report_palm[side] = [round(v, 2) for v in (dw @ palm_local)]
                 corr = base[(phase, key)].inverted() @ rest_local[key].inverted() @ dl
-                marks.append({"at": round(phase, 4), "turn": euler_xyz_degrees(corr)})
+                turn = euler_xyz_degrees(corr)
+                if marks:
+                    # Движок ведёт каждый угол между ключами отдельно: скачок через ±180° он прошёл бы
+                    # полным оборотом, поэтому угол берётся ближайшим к прошлому ключу.
+                    turn = [round(a + 360.0 * round((p - a) / 360.0), 2) for a, p in zip(turn, marks[-1]["turn"])]
+                marks.append({"at": round(phase, 4), "turn": turn})
             turns["mixamorig:" + ARM_BONES[role].format(side)] = marks
         thetas = [desired(k / KEYS, side)[0] for k in range(KEYS)]
         report[side] = {
@@ -220,17 +228,27 @@ def main():
         }
 
     bpy.context.scene.frame_set(int(action.frame_range[0]))
-    finger_curl = []
     for side in SIDES:
+        head = lambda n: arm.data.bones["mixamorig:%sHand%s" % (side, n)].head_local
+        hand = arm.data.bones["mixamorig:%sHand" % side].head_local
+        across = (head("Index1") - head("Pinky1")).normalized()
+        along = (head("Middle1") - hand).normalized()
+        palm_n = along.cross(across).normalized()
+        if palm_n.dot(head("Thumb3") - hand) < 0:
+            palm_n = -palm_n
+        thumb_dir = (head("Thumb2") - head("Thumb1")).normalized()
         for finger in FINGERS:
-            for joint in (1, 2, 3):
-                if finger == "Thumb" and joint < 3:
-                    continue
+            hinge_w = across if finger != "Thumb" else thumb_dir.cross(palm_n).normalized()
+            for joint, flex in zip((1, 2, 3), FINGER_FLEX[finger]):
                 name = "mixamorig:%sHand%s%d" % (side, finger, joint)
-                q = arm.pose.bones[name].rotation_quaternion
-                axis, angle = q.to_axis_angle()
-                finger_curl.append(math.degrees(angle))
-                corr = q.inverted() @ Quaternion(axis, angle * FINGER_RELAX)
+                bone = arm.data.bones[name]
+                rest_m = bone.matrix_local.to_3x3().normalized()
+                hinge = (rest_m.inverted() @ hinge_w).normalized()
+                bend = Quaternion(hinge, math.radians(flex))
+                tip = rest_m @ (bend @ Vector((0, 1, 0)))
+                if tip.dot(palm_n) < (rest_m @ Vector((0, 1, 0))).dot(palm_n):
+                    bend = Quaternion(hinge, -math.radians(flex))
+                corr = arm.pose.bones[name].rotation_quaternion.inverted() @ bend
                 turns[name] = euler_xyz_degrees(corr)
 
     with open(MOTIONS, encoding="utf-8") as f:
@@ -251,8 +269,7 @@ def main():
                 "torso_half_m": round(torso_half, 3),
                 "side_sign": side_sign,
                 "twist_deg": {side: 90.0 * side_sign[side] for side in SIDES},
-                "finger_relax": FINGER_RELAX,
-                "finger_curl_base_deg": [round(min(finger_curl), 1), round(max(finger_curl), 1)],
+                "finger_flex_deg": FINGER_FLEX,
                 "sides": report,
             },
             ensure_ascii=False,
