@@ -38,6 +38,11 @@ function Harness({ engine, initialText, onText, isProjectLoaded = true }: Harnes
   return (
     <>
       <output aria-label="кость">{boneName ?? "нет"}</output>
+      {stand.selectedName !== null && (
+        <button type="button" onClick={() => stand.deleteMotion(stand.selectedName as string)}>
+          Удалить выбранное
+        </button>
+      )}
       <StandViewport stand={stand} worldCanvasRef={canvasRef} boneName={boneName} projectErrorLines={[]} isEditable />
     </>
   );
@@ -179,5 +184,33 @@ describe("просмотр экрана «Анимация»: мышь над м
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText("Движение собирается…")).toBeTruthy();
     expect(screen.getAllByText("—")).toHaveLength(2);
+  });
+
+  it("удаление последнего движения скрывает стенд, очищает оверлей и показывает заглушку", () => {
+    const clearRect = vi.fn();
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({ clearRect })) as unknown as HTMLCanvasElement["getContext"];
+    open();
+    vi.mocked(engine.hide_motion).mockClear();
+    vi.mocked(engine.show_motion).mockClear();
+    clearRect.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "Удалить выбранное" }));
+
+    expect(onText).toHaveBeenCalledWith("{}\n");
+    expect(engine.show_motion).not.toHaveBeenCalled();
+    expect(engine.hide_motion).toHaveBeenCalled();
+    expect(clearRect).toHaveBeenCalled();
+    expect(screen.getByText("Создайте движение слева — здесь модель побежит на месте")).toBeTruthy();
+  });
+
+  it("удаление выбранного движения при наличии другого не вызывает show_motion для удалённого имени", () => {
+    const two = '{ "run": { "model": "hero", "clip": "Jog" }, "idle": { "model": "hero", "clip": "Idle" } }';
+    open(two);
+    vi.mocked(engine.show_motion).mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "Удалить выбранное" }));
+
+    const shownNames = vi.mocked(engine.show_motion).mock.calls.map((call) => call[1]);
+    expect(shownNames).toEqual(["idle"]);
   });
 });

@@ -33,6 +33,13 @@
         "feet": ["mixamorig:LeftFoot", "mixamorig:RightFoot"],
         "spine": "mixamorig:Spine",
         "hands": ["mixamorig:LeftHand", "mixamorig:RightHand"]
+      },
+      "hero_base": {
+        "path": "models/dobrynya_base.glb",
+        "walk": "ходьба_нового_героя",
+        "feet": ["mixamorig:LeftFoot", "mixamorig:RightFoot"],
+        "spine": "mixamorig:Spine",
+        "hands": ["mixamorig:LeftHand", "mixamorig:RightHand"]
       }
     },
     "motions": "motions.json"

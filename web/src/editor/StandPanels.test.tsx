@@ -25,6 +25,7 @@ function createStand(text: string, overrides: Partial<AnimationStand> = {}): Fak
     selectedName: "run",
     selectMotion: vi.fn(),
     createMotion: vi.fn(),
+    deleteMotion: vi.fn(),
     settings: readMotionSettings(text, "run"),
     corrections: readBoneCorrections(text, "run"),
     isCyclic: true,
@@ -52,7 +53,7 @@ function appliedChange(call: unknown[] | undefined, text: string): string | null
 afterEach(cleanup);
 
 describe("новое движение в левой колонке", () => {
-  const props = { motionsText: RUN, motionNames: ["run", "idle"], selectedName: "run", rigs: [HERO], canEdit: true, onSelect: vi.fn(), onCreate: vi.fn() };
+  const props = { motionsText: RUN, motionNames: ["run", "idle"], selectedName: "run", rigs: [HERO], canEdit: true, onSelect: vi.fn(), onCreate: vi.fn(), onDelete: vi.fn() };
 
   it("список показывает движения с моделью и движением файла, щелчок выбирает", () => {
     const onSelect = vi.fn();
@@ -113,6 +114,19 @@ describe("новое движение в левой колонке", () => {
   it("имя занятое получает номер", () => {
     expect(suggestedMotionName("hero", "Jog", ["hero_jog"])).toBe("hero_jog_2");
     expect(newMotionProblem("x", [], undefined, "")).toBe("Выберите модель и движение файла");
+  });
+
+  it("кнопка удаления вызывает onDelete с именем движения, не выбирая его, и недоступна без правки", () => {
+    const onSelect = vi.fn();
+    const onDelete = vi.fn();
+    const { rerender } = render(<StandMotionList {...props} onSelect={onSelect} onDelete={onDelete} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Удалить движение idle" }));
+    expect(onDelete).toHaveBeenCalledWith("idle");
+    expect(onSelect).not.toHaveBeenCalled();
+
+    rerender(<StandMotionList {...props} canEdit={false} onSelect={onSelect} onDelete={onDelete} />);
+    expect((screen.getByRole("button", { name: "Удалить движение run" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

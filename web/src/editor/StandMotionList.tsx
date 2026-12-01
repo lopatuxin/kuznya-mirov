@@ -13,6 +13,7 @@ type StandMotionListProps = {
   canEdit: boolean;
   onSelect: (name: string) => void;
   onCreate: (name: string, model: string, clip: string) => void;
+  onDelete: (name: string) => void;
 };
 
 /** Почему «Создать» недоступно; `null` — можно. Имя движения не должно совпадать ни с другим движением `motions.json`, ни с движением файла модели. */
@@ -99,7 +100,7 @@ function NewMotionForm({ motionNames, rigs, onCreate, onDone }: NewMotionFormPro
 }
 
 /** Левая колонка экрана «Анимация» — требование 5: движения `motions.json` и «Новое движение». */
-export function StandMotionList({ motionsText, motionNames, selectedName, rigs, canEdit, onSelect, onCreate }: StandMotionListProps): React.JSX.Element {
+export function StandMotionList({ motionsText, motionNames, selectedName, rigs, canEdit, onSelect, onCreate, onDelete }: StandMotionListProps): React.JSX.Element {
   const [isFormOpen, setFormOpen] = useState(false);
   const isCreationPossible = canEdit && rigs.length > 0;
   const isFormShown = isCreationPossible && (isFormOpen || motionNames.length === 0);
@@ -115,15 +116,26 @@ export function StandMotionList({ motionsText, motionNames, selectedName, rigs, 
         <ul className="stand-list__items">
           {motionNames.map((name) => {
             const settings = readMotionSettings(motionsText, name);
+            const isSelected = name === selectedName;
             return (
-              <li key={name}>
-                <button type="button" className={name === selectedName ? "stand-list__item stand-list__item--selected" : "stand-list__item"} onClick={() => onSelect(name)}>
+              <li key={name} className={isSelected ? "stand-list__row stand-list__row--selected" : "stand-list__row"}>
+                <button type="button" className="stand-list__item" onClick={() => onSelect(name)}>
                   <span className="stand-list__name">{name}</span>
                   {settings !== null && (
                     <span className="stand-list__source">
                       {settings.model} · {settings.clip}
                     </span>
                   )}
+                </button>
+                <button
+                  type="button"
+                  className="stand-list__delete"
+                  title="Удалить движение"
+                  aria-label={`Удалить движение ${name}`}
+                  disabled={!canEdit}
+                  onClick={() => onDelete(name)}
+                >
+                  <EditorIcon name="trash" size={14} />
                 </button>
               </li>
             );

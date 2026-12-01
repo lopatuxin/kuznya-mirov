@@ -7,6 +7,7 @@ use engine::core::property;
 use engine::core::scene::pointer_hit;
 use engine::core::shapes::Body;
 use engine::data::load::{ImageVerdict, ModelFile, load_rest_with_motions, read_entry};
+use engine::data::stand::{Stand, StandView};
 
 fn game_path(name: &str) -> PathBuf {
     let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -361,4 +362,25 @@ fn a_round_through_all_three_encounters_opens_the_bridge() {
     advance(&mut game, 1);
     assert!(flagged(&game, "run_won").is_empty());
     assert_eq!(flagged(&game, "bridge_gate").len(), 1);
+}
+
+#[test]
+fn new_hero_walk_builds_cleanly_on_stand() {
+    let game = start();
+    let motions = read("motions.json");
+    let stand = Stand::build(
+        &game,
+        &motions,
+        "ходьба_нового_героя",
+        StandView::Side,
+        [800.0, 600.0],
+    )
+    .expect("ходьба нового героя собирается на стенде");
+    assert!(stand.frames > 20);
+    assert!(stand.bones.len() >= 52);
+    assert!(
+        stand.analysis.end_gap.is_none(),
+        "шов цикла ходьбы: {:?}",
+        stand.analysis.end_gap
+    );
 }

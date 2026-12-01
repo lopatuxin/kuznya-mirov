@@ -84,7 +84,10 @@ export function StandViewport({ stand, worldCanvasRef, boneName, projectErrorLin
       frameHandle = requestAnimationFrame(frame);
     }
     frameHandle = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(frameHandle);
+    return () => {
+      cancelAnimationFrame(frameHandle);
+      overlayContext.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+    };
   }, [engine, info !== null, worldCanvasRef]);
 
   // Холст движка подгоняется под экран уже после того, как стенд собран: камера, которую не водили, встаёт на вид заново.

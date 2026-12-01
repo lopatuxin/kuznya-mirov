@@ -3,7 +3,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectLoadResult } from "../projectLoader";
 import { createEditorCameraStore, createFlatCameraStore } from "./editorCamera";
-import { motionsTextWithSetting, readMotionNames } from "./motionsFile";
+import { motionsTextWithSetting, motionsTextWithoutMotion, readMotionNames } from "./motionsFile";
 import { writeProjectFile } from "./projectFileWriter";
 import type { EditedTexts, ProjectEngineState } from "./useProjectEngine";
 import { useSceneEditing, type SceneEditingState } from "./useSceneEditing";
@@ -167,5 +167,28 @@ describe("useSceneEditing: движения «Анимации»", () => {
 
     expect(editing.current.motionsText).toBe(external);
     expect(readMotionNames(editing.current.motionsText)).toEqual(["run"]);
+  });
+
+  it("удаление движения пишет motions.json без него, а «Отменить» возвращает обратно", async () => {
+    const editing = await openProject();
+    act(() => editing.current.createMotion("hero_jog", "hero", "Jog"));
+    await settle(editing);
+    act(() => editing.current.createMotion("hero_idle", "hero", "Idle"));
+    await settle(editing);
+    const withBoth = editing.current.motionsText;
+    vi.mocked(writeProjectFile).mockClear();
+
+    act(() => editing.current.editMotions((text) => motionsTextWithoutMotion(text, "hero_idle")));
+    await settle(editing);
+
+    expect(writes().map(([path]) => path)).toEqual(["motions.json"]);
+    expect(readMotionNames(editing.current.motionsText)).toEqual(["hero_jog"]);
+    vi.mocked(writeProjectFile).mockClear();
+
+    act(() => editing.current.undo());
+    await settle(editing);
+
+    expect(editing.current.motionsText).toBe(withBoth);
+    expect(readMotionNames(editing.current.motionsText)).toEqual(["hero_jog", "hero_idle"]);
   });
 });

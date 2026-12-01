@@ -543,6 +543,7 @@ export function ProjectWindow({ source, onBackToProjects, brushFields }: Project
             canEdit={canEdit}
             onSelect={stand.selectMotion}
             onCreate={stand.createMotion}
+            onDelete={stand.deleteMotion}
           />
         ) : (
           <ObjectList

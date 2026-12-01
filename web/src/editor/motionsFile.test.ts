@@ -11,6 +11,7 @@ import {
   motionsTextWithSetting,
   motionsTextWithoutBones,
   motionsTextWithoutMark,
+  motionsTextWithoutMotion,
   readBoneCorrections,
   readMotionNames,
   readMotionSettings,
@@ -72,6 +73,17 @@ describe("новое движение", () => {
   it("пустая таблица, которую оставляет отмена первого движения, читается как файл без движений", () => {
     expect(readMotionNames(EMPTY_MOTIONS_TEXT)).toEqual([]);
     expect(parsed(motionsTextWithNewMotion(EMPTY_MOTIONS_TEXT, "a", "m", "c"))).toEqual({ a: { model: "m", clip: "c" } });
+  });
+
+  it("удаление движения убирает только его, сохраняет остальные и концы строк, а последнего оставляет пустую таблицу", () => {
+    const two = '{\r\n  "run": { "model": "hero", "clip": "Jog" },\r\n  "idle": { "model": "hero", "clip": "Idle" }\r\n}\r\n';
+    const one = motionsTextWithoutMotion(two, "run");
+
+    expect(readMotionNames(one)).toEqual(["idle"]);
+    expect(one).toContain("\r\n");
+    expect(motionsTextWithoutMotion(one, "run")).toBeNull();
+    expect(motionsTextWithoutMotion(one, "idle")).toBe("{}\r\n");
+    expect(motionsTextWithoutMotion(null, "run")).toBeNull();
   });
 });
 

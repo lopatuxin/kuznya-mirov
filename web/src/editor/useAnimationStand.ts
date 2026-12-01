@@ -1,6 +1,6 @@
 import type { Engine } from "engine";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { readBoneCorrections, readMotionNames, readMotionSettings, type BoneCorrection, type MotionSettings } from "./motionsFile";
+import { motionsTextWithoutMotion, readBoneCorrections, readMotionNames, readMotionSettings, type BoneCorrection, type MotionSettings } from "./motionsFile";
 import { createStandPlayback, type StandPlayback } from "./standPlayback";
 
 export type StandView = "side" | "front" | "game";
@@ -53,6 +53,7 @@ export type AnimationStand = {
   selectedName: string | null;
   selectMotion: (name: string) => void;
   createMotion: (name: string, model: string, clip: string) => void;
+  deleteMotion: (name: string) => void;
   settings: MotionSettings | null;
   corrections: Record<string, BoneCorrection>;
   /** Движение повторяется: поправки идут по кругу. */
@@ -177,10 +178,15 @@ export function useAnimationStand({ engine, isOpen, isProjectLoaded, motionsText
   }, [selectedName, isOpen]);
 
   useEffect(() => {
-    if (!isOpen || engine === null || selectedName === null || motionsText === null) return;
+    if (!isOpen || engine === null) return;
+    if (motionsText === null || motionNames.length === 0) {
+      engine.hide_motion();
+      return;
+    }
+    if (selectedName === null || !motionNames.includes(selectedName)) return;
     rebuild(motionsText);
     // `rebuild` берёт всё нужное из `latestRef`.
-  }, [engine, isOpen, isProjectLoaded, selectedName, motionsText]);
+  }, [engine, isOpen, isProjectLoaded, motionNames, selectedName, motionsText]);
 
   // Движок отказал, потому что проект не загружался: когда загрузка прошла, стенд собирается из того же текста снова.
   useEffect(() => {
@@ -213,6 +219,11 @@ export function useAnimationStand({ engine, isOpen, isProjectLoaded, motionsText
     createMotion: (name, model, clip) => {
       setPendingName(name);
       createMotion(name, model, clip);
+    },
+    deleteMotion: (name) => {
+      cancelPreview();
+      setPendingName(null);
+      latestRef.current.editMotions((current) => motionsTextWithoutMotion(current, name));
     },
     settings,
     corrections,

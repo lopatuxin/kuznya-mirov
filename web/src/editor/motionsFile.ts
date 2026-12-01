@@ -182,6 +182,15 @@ export function motionsTextWithNewMotion(text: string | null, name: string, mode
   });
 }
 
+/** Удаление движения `name` из файла; если такого движения нет — `null`. */
+export function motionsTextWithoutMotion(text: string | null, name: string): string | null {
+  return editedTable(text, (table) => {
+    if (!Object.hasOwn(table, name)) return false;
+    delete table[name];
+    return true;
+  });
+}
+
 function setKey(entry: Record<string, unknown>, key: string, value: unknown): boolean {
   if (value === undefined) {
     if (!(key in entry)) return false;
