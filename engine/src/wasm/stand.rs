@@ -84,7 +84,8 @@ impl Engine {
             Ok(mut stand) => {
                 if let Some(old) = self.stand.as_ref() {
                     stand.keep_camera(old);
-                    self.stand_models_on_gpu &= old.model() == stand.model();
+                    self.stand_models_on_gpu &=
+                        old.model() == stand.model() && old.held() == stand.held();
                 }
                 let obj = Object::new();
                 set(&obj, "ok", &JsValue::TRUE);

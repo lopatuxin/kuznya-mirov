@@ -188,6 +188,7 @@ pub struct World {
     climb: Vec<ClimbState>,
     /// «Трёхмерная сцена» → «Модели и движения»: какое движение играет у каждого объекта со скелетом.
     motion: Vec<MotionState>,
+    held_models: Vec<[Option<usize>; 2]>,
     /// «Трёхмерная сцена» → «Здания»: сколько шагов растворения прошёл срез каждого здания — от 0 (виден основной вид) до
     /// `building::DISSOLVE_STEPS` (виден срез).
     cutaway: Vec<u8>,
@@ -239,6 +240,7 @@ impl World {
             jump: Vec::new(),
             climb: Vec::new(),
             motion: Vec::new(),
+            held_models: Vec::new(),
             cutaway: Vec::new(),
             camera_follow_writes: 0,
             decks: Vec::new(),
@@ -519,6 +521,19 @@ impl World {
         }
     }
 
+    pub fn held_models(&self, id: u32) -> [Option<usize>; 2] {
+        self.held_models
+            .get(id as usize)
+            .copied()
+            .unwrap_or([None, None])
+    }
+
+    pub fn set_held_models(&mut self, id: u32, items: [Option<usize>; 2]) {
+        if let Some(slot) = self.held_models.get_mut(id as usize) {
+            *slot = items;
+        }
+    }
+
     pub fn climb_state(&self, id: u32) -> ClimbState {
         self.climb.get(id as usize).copied().unwrap_or_default()
     }
@@ -560,6 +575,7 @@ impl World {
             self.jump[id as usize] = JumpState::default();
             self.climb[id as usize] = ClimbState::default();
             self.motion[id as usize] = MotionState::default();
+            self.held_models[id as usize] = [None, None];
             return id;
         }
         let id = self.alive.len() as u32;
@@ -573,6 +589,7 @@ impl World {
         self.jump.push(JumpState::default());
         self.climb.push(ClimbState::default());
         self.motion.push(MotionState::default());
+        self.held_models.push([None, None]);
         self.cutaway.push(0);
         for column in &mut self.columns {
             column.push_empty();
@@ -624,6 +641,7 @@ impl World {
         self.jump[idx] = JumpState::default();
         self.climb[idx] = ClimbState::default();
         self.motion[idx] = MotionState::default();
+        self.held_models[idx] = [None, None];
         self.cutaway[idx] = 0;
         self.free_list.push(id);
         if was_road {

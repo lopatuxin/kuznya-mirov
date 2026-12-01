@@ -40,6 +40,14 @@
         "feet": ["mixamorig:LeftFoot", "mixamorig:RightFoot"],
         "spine": "mixamorig:Spine",
         "hands": ["mixamorig:LeftHand", "mixamorig:RightHand"]
+      },
+      "palitsa": {
+        "path": "models/palitsa.glb",
+        "hand": "right"
+      },
+      "shield_teardrop": {
+        "path": "models/shield_teardrop.glb",
+        "hand": "left"
       }
     },
     "motions": "motions.json"

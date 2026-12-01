@@ -15155,6 +15155,12 @@ pub fn load_rest_with_motions(
                 .filter_map(|decl| decl.cutaway.clone()),
         );
         named_models.extend(motions.decls.iter().map(|decl| decl.model.clone()));
+        named_models.extend(
+            motions
+                .decls
+                .iter()
+                .flat_map(|decl| decl.hold.iter().cloned()),
+        );
         // «Таблицы данных»: таблицы читает код игры, и имя модели, картинки или вида дороги в таблице —
         // такое же упоминание, как в тексте кода. Без кода таблицы читать некому.
         let code_and_tables = code_json.map(|code| {

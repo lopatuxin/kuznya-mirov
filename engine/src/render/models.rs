@@ -265,21 +265,22 @@ pub fn model_draws(game: &Game) -> ModelDraws {
             scale,
             base,
         };
-        let held = world.text(id, property::HOLD).and_then(|name| {
-            let at = models.index_of(name)?;
-            let item = models.get(at)?;
-            (!item.parts.is_empty()).then_some((at, item))
-        });
-        let hand = model.skeleton.as_ref().and_then(|skeleton| {
-            posing.pose(
-                game,
-                id,
-                skeleton,
-                &stance,
-                held.map(|(_, item)| item),
-                &mut draws.bones[index],
-            )
-        });
+        let held = held_items_of(world, models, id);
+        let held_refs = held.map(|entry| entry.map(|(_, item)| item));
+        let hands = model
+            .skeleton
+            .as_ref()
+            .map(|skeleton| {
+                posing.pose(
+                    game,
+                    id,
+                    skeleton,
+                    &stance,
+                    &held_refs,
+                    &mut draws.bones[index],
+                )
+            })
+            .unwrap_or([None, None]);
         let cutaway = cutaway_of(world, models, id, model);
         let instance = ModelInstance {
             placement: [middle[0] as f32, middle[1] as f32, cos as f32, sin as f32],
@@ -292,22 +293,45 @@ pub fn model_draws(game: &Game) -> ModelDraws {
         if let Some((at, cut, share)) = cutaway {
             push_cutaway(&mut draws, (at, cut, share), model, instance, (sin, cos));
         }
-        if let (Some((at, item)), Some(hand)) = (held, hand) {
-            let instance = held_instance(item, &hand, &stance);
-            let base = f64::from(instance.base[0]);
-            let scale = f64::from(instance.base[1]);
-            if item.casts_shadow() {
-                draws.top = draws.top.max(base + item.size[2] * scale);
+        for (item_entry, hand) in held.into_iter().zip(hands) {
+            if let (Some((at, item)), Some(hand)) = (item_entry, hand) {
+                let instance = held_instance(item, &hand, &stance);
+                let base = f64::from(instance.base[0]);
+                let scale = f64::from(instance.base[1]);
+                if item.casts_shadow() {
+                    draws.top = draws.top.max(base + item.size[2] * scale);
+                }
+                let reach = [
+                    f64::from(instance.placement[0]),
+                    f64::from(instance.placement[1]),
+                    base + item.size[2] * scale / 2.0,
+                ];
+                draws.add(at, item, instance, reach);
             }
-            let reach = [
-                f64::from(instance.placement[0]),
-                f64::from(instance.placement[1]),
-                base + item.size[2] * scale / 2.0,
-            ];
-            draws.add(at, item, instance, reach);
         }
     }
     draws
+}
+
+fn held_items_of<'a>(
+    world: &World,
+    models: &'a ModelTable,
+    id: u32,
+) -> [Option<(usize, &'a Model)>; 2] {
+    let explicit = world.held_models(id);
+    if explicit.iter().any(Option::is_some) {
+        return explicit.map(|slot| {
+            let at = slot?;
+            let item = models.get(at)?;
+            (!item.parts.is_empty()).then_some((at, item))
+        });
+    }
+    let single = world.text(id, property::HOLD).and_then(|name| {
+        let at = models.index_of(name)?;
+        let item = models.get(at)?;
+        (!item.parts.is_empty()).then_some((at, item))
+    });
+    [single, None]
 }
 
 fn held_instance(item: &Model, hand: &Mat4, stance: &Stance) -> ModelInstance {
@@ -444,9 +468,9 @@ impl Posing {
         id: u32,
         skeleton: &Skeleton,
         stance: &Stance,
-        held: Option<&Model>,
+        held: &[Option<&Model>; 2],
         out: &mut Vec<f32>,
-    ) -> Option<Mat4> {
+    ) -> [Option<Mat4>; 2] {
         let world = &game.world;
         skeleton.pose(&world.motion(id).blend(skeleton), &mut self.scratch);
         let grip = climb::grip(world, id);
@@ -464,11 +488,13 @@ impl Posing {
         if let Some(grip) = &grip {
             skeleton.grip_ladder(stance, grip, &mut self.scratch);
         }
-        let hand =
-            held.and_then(|item| skeleton.hold_item(item, grip.is_none(), &mut self.scratch));
+        let reach_support = grip.is_none() && held.iter().flatten().count() == 1;
+        let hands = held.map(|slot| {
+            slot.and_then(|item| skeleton.hold_item(item, reach_support, &mut self.scratch))
+        });
         skeleton.skin_matrices(&self.scratch, &mut self.matrices);
         out.extend(self.matrices.iter().flatten().flatten());
-        hand
+        hands
     }
 }
 
@@ -493,7 +519,13 @@ pub fn mip_chain(image: &Image, srgb: bool, max_side: u32) -> Vec<MipLevel> {
         height: image.height,
         pixels: image.pixels.clone(),
     };
-    let cutout = srgb && level.pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] < 255);
+    let cutout = srgb
+        && level
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel[3] < 255);
     if cutout {
         bleed_into_transparent(&mut level);
     }
@@ -516,7 +548,12 @@ pub fn mip_chain(image: &Image, srgb: bool, max_side: u32) -> Vec<MipLevel> {
 fn bleed_into_transparent(level: &mut MipLevel) {
     let (width, height) = (level.width as usize, level.height as usize);
     let pixels = &mut level.pixels;
-    let mut filled: Vec<bool> = pixels.as_chunks::<4>().0.iter().map(|pixel| pixel[3] > 0).collect();
+    let mut filled: Vec<bool> = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|pixel| pixel[3] > 0)
+        .collect();
     let mut queue: VecDeque<usize> = (0..filled.len()).filter(|&i| filled[i]).collect();
     while let Some(from) = queue.pop_front() {
         let (x, y) = (from % width, from / width);

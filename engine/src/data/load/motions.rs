@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use serde_json::Value as Json;
 
-use crate::core::model::Look;
+use crate::core::model::{HeldHand, Look, ModelTable};
 use crate::core::skeleton::{BoneTurn, Clip, Retouch, Skeleton, Turns};
 
 use super::models::ModelDecl;
@@ -30,6 +30,7 @@ enum TurnsDecl {
 pub struct MotionDecl {
     pub name: String,
     pub model: String,
+    pub hold: Vec<String>,
     clip: String,
     speed: f32,
     looped: Option<bool>,
@@ -104,6 +105,7 @@ fn parse_decl(
         "lean",
         "arms_out",
         "bones",
+        "hold",
         "reference",
     ];
     reject_unknown_keys(obj, &known, file, name, errors);
@@ -157,6 +159,10 @@ fn parse_decl(
         None => Some(Vec::new()),
         Some(value) => parse_bones(value, file, &join(name, "bones"), errors),
     };
+    let hold = match obj.get("hold") {
+        None => Some(Vec::new()),
+        Some(value) => parse_hold(value, models, file, &join(name, "hold"), errors),
+    };
     let model = model?;
     if !models.iter().any(|decl| decl.name == model) {
         let known: Vec<String> = models
@@ -180,6 +186,7 @@ fn parse_decl(
     Some(MotionDecl {
         name: name.to_string(),
         model,
+        hold: hold?,
         clip: clip?,
         speed: speed?,
         looped: looped?,
@@ -189,6 +196,101 @@ fn parse_decl(
         arms_out: arms_out?,
         bones: bones?,
     })
+}
+
+fn parse_hold(
+    value: &Json,
+    models: &[ModelDecl],
+    file: &str,
+    path: &str,
+    errors: &mut ErrorSink,
+) -> Option<Vec<String>> {
+    let items: Vec<String> = match value {
+        Json::String(name) => vec![name.clone()],
+        Json::Array(list) => {
+            if list.is_empty() || list.len() > 2 {
+                errors.push(
+                    file,
+                    path,
+                    format!(
+                        "hold — имя модели или список из 1–2 имён, получено {}",
+                        list.len()
+                    ),
+                );
+                return None;
+            }
+            let mut out = Vec::with_capacity(list.len());
+            let mut broken = false;
+            for (index, entry) in list.iter().enumerate() {
+                match expect_string(entry, file, &format!("{path}[{index}]"), errors) {
+                    Some(name) => out.push(name),
+                    None => broken = true,
+                }
+            }
+            if broken {
+                return None;
+            }
+            out
+        }
+        other => {
+            errors.push(
+                file,
+                path,
+                format!(
+                    "hold — имя модели или список из 1–2 имён, получено {}",
+                    kind_name(other)
+                ),
+            );
+            return None;
+        }
+    };
+    let mut found = Vec::with_capacity(items.len());
+    let mut broken = false;
+    for item in &items {
+        match models.iter().find(|decl| decl.name == *item) {
+            Some(decl) => found.push(decl),
+            None => {
+                errors.push(
+                    file,
+                    path,
+                    format!("модель предмета \"{item}\" не объявлена в game.json → files → models"),
+                );
+                broken = true;
+            }
+        }
+    }
+    if broken {
+        return None;
+    }
+    if found.len() == 2 {
+        let first_hand = found[0].hand.unwrap_or_default();
+        let second_hand = found[1].hand.unwrap_or_default();
+        if first_hand == second_hand {
+            errors.push(
+                file,
+                path,
+                format!(
+                    "предметы \"{}\" и \"{}\" оба в одной руке: укажите hand \"left\" и \"right\"",
+                    found[0].name, found[1].name
+                ),
+            );
+            return None;
+        }
+        for decl in &found {
+            if decl.support.is_some() {
+                errors.push(
+                    file,
+                    path,
+                    format!(
+                        "предмет \"{}\" держится двумя руками (support): второй предмет к нему добавить нельзя",
+                        decl.name
+                    ),
+                );
+                return None;
+            }
+        }
+    }
+    Some(items)
 }
 
 fn parse_bones(
@@ -492,6 +594,16 @@ fn retouch_of(
             format!("у модели {} нет ключа feet: таз не найти", model.name),
         );
     }
+    if !decl.hold.is_empty() && skeleton.hands.is_none() {
+        errors.push(
+            file,
+            &join(&decl.name, "hold"),
+            format!(
+                "у модели {} нет ключа hands: она не может держать предмет",
+                model.name
+            ),
+        );
+    }
     let mut bones = Vec::with_capacity(decl.bones.len());
     for (name, turns) in &decl.bones {
         let Some(bone) = skeleton.bone_named(name) else {
@@ -584,18 +696,19 @@ fn warn_end_gaps(
 }
 
 /// Для стенда анимации: скелет модели `model` без движений прежнего `motions.json`, с движениями из `text` — тот
-/// же разбор и те же проверки, что при загрузке игры. `models` — имена моделей игры. Ошибки — по одной строке на
-/// каждую.
+/// же разбор и те же проверки, что при загрузке игры — и предметы `hold` выбранного движения `motion_name` в
+/// каноническом порядке `[левая, правая]`. Ошибки — по одной строке на каждую.
 pub fn rebuild_skeleton(
     skeleton: &Skeleton,
     model: &str,
-    models: &[String],
+    models: &ModelTable,
     text: &str,
-) -> Result<Skeleton, Vec<String>> {
+    motion_name: &str,
+) -> Result<(Skeleton, [Option<usize>; 2]), Vec<String>> {
     let declared: Vec<ModelDecl> = models
         .iter()
-        .map(|name| ModelDecl {
-            name: name.clone(),
+        .map(|entry| ModelDecl {
+            name: entry.name.clone(),
             path: String::new(),
             look: Look::Lit,
             shadow: None,
@@ -609,8 +722,8 @@ pub fn rebuild_skeleton(
             feet: None,
             spine: None,
             hands: None,
-            hand: None,
-            support: None,
+            hand: Some(entry.held_hand),
+            support: entry.support.map(|_| String::new()),
         })
         .collect();
     let mut errors = ErrorSink::new();
@@ -629,9 +742,30 @@ pub fn rebuild_skeleton(
     if let Some(target) = declared.iter().find(|decl| decl.name == model) {
         attach(&mut rebuilt, target, &set, &mut errors);
     }
+    let mut held = [None, None];
+    if let Some(decl) = set.decls.iter().find(|decl| decl.name == motion_name) {
+        for item_name in &decl.hold {
+            if let Some(index) = models.index_of(item_name) {
+                match models.get(index).filter(|entry| !entry.parts.is_empty()) {
+                    Some(entry) => {
+                        let slot = match entry.held_hand {
+                            HeldHand::Left => 0,
+                            HeldHand::Right => 1,
+                        };
+                        held[slot] = Some(index);
+                    }
+                    None => errors.push(
+                        "motions.json",
+                        &join(motion_name, "hold"),
+                        format!("модель предмета \"{item_name}\" не загружена"),
+                    ),
+                }
+            }
+        }
+    }
     let (found, _) = errors.into_parts();
     if found.is_empty() {
-        return Ok(rebuilt);
+        return Ok((rebuilt, held));
     }
     Err(found
         .iter()

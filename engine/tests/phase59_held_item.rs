@@ -25,6 +25,7 @@ const OTHER: &str = r#"{"path":"models/other.glb","hand":"right","support":"supp
 struct Setup {
     rig: String,
     rifle: String,
+    other: String,
     scene: String,
     rules: String,
     code: Option<String>,
@@ -36,6 +37,7 @@ impl Setup {
         Setup {
             rig: MODEL.to_string(),
             rifle: ITEM.to_string(),
+            other: OTHER.to_string(),
             scene: actor(r#","hold":"rifle""#),
             rules: r#"{"rules":[]}"#.to_string(),
             code: None,
@@ -53,8 +55,8 @@ impl Setup {
             r##"{{"name":"M","scene":{{"width":40,"height":30,"background":"#000000","view_height":16,"camera":{{"pitch":55}}}},
 "random_seed":1,"max_objects":64,"start_screen":"main",
 "files":{{"properties":"properties.json","scene":"scene.json","rules":"rules.json",
-         "screens":"screens.json","fonts":{{}},"models":{{"rig":{},"rifle":{},"other":{OTHER}}}{code}}}}}"##,
-            self.rig, self.rifle
+         "screens":"screens.json","fonts":{{}},"models":{{"rig":{},"rifle":{},"other":{}}}{code}}}}}"##,
+            self.rig, self.rifle, self.other
         )
     }
 
@@ -334,4 +336,64 @@ fn broken_item_and_holder_declarations_stop_the_start() {
     let mut handless = Setup::new();
     handless.rig = MODEL.replace(r#","hands":["hand_l","hand_r"]"#, "");
     expect_error(&handless, &["hold", "hands"]);
+}
+
+#[test]
+fn stand_shows_held_items_in_both_hands_and_rejects_conflicts() {
+    use engine::data::stand::{Stand, StandView};
+
+    let mut dual = Setup::new();
+    dual.rifle = r#"{"path":"models/rifle.glb","hand":"right"}"#.to_string();
+    dual.other = r#"{"path":"models/other.glb","hand":"left"}"#.to_string();
+    let dual_game = dual.game();
+    let both_motions = r#"{"M":{"model":"rig","clip":"Run","hold":["rifle","other"]}}"#;
+    let stand = Stand::build(
+        &dual_game,
+        both_motions,
+        "M",
+        StandView::Side,
+        [800.0, 600.0],
+    )
+    .expect("стенд с двумя предметами");
+    let models = stand.game().world.models();
+    let rifle = models.index_of("rifle").expect("rifle");
+    let other = models.index_of("other").expect("other");
+    assert_eq!(stand.held(), [Some(other), Some(rifle)]);
+    let draws = model_draws(stand.game());
+    assert_eq!(draws.instances[rifle].len(), 1);
+    assert_eq!(draws.instances[other].len(), 1);
+    assert_ne!(
+        draws.instances[rifle][0].placement[0], draws.instances[other][0].placement[0],
+        "предметы в разных руках должны лежать по разные стороны героя"
+    );
+
+    let mut same = Setup::new();
+    same.rifle = r#"{"path":"models/rifle.glb","hand":"right"}"#.to_string();
+    same.other = r#"{"path":"models/other.glb","hand":"right"}"#.to_string();
+    let err = Stand::build(
+        &same.game(),
+        both_motions,
+        "M",
+        StandView::Side,
+        [800.0, 600.0],
+    )
+    .err()
+    .expect("одна рука — ошибка");
+    assert!(
+        err.iter().any(|line| line.contains("одной руке")),
+        "{err:?}"
+    );
+
+    let mut two_handed = Setup::new();
+    two_handed.other = r#"{"path":"models/other.glb","hand":"left"}"#.to_string();
+    let err = Stand::build(
+        &two_handed.game(),
+        both_motions,
+        "M",
+        StandView::Side,
+        [800.0, 600.0],
+    )
+    .err()
+    .expect("двуручный предмет с парой — ошибка");
+    assert!(err.iter().any(|line| line.contains("support")), "{err:?}");
 }

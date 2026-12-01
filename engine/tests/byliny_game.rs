@@ -8,6 +8,7 @@ use engine::core::scene::pointer_hit;
 use engine::core::shapes::Body;
 use engine::data::load::{ImageVerdict, ModelFile, load_rest_with_motions, read_entry};
 use engine::data::stand::{Stand, StandView};
+use engine::render::models::model_draws;
 
 fn game_path(name: &str) -> PathBuf {
     let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -383,4 +384,11 @@ fn new_hero_walk_builds_cleanly_on_stand() {
         "шов цикла ходьбы: {:?}",
         stand.analysis.end_gap
     );
+    let models = stand.game().world.models();
+    let palitsa = models.index_of("palitsa").expect("дубина на стенде");
+    let shield = models.index_of("shield_teardrop").expect("щит на стенде");
+    assert_eq!(stand.held(), [Some(shield), Some(palitsa)]);
+    let draws = model_draws(stand.game());
+    assert_eq!(draws.instances[palitsa].len(), 1);
+    assert_eq!(draws.instances[shield].len(), 1);
 }

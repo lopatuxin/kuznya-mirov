@@ -134,6 +134,7 @@ struct Grab {
 pub struct Stand {
     game: Game,
     model: usize,
+    held: [Option<usize>; 2],
     object: u32,
     clip: usize,
     center: [f64; 2],
@@ -160,7 +161,6 @@ impl Stand {
         viewport: [f64; 2],
     ) -> Result<Stand, Vec<String>> {
         let models = source.properties.models();
-        let names: Vec<String> = models.names().map(str::to_string).collect();
         let motion_model = motion_model_of(motions_text, name)
             .ok_or_else(|| vec![format!("в motions.json нет движения \"{name}\"")])?;
         let model = models
@@ -175,9 +175,9 @@ impl Stand {
                 "стенд анимации есть только в трёхмерной сцене".to_string(),
             ]);
         }
-        let mut skeleton = source_model.skeleton.as_ref().map_or_else(
+        let (mut skeleton, held) = source_model.skeleton.as_ref().map_or_else(
             || Err(vec![format!("у модели \"{motion_model}\" нет скелета")]),
-            |skeleton| rebuild_skeleton(skeleton, &motion_model, &names, motions_text),
+            |skeleton| rebuild_skeleton(skeleton, &motion_model, models, motions_text, name),
         )?;
         let clip = skeleton
             .clip_named(name)
@@ -195,6 +195,8 @@ impl Stand {
                         skeleton: Some(skeleton.clone()),
                         ..entry.clone()
                     }
+                } else if held.contains(&Some(at)) {
+                    entry.clone()
                 } else {
                     Model::placeholder(&entry.name)
                 }
@@ -210,7 +212,7 @@ impl Stand {
                 parent: bone.parent,
             })
             .collect();
-        let mut stand = Stand::world(source, table, &motion_model, model)?;
+        let mut stand = Stand::world(source, table, &motion_model, model, held)?;
         stand.clip = clip;
         stand.looped = looped;
         stand.bones = bones;
@@ -227,6 +229,7 @@ impl Stand {
         table: Vec<Model>,
         model_name: &str,
         model: usize,
+        held: [Option<usize>; 2],
     ) -> Result<Stand, Vec<String>> {
         let mut properties = PropertyTable::new();
         properties.set_three_d(true);
@@ -251,7 +254,7 @@ impl Stand {
         let world = game::world_from_scene(&properties, &specs);
         let mut scene = scene;
         scene.player_camera = None;
-        let game = Game::new(
+        let mut game = Game::new(
             properties,
             world,
             RuleSet::default(),
@@ -273,6 +276,7 @@ impl Stand {
         let Some(object) = game.world.ids().next() else {
             return Err(vec!["мир просмотра остался без модели".to_string()]);
         };
+        game.world.set_held_models(object, held);
         let size = game
             .world
             .models()
@@ -281,6 +285,7 @@ impl Stand {
         Ok(Stand {
             game,
             model,
+            held,
             object,
             clip: 0,
             center,
@@ -310,6 +315,10 @@ impl Stand {
     /// Номер модели движения в таблице мира просмотра.
     pub fn model(&self) -> usize {
         self.model
+    }
+
+    pub fn held(&self) -> [Option<usize>; 2] {
+        self.held
     }
 
     /// Камера, которой мир просмотра виден в окне `viewport`.
@@ -414,16 +423,20 @@ impl Stand {
         self.game
             .world
             .set_motion(self.object, MotionState::pinned(self.clip, time));
-        let Some(skeleton) = self
-            .game
-            .world
-            .models()
+        let models = self.game.world.models();
+        let Some(skeleton) = models
             .get(self.model)
             .and_then(|model| model.skeleton.as_ref())
         else {
             return;
         };
         skeleton.pose(&self.blend(time), &mut self.scratch);
+        let reach_support = self.held.iter().flatten().count() == 1;
+        for index in self.held.into_iter().flatten() {
+            if let Some(item) = models.get(index) {
+                skeleton.hold_item(item, reach_support, &mut self.scratch);
+            }
+        }
     }
 
     fn blend(&self, time: f32) -> Blend {
