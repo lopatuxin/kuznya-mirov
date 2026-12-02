@@ -85,6 +85,17 @@ describe("новое движение", () => {
     expect(motionsTextWithoutMotion(one, "idle")).toBe("{}\r\n");
     expect(motionsTextWithoutMotion(null, "run")).toBeNull();
   });
+
+  it("удаление движения снимает ссылки upper на него только у движений той же модели", () => {
+    const text =
+      '{ "aim": { "model": "hero", "clip": "Aim" }, "run": { "model": "hero", "clip": "Jog", "upper": "aim" }, "foe_run": { "model": "foe", "clip": "Jog", "upper": "aim" } }';
+    const next = motionsTextWithoutMotion(text, "aim");
+
+    expect(parsed(next)).toEqual({
+      run: { model: "hero", clip: "Jog" },
+      foe_run: { model: "foe", clip: "Jog", upper: "aim" },
+    });
+  });
 });
 
 describe("общие ручки", () => {

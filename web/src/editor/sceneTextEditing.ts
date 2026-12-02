@@ -107,9 +107,26 @@ export function addTerrainFilePath(gameJsonText: string, path: string): string {
   return appendLastKey(gameJsonText, ["files"], "terrain", path);
 }
 
+const MODEL_MOTION_SLOTS = ["idle", "walk", "run", "climb"] as const;
+
 /** Дописывает `"motions": "<путь>"` в конец `files` файла `game.json` — «Анимация»: первое движение заводит `motions.json`. */
 export function addMotionsFilePath(gameJsonText: string, path: string): string {
   return appendLastKey(gameJsonText, ["files"], "motions", path);
+}
+
+/** Убирает из `files.models.<modelName>` в `game.json` привязки `idle`/`walk`/`run`/`climb`, указывающие на удалённое движение `motionName`. */
+export function removeMotionReferencesFromGameJson(gameJsonText: string, motionName: string, modelName: string): string {
+  const root = parseTree(gameJsonText);
+  const modelObject = root === undefined ? undefined : findNodeAtLocation(root, ["files", "models", modelName]);
+  if (modelObject?.type !== "object" || modelObject.children === undefined) return gameJsonText;
+  const pathsToRemove: JSONPath[] = [];
+  for (const slot of MODEL_MOTION_SLOTS) {
+    const slotNode = findNodeAtLocation(modelObject, [slot]);
+    if (slotNode?.type === "string" && slotNode.value === motionName) {
+      pathsToRemove.push(["files", "models", modelName, slot]);
+    }
+  }
+  return pathsToRemove.reduce((text, path) => editAt(text, path, undefined, false), gameJsonText);
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { Engine } from "engine";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motionsTextWithoutMotion, readBoneCorrections, readMotionNames, readMotionSettings, type BoneCorrection, type MotionSettings } from "./motionsFile";
+import { readBoneCorrections, readMotionNames, readMotionSettings, type BoneCorrection, type MotionSettings } from "./motionsFile";
 import { createStandPlayback, type StandPlayback } from "./standPlayback";
 
 export type StandView = "side" | "front" | "game";
@@ -40,6 +40,7 @@ type AnimationStandOptions = {
   motionsText: string | null;
   editMotions: (build: (motionsText: string | null) => string | null) => void;
   createMotion: (name: string, model: string, clip: string) => void;
+  deleteMotion: (name: string) => void;
   /** Жест ползунка, кольца или засечки начался (`true`) и кончился (`false`): пока он идёт, перезагрузка файлов проекта ждёт. */
   setReloadGateOpen: (isOpen: boolean) => void;
   /** Меняется с каждой загрузкой проекта: стенд, что не собрался из-за ошибок проекта, собирается заново, когда они исправлены. */
@@ -81,7 +82,7 @@ export type AnimationStand = {
  * то, что движок ответил о стенде. Стенд собирается заново из показанного текста `motions.json` при каждой правке, камера у
  * него остаётся прежней.
  */
-export function useAnimationStand({ engine, isOpen, isProjectLoaded, motionsText, editMotions, createMotion, setReloadGateOpen, loadVersion }: AnimationStandOptions): AnimationStand {
+export function useAnimationStand({ engine, isOpen, isProjectLoaded, motionsText, editMotions, createMotion, deleteMotion, setReloadGateOpen, loadVersion }: AnimationStandOptions): AnimationStand {
   const [playback] = useState(createStandPlayback);
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [pendingName, setPendingName] = useState<string | null>(null);
@@ -223,7 +224,7 @@ export function useAnimationStand({ engine, isOpen, isProjectLoaded, motionsText
     deleteMotion: (name) => {
       cancelPreview();
       setPendingName(null);
-      latestRef.current.editMotions((current) => motionsTextWithoutMotion(current, name));
+      deleteMotion(name);
     },
     settings,
     corrections,

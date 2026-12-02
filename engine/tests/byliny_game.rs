@@ -6,6 +6,7 @@ use engine::core::input::StepInput;
 use engine::core::property;
 use engine::core::scene::pointer_hit;
 use engine::core::shapes::Body;
+use engine::core::skeleton::{Blend, Playing, PoseScratch, Skeleton};
 use engine::data::load::{ImageVerdict, ModelFile, load_rest_with_motions, read_entry};
 use engine::data::stand::{Stand, StandView};
 use engine::render::models::model_draws;
@@ -365,23 +366,15 @@ fn a_round_through_all_three_encounters_opens_the_bridge() {
     assert_eq!(flagged(&game, "bridge_gate").len(), 1);
 }
 
-#[test]
-fn new_hero_walk_builds_cleanly_on_stand() {
-    let game = start();
+fn assert_new_hero_motion_on_stand(game: &Game, motion_name: &str) -> Stand {
     let motions = read("motions.json");
-    let stand = Stand::build(
-        &game,
-        &motions,
-        "ходьба_нового_героя",
-        StandView::Side,
-        [800.0, 600.0],
-    )
-    .expect("ходьба нового героя собирается на стенде");
+    let stand = Stand::build(game, &motions, motion_name, StandView::Side, [800.0, 600.0])
+        .unwrap_or_else(|e| panic!("{motion_name} не собрался на стенде: {e:?}"));
     assert!(stand.frames > 20);
     assert!(stand.bones.len() >= 52);
     assert!(
         stand.analysis.end_gap.is_none(),
-        "шов цикла ходьбы: {:?}",
+        "шов цикла {motion_name}: {:?}",
         stand.analysis.end_gap
     );
     let models = stand.game().world.models();
@@ -391,4 +384,297 @@ fn new_hero_walk_builds_cleanly_on_stand() {
     let draws = model_draws(stand.game());
     assert_eq!(draws.instances[palitsa].len(), 1);
     assert_eq!(draws.instances[shield].len(), 1);
+    assert_smooth_palitsa_motion(&stand, motion_name);
+    stand
+}
+
+fn wrap_deg(delta: f32) -> f32 {
+    (delta + 180.0).rem_euclid(360.0) - 180.0
+}
+
+fn palitsa_tip_local(palitsa: &engine::core::model::Model) -> [f32; 3] {
+    let mut tip = [0.0f32; 3];
+    let mut best_d2 = 0.0f32;
+    for part in &palitsa.parts {
+        for vertex in &part.vertices {
+            let p = vertex.position;
+            let d2 = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
+            if d2 > best_d2 {
+                best_d2 = d2;
+                tip = p;
+            }
+        }
+    }
+    tip
+}
+
+fn count_cyclic_reversals(values: &[f32], eps: f32) -> usize {
+    let count = values.len();
+    let signs: Vec<i8> = (0..count)
+        .filter_map(|step| {
+            let delta = values[(step + 1) % count] - values[step];
+            if delta > eps {
+                Some(1)
+            } else if delta < -eps {
+                Some(-1)
+            } else {
+                None
+            }
+        })
+        .collect();
+    if signs.len() < 2 {
+        return 0;
+    }
+    (0..signs.len())
+        .filter(|&i| signs[i] != signs[(i + 1) % signs.len()])
+        .count()
+}
+
+fn sample_palitsa_angles(stand: &Stand, motion_name: &str, samples: usize) -> (Vec<f32>, Vec<f32>) {
+    let models = stand.game().world.models();
+    let hero = models.index_of("hero_base").expect("модель нового героя");
+    let skeleton = models
+        .get(hero)
+        .and_then(|model| model.skeleton.as_ref())
+        .expect("скелет нового героя");
+    let palitsa = models
+        .index_of("palitsa")
+        .and_then(|idx| models.get(idx))
+        .expect("модель палицы");
+    let clip = skeleton
+        .clip_named(motion_name)
+        .unwrap_or_else(|| panic!("клип {motion_name} не найден"));
+    let length = skeleton.clips[clip].length;
+    let tip_local = palitsa_tip_local(palitsa);
+
+    let mut scratch = PoseScratch::default();
+    let mut yaws = Vec::with_capacity(samples);
+    let mut pitches = Vec::with_capacity(samples);
+    for step in 0..samples {
+        skeleton.pose(
+            &Blend::single(Playing {
+                clip: Some(clip),
+                time: length * (step as f32 / samples as f32),
+                looped: true,
+            }),
+            &mut scratch,
+        );
+        let m = skeleton
+            .hold_item(palitsa, false, &mut scratch)
+            .expect("палица в правой руке");
+        let dx = m[0][0] * tip_local[0] + m[1][0] * tip_local[1] + m[2][0] * tip_local[2];
+        let dy = m[0][1] * tip_local[0] + m[1][1] * tip_local[1] + m[2][1] * tip_local[2];
+        let dz = m[0][2] * tip_local[0] + m[1][2] * tip_local[1] + m[2][2] * tip_local[2];
+        let dir_len = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-6);
+        yaws.push((dx / dir_len).atan2(dy / dir_len).to_degrees());
+        pitches.push((dz / dir_len).clamp(-1.0, 1.0).asin().to_degrees());
+    }
+    (yaws, pitches)
+}
+
+fn assert_smooth_palitsa_motion(stand: &Stand, motion_name: &str) {
+    let samples = 64usize;
+    let (yaws, pitches) = sample_palitsa_angles(stand, motion_name, samples);
+    let mut max_d2_yaw = 0.0f32;
+    let mut max_d2_pitch = 0.0f32;
+    for step in 0..samples {
+        let prev = (step + samples - 1) % samples;
+        let next = (step + 1) % samples;
+        let d_yaw_prev = wrap_deg(yaws[step] - yaws[prev]);
+        let d_yaw_next = wrap_deg(yaws[next] - yaws[step]);
+        let d_pitch_prev = pitches[step] - pitches[prev];
+        let d_pitch_next = pitches[next] - pitches[step];
+        max_d2_yaw = max_d2_yaw.max(wrap_deg(d_yaw_next - d_yaw_prev).abs());
+        max_d2_pitch = max_d2_pitch.max((d_pitch_next - d_pitch_prev).abs());
+    }
+    let pitch_reversals = count_cyclic_reversals(&pitches, 1e-4);
+
+    assert!(
+        max_d2_yaw < 1.0,
+        "рывок рыскания палицы в {motion_name}: max|d2yaw|={max_d2_yaw:.2}°"
+    );
+    assert!(
+        max_d2_pitch < 0.75,
+        "рывок тангажа палицы в {motion_name}: max|d2pitch|={max_d2_pitch:.2}°"
+    );
+    assert_eq!(
+        pitch_reversals, 2,
+        "лишний перелом маха палицы в {motion_name}: pitch_reversals={pitch_reversals}"
+    );
+}
+
+fn column_unit(matrix: [[f32; 4]; 4], col: usize) -> [f32; 3] {
+    let [x, y, z] = [matrix[col][0], matrix[col][1], matrix[col][2]];
+    let len = (x * x + y * y + z * z).sqrt().max(1e-6);
+    [x / len, y / len, z / len]
+}
+
+fn rotation_step_deg(a: [[f32; 4]; 4], b: [[f32; 4]; 4]) -> f32 {
+    let trace: f32 = (0..3)
+        .map(|col| {
+            let ca = column_unit(a, col);
+            let cb = column_unit(b, col);
+            ca[0] * cb[0] + ca[1] * cb[1] + ca[2] * cb[2]
+        })
+        .sum();
+    ((trace - 1.0) * 0.5).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+fn mean_segment_forward_pitch_deg(skeleton: &Skeleton, clip: usize, from: usize, to: usize) -> f32 {
+    let samples = 16usize;
+    let length = skeleton.clips[clip].length;
+    let mut scratch = PoseScratch::default();
+    let mut sum = 0.0f32;
+    for step in 0..samples {
+        skeleton.pose(
+            &Blend::single(Playing {
+                clip: Some(clip),
+                time: length * (step as f32 / samples as f32),
+                looped: true,
+            }),
+            &mut scratch,
+        );
+        let a = scratch.globals()[from][3];
+        let b = scratch.globals()[to][3];
+        sum += (b[1] - a[1]).atan2(b[2] - a[2]).to_degrees();
+    }
+    sum / samples as f32
+}
+
+#[test]
+fn new_hero_run_keeps_straight_back_with_forward_lean() {
+    let game = start();
+    let models = game.world.models();
+    let hero = models.index_of("hero_base").expect("модель нового героя");
+    let skeleton = models
+        .get(hero)
+        .and_then(|model| model.skeleton.as_ref())
+        .expect("скелет нового героя");
+    let walk = skeleton
+        .clip_named("ходьба_нового_героя")
+        .expect("клип ходьбы нового героя");
+    let run = skeleton
+        .clip_named("бег_нового_героя")
+        .expect("клип бега нового героя");
+    let hips = skeleton.bone_named("mixamorig:Hips").expect("кость таза");
+    let spine1 = skeleton
+        .bone_named("mixamorig:Spine1")
+        .expect("кость поясницы");
+    let neck = skeleton.bone_named("mixamorig:Neck").expect("кость шеи");
+
+    let walk_lean = mean_segment_forward_pitch_deg(skeleton, walk, hips, neck);
+    let run_lean = mean_segment_forward_pitch_deg(skeleton, run, hips, neck);
+    assert!(
+        run_lean > walk_lean + 1.0 && run_lean < walk_lean + 12.0,
+        "наклон бега относительно шага: walk={walk_lean:.1}° run={run_lean:.1}°"
+    );
+
+    let walk_hunch = mean_segment_forward_pitch_deg(skeleton, walk, spine1, neck)
+        - mean_segment_forward_pitch_deg(skeleton, walk, hips, spine1);
+    let run_hunch = mean_segment_forward_pitch_deg(skeleton, run, spine1, neck)
+        - mean_segment_forward_pitch_deg(skeleton, run, hips, spine1);
+    assert!(
+        (run_hunch - walk_hunch).abs() < 5.0,
+        "сутулость в беге сильно отличается от шага: walk={walk_hunch:.1}° run={run_hunch:.1}°"
+    );
+}
+
+#[test]
+fn new_hero_walk_builds_cleanly_on_stand() {
+    let game = start();
+    assert_new_hero_motion_on_stand(&game, "ходьба_нового_героя");
+}
+
+#[test]
+fn new_hero_run_builds_cleanly_on_stand() {
+    let game = start();
+    let game_models = game.world.models();
+    let game_hero = game_models
+        .index_of("hero_base")
+        .expect("модель нового героя");
+    let game_skeleton = game_models
+        .get(game_hero)
+        .and_then(|model| model.skeleton.as_ref())
+        .expect("скелет нового героя");
+    let game_run_clip = game_skeleton
+        .clip_named("бег_нового_героя")
+        .expect("клип бега в game.json");
+    assert_eq!(game_skeleton.run, Some(game_run_clip));
+
+    let stand = assert_new_hero_motion_on_stand(&game, "бег_нового_героя");
+    let models = stand.game().world.models();
+    let hero = models.index_of("hero_base").expect("модель нового героя");
+    let skeleton = models
+        .get(hero)
+        .and_then(|model| model.skeleton.as_ref())
+        .expect("скелет нового героя");
+    let clip = skeleton
+        .clip_named("бег_нового_героя")
+        .expect("клип бега нового героя");
+    let length = skeleton.clips[clip].length;
+    let [left_hand, right_hand] = skeleton.hands.expect("кисти нового героя");
+    let shield_model = models
+        .index_of("shield_teardrop")
+        .and_then(|idx| models.get(idx))
+        .expect("модель щита");
+    let palitsa_model = models
+        .index_of("palitsa")
+        .and_then(|idx| models.get(idx))
+        .expect("модель палицы");
+
+    let samples = 32usize;
+    let mut scratch = PoseScratch::default();
+    let mut hand_poses = Vec::with_capacity(samples);
+    for step in 0..samples {
+        let blend = Blend::single(Playing {
+            clip: Some(clip),
+            time: length * (step as f32 / samples as f32),
+            looped: true,
+        });
+        skeleton.pose(&blend, &mut scratch);
+        let left_item = skeleton
+            .hold_item(shield_model, false, &mut scratch)
+            .expect("щит в левой руке");
+        let right_item = skeleton
+            .hold_item(palitsa_model, false, &mut scratch)
+            .expect("палица в правой руке");
+        let left_pos = [left_item[3][0], left_item[3][1], left_item[3][2]];
+        let right_pos = [right_item[3][0], right_item[3][1], right_item[3][2]];
+        assert!(
+            (0.75..=1.40).contains(&left_pos[2]) && (0.75..=1.40).contains(&right_pos[2]),
+            "высота кистей на фазе {step}: left={left_pos:?} right={right_pos:?}"
+        );
+        assert!(
+            left_pos[0] > 0.05 && right_pos[0] < -0.10,
+            "стороны кистей на фазе {step}: left={left_pos:?} right={right_pos:?}"
+        );
+        hand_poses.push((
+            scratch.globals()[left_hand],
+            scratch.globals()[right_hand],
+            left_pos,
+            right_pos,
+        ));
+    }
+
+    for step in 0..samples {
+        let next = (step + 1) % samples;
+        let (l0, r0, lp0, rp0) = hand_poses[step];
+        let (l1, r1, lp1, rp1) = hand_poses[next];
+        for (label, p0, p1) in [("left", lp0, lp1), ("right", rp0, rp1)] {
+            let dist =
+                ((p1[0] - p0[0]).powi(2) + (p1[1] - p0[1]).powi(2) + (p1[2] - p0[2]).powi(2))
+                    .sqrt();
+            assert!(
+                dist < 0.10,
+                "скачок позиции кисти {label} между {step} и {next}: {dist:.3} м"
+            );
+        }
+        for (label, m0, m1) in [("left", l0, l1), ("right", r0, r1)] {
+            let angle_deg = rotation_step_deg(m0, m1);
+            assert!(
+                angle_deg < 25.0,
+                "скачок поворота кисти {label} между {step} и {next}: {angle_deg:.1}°"
+            );
+        }
+    }
 }

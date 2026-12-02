@@ -3,7 +3,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectLoadResult } from "../projectLoader";
 import { createEditorCameraStore, createFlatCameraStore } from "./editorCamera";
-import { motionsTextWithSetting, motionsTextWithoutMotion, readMotionNames } from "./motionsFile";
+import { motionsTextWithSetting, readMotionNames } from "./motionsFile";
 import { writeProjectFile } from "./projectFileWriter";
 import type { EditedTexts, ProjectEngineState } from "./useProjectEngine";
 import { useSceneEditing, type SceneEditingState } from "./useSceneEditing";
@@ -169,7 +169,7 @@ describe("useSceneEditing: движения «Анимации»", () => {
     expect(readMotionNames(editing.current.motionsText)).toEqual(["run"]);
   });
 
-  it("удаление движения пишет motions.json без него, а «Отменить» возвращает обратно", async () => {
+  it("удаление непривязанного движения пишет motions.json без него, а «Отменить» возвращает обратно", async () => {
     const editing = await openProject();
     act(() => editing.current.createMotion("hero_jog", "hero", "Jog"));
     await settle(editing);
@@ -178,7 +178,7 @@ describe("useSceneEditing: движения «Анимации»", () => {
     const withBoth = editing.current.motionsText;
     vi.mocked(writeProjectFile).mockClear();
 
-    act(() => editing.current.editMotions((text) => motionsTextWithoutMotion(text, "hero_idle")));
+    act(() => editing.current.deleteMotion("hero_idle"));
     await settle(editing);
 
     expect(writes().map(([path]) => path)).toEqual(["motions.json"]);
@@ -190,5 +190,43 @@ describe("useSceneEditing: движения «Анимации»", () => {
 
     expect(editing.current.motionsText).toBe(withBoth);
     expect(readMotionNames(editing.current.motionsText)).toEqual(["hero_jog", "hero_idle"]);
+  });
+
+  it("удаление движения, привязанного в game.json, сначала снимает ссылку в game.json, потом пишет motions.json, а «Отменить» возвращает оба файла", async () => {
+    const editing = await openProject();
+    const boundGameJson =
+      '{ "name": "Тест", "files": { "scene": "scene.json", "properties": "properties.json", "models": { "hero": { "path": "hero.glb", "walk": "hero_walk", "run": "hero_run" } }, "motions": "motions.json" } }';
+    const motions = '{ "hero_walk": { "model": "hero", "clip": "Walk" }, "hero_run": { "model": "hero", "clip": "Run" } }';
+    await act(async () => {
+      projectEngineMock.onFullReload(
+        { ...OK_RESULT, gameJsonText: boundGameJson } as ProjectLoadResult,
+        (relativePath) => (relativePath === "properties.json" ? "{}" : relativePath === "motions.json" ? motions : undefined),
+        0,
+      );
+      await editing.current.whenIdle();
+    });
+    vi.mocked(writeProjectFile).mockClear();
+    vi.mocked(projectEngineMock.state.runEditedLoad as (edited: EditedTexts) => Promise<ProjectLoadResult>).mockClear();
+
+    act(() => editing.current.deleteMotion("hero_walk"));
+    await settle(editing);
+
+    expect(writes().map(([path]) => path)).toEqual(["game.json", "motions.json"]);
+    const [, updatedGameJson] = writes()[0] as [string, string];
+    const [, updatedMotions] = writes()[1] as [string, string];
+    expect(JSON.parse(updatedGameJson).files.models.hero).toEqual({ path: "hero.glb", run: "hero_run" });
+    expect(readMotionNames(updatedMotions)).toEqual(["hero_run"]);
+    const edited = vi.mocked(projectEngineMock.state.runEditedLoad as (edited: EditedTexts) => Promise<ProjectLoadResult>).mock.calls[0]?.[0];
+    expect(edited?.gameJsonText).toBe(updatedGameJson);
+    expect(edited?.motionsText).toBe(updatedMotions);
+    expect(editing.current.saveState).toEqual({ status: "saved" });
+    vi.mocked(writeProjectFile).mockClear();
+
+    act(() => editing.current.undo());
+    await settle(editing);
+
+    expect(writes().map(([path]) => path)).toEqual(["motions.json", "game.json"]);
+    expect(JSON.parse((writes()[1] as [string, string])[1]).files.models.hero).toEqual({ path: "hero.glb", walk: "hero_walk", run: "hero_run" });
+    expect(readMotionNames((writes()[0] as [string, string])[1])).toEqual(["hero_walk", "hero_run"]);
   });
 });

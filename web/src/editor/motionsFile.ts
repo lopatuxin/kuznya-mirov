@@ -182,11 +182,15 @@ export function motionsTextWithNewMotion(text: string | null, name: string, mode
   });
 }
 
-/** Удаление движения `name` из файла; если такого движения нет — `null`. */
+/** Удаление движения `name` из файла и ссылок `upper` на него в соседних движениях той же модели; если такого движения нет — `null`. */
 export function motionsTextWithoutMotion(text: string | null, name: string): string | null {
   return editedTable(text, (table) => {
     if (!Object.hasOwn(table, name)) return false;
+    const removedModel = table[name]?.model;
     delete table[name];
+    for (const entry of Object.values(table)) {
+      if (entry.upper === name && (removedModel === undefined || entry.model === removedModel)) delete entry.upper;
+    }
     return true;
   });
 }

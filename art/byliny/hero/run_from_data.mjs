@@ -14,13 +14,41 @@
 //    толчок носком ~40°.
 //  - таз: поворот вокруг вертикали ±5°, крен ±3°, сдвиг к опорной ноге ±1.2 см; наклон корпуса ~9°.
 //
-// Запуск из корня репозитория: node art/byliny/hero/run_from_data.mjs <вход.glb> <выход.glb>
+// Запуск из корня репозитория:
+//   node art/byliny/hero/run_from_data.mjs <вход.glb> <выход.glb> [--lean <°>] [--unhunch <°>]
+// Для dobrynya_base.glb используется `--lean 20 --unhunch 22`.
 // Пишет ключи в те же буферы клипа (число ключей и устройство файла не меняются) и печатает RUN_DATA_JSON
 // с замерами: ход таза, сгиб колена, вынос стопы, скорость опоры.
 import fs from 'fs';
 import {loadGlb, globals, q, v} from './fit_walk/glb.mjs';
 
-const [inPath, outPath] = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+let leanOverride = null;
+let unhunchOverride = null;
+const posArgs = [];
+for (let i = 0; i < rawArgs.length; i++) {
+  if (rawArgs[i] === '--lean') {
+    const raw = rawArgs[++i];
+    if (raw === undefined || raw.trim() === '' || !Number.isFinite(Number(raw))) {
+      throw new Error('ожидалось число после --lean');
+    }
+    leanOverride = Number(raw);
+  } else if (rawArgs[i] === '--unhunch') {
+    const raw = rawArgs[++i];
+    if (raw === undefined || raw.trim() === '' || !Number.isFinite(Number(raw))) {
+      throw new Error('ожидалось число после --unhunch');
+    }
+    unhunchOverride = Number(raw);
+  } else if (rawArgs[i].startsWith('-')) {
+    throw new Error('неизвестный флаг: ' + rawArgs[i]);
+  } else {
+    posArgs.push(rawArgs[i]);
+  }
+}
+if (posArgs.length !== 2) {
+  throw new Error('использование: node run_from_data.mjs <вход.glb> <выход.glb> [--lean <°>] [--unhunch <°>]');
+}
+const [inPath, outPath] = posArgs;
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const P = {
   speed: 2.6,        // м/с
@@ -32,7 +60,8 @@ const P = {
   ankleX: 0.11,      // щиколотка от середины тела, м: как в ходьбе — уже шаровары трутся друг о друга и о подол
   toeIn: 6,          // носок внутрь, °
   yaw: 5, roll: 3, sway: 0.012,
-  lean: 9,           // наклон корпуса (таз → шея), °
+  lean: Number.isFinite(leanOverride) ? leanOverride : 9, // наклон корпуса (таз → шея), °
+  unhunch: Number.isFinite(unhunchOverride) ? unhunchOverride : 0, // выпрямление сутулости грудного отдела (Spine1+Spine2), °
   upperDamp: 0.3,    // доля размаха позвоночника, шеи и ключиц клипа: у него грудь ходит ±35°, у бегуна ~±10°
 };
 
@@ -59,7 +88,8 @@ const id = (n) => g.idx('mixamorig:' + n);
 const times = ch[id('Hips')].rotation.in.read();
 // Клип идёт от первого ключа до последнего (у Jog_Fwd_Loop это 1/30 … 29/30 с), последний ключ повторяет первый.
 const length = times.at(-1) - times[0];
-for (const n of ['Hips', 'Spine', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase']) {
+const UPPER = ['Spine1', 'Spine2', 'Neck', 'Head', 'LeftShoulder', 'RightShoulder'];
+for (const n of ['Hips', 'Spine', ...UPPER, 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase']) {
   const c = ch[id(n)];
   if (!c?.rotation || c.rotation.in.read().length !== times.length) throw new Error('у кости ' + n + ' нет поворота на всех ключах');
 }
@@ -250,16 +280,31 @@ const damp = (vals, f) => {
   const mean = q.norm(aligned.reduce((m, x) => m.map((c, i) => c + x[i]), [0, 0, 0, 0]));
   return aligned.map((x) => q.norm(q.mul(mean, q.slerp([0, 0, 0, 1], q.mul(q.inv(mean), x), f))));
 };
-const UPPER = ['Spine1', 'Spine2', 'Neck', 'Head', 'LeftShoulder', 'RightShoulder'];
 const spineCh = damp(ch[id('Spine')].rotation.out.read(), P.upperDamp);
 const upper = Object.fromEntries(UPPER.map((n) => [n, damp(ch[id(n)].rotation.out.read(), P.upperDamp)]));
-for (const [n, vals] of Object.entries(upper)) for (const x of vals) push(n, 'rotation', x);
-const trunkAt = (k, spineR) => {
+const poseGlobalsAt = (k, spineR) => {
   const loc = g.rest.map((r) => ({...r}));
   loc[id('Hips')] = {t: tracks.Hips.translation[k], r: tracks.Hips.rotation[k], s: [1, 1, 1]};
   loc[id('Spine')] = {...loc[id('Spine')], r: spineR};
   for (const [n, vals] of Object.entries(upper)) if (vals) loc[id(n)] = {...loc[id(n)], r: vals[k]};
-  const G = globals(g, loc, root);
+  return globals(g, loc, root);
+};
+const pitchBoneWorld = (boneName, deltaDeg) => {
+  if (deltaDeg === 0) return;
+  const Rdelta = q.axis([1, 0, 0], deltaDeg * D2R);
+  const parentId = g.parent[id(boneName)];
+  times.forEach((_, k) => {
+    const parentW = poseGlobalsAt(k, spineCh[k])[parentId].r;
+    upper[boneName][k] = q.mul(q.inv(parentW), q.mul(Rdelta, q.mul(parentW, upper[boneName][k])));
+  });
+};
+if (P.unhunch !== 0) {
+  pitchBoneWorld('Spine1', -P.unhunch * 0.45);
+  pitchBoneWorld('Spine2', -P.unhunch * 0.55);
+}
+for (const [n, vals] of Object.entries(upper)) for (const x of vals) push(n, 'rotation', x);
+const trunkAt = (k, spineR) => {
+  const G = poseGlobalsAt(k, spineR);
   const dv = v.sub(G[id('Neck')].p, G[id('Spine')].p);
   return Math.atan2(dv[2], dv[1]) * R2D;
 };

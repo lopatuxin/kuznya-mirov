@@ -263,3 +263,25 @@ describe("маски покрытий в снимке («Покраска», т�
     expect(next.displayed.sceneText).toBe("scene-external");
   });
 });
+
+describe("gameJsonText в снимке", () => {
+  const WITH_GAME: EditSnapshot = { ...INITIAL, gameJsonText: '{"v":1}' };
+
+  it("внешняя правка game.json обновляет displayed и diskTruth и кладёт прежний снимок в историю", () => {
+    const state = createEditSessionState(WITH_GAME);
+    expect(applyExternalRead(state, { ...WITH_GAME })).toBe(state);
+
+    const next = applyExternalRead(state, { ...WITH_GAME, gameJsonText: '{"v":2}' });
+    expect(next.displayed.gameJsonText).toBe('{"v":2}');
+    expect(next.diskTruth.gameJsonText).toBe('{"v":2}');
+    expect(beginUndo(next)?.candidate.gameJsonText).toBe('{"v":1}');
+  });
+
+  it("частичная запись game.json при отказе второго файла двигает diskTruth.gameJsonText без ложной внешней правки", () => {
+    const pending = beginAction(createEditSessionState(WITH_GAME), { ...WITH_GAME, motionsText: "{}", gameJsonText: '{"v":2}' });
+    const unsaved = markUnsaved(pending, "ошибка записи", '{"v":2}');
+
+    expect(unsaved.diskTruth.gameJsonText).toBe('{"v":2}');
+    expect(applyExternalRead(unsaved, { ...WITH_GAME, gameJsonText: '{"v":2}' })).toBe(unsaved);
+  });
+});

@@ -17,7 +17,8 @@ import {
 } from "./editSession";
 import type { EditorCameraStore, FlatCameraStore } from "./editorCamera";
 import { NO_MASKS, type MaskBytes, type MaskSet } from "./maskBytes";
-import { planMotionCreation } from "./motionsEditing";
+import { planMotionCreation, planMotionDeletion } from "./motionsEditing";
+import { readMotionNames } from "./motionsFile";
 import type { PlacementChange } from "./objectPlacement";
 import type { PaintResult } from "./paintStroke";
 import { encodeMaskPng } from "./pngCodec";
@@ -110,6 +111,8 @@ export type SceneEditingState = {
   editMotions: (build: (motionsText: string | null) => string | null) => void;
   /** Новое движение: первое в игре заводит `motions.json` и дописывает `files.motions` в `game.json` («Анимация», требование 5). */
   createMotion: (name: string, model: string, clip: string) => void;
+  /** Удаление движения: убирает его из `motions.json` и снимает его привязки `idle`/`walk`/`run`/`climb` в `game.json` одним шагом отмены. */
+  deleteMotion: (name: string) => void;
   setPropertyValue: (objectIndex: number, key: string, value: unknown) => void;
   removeProperty: (objectIndex: number, key: string) => void;
   /** Несколько свойств объекта одной правкой текста и одним шагом отмены — «Убрать» во вкладке «Эффекты» («Редактор», требование 31). */
@@ -208,14 +211,26 @@ export function useSceneEditing(canvasRef: RefObject<HTMLCanvasElement | null>, 
     let failureReason: string | null = paths === null ? "не удалось определить пути файлов проекта" : null;
 
     // Маски раньше рельефа, а рельеф раньше `game.json`: слой не должен указывать на маску, а ключ `files.terrain` — на файл, которого ещё нет.
+    // При чистом удалении движения `game.json` пишется раньше `motions.json`, чтобы на диске не оставалась битая ссылка; при создании или восстановлении — наоборот.
+    const isGameJsonDirty = gameJsonTextRef.current !== diskGameJsonTextRef.current;
+    let isPureMotionRemoval = false;
+    if (dirty.motions && isGameJsonDirty) {
+      const prevMotionNames = new Set(readMotionNames(afterLoad.diskTruth.motionsText));
+      const nextMotionNames = new Set(readMotionNames(afterLoad.displayed.motionsText));
+      const hasRemovedMotion = [...prevMotionNames].some((name) => !nextMotionNames.has(name));
+      const hasAddedMotion = [...nextMotionNames].some((name) => !prevMotionNames.has(name));
+      isPureMotionRemoval = hasRemovedMotion && !hasAddedMotion;
+    }
+    const motionsWrite = { path: paths?.motions, text: afterLoad.displayed.motionsText, isDirty: dirty.motions };
+    const gameJsonWrite = { path: GAME_JSON_PATH, text: gameJsonTextRef.current, isDirty: isGameJsonDirty };
     const writes: { path: string | null | undefined; text: string | Uint8Array | null; isDirty: boolean }[] = [
       ...dirtyMasks.map((path) => ({ path, text: maskFiles[path] as Uint8Array, isDirty: true })),
       { path: paths?.scene, text: afterLoad.displayed.sceneText, isDirty: dirty.scene },
       { path: paths?.properties, text: afterLoad.displayed.propertiesText, isDirty: dirty.properties },
       { path: paths?.terrain, text: afterLoad.displayed.terrainText, isDirty: dirty.terrain },
-      { path: paths?.motions, text: afterLoad.displayed.motionsText, isDirty: dirty.motions },
-      { path: GAME_JSON_PATH, text: gameJsonTextRef.current, isDirty: gameJsonTextRef.current !== diskGameJsonTextRef.current },
+      ...(isPureMotionRemoval ? [gameJsonWrite, motionsWrite] : [motionsWrite, gameJsonWrite]),
     ];
+    let writtenGameJsonText: string | undefined;
     for (const write of writes) {
       if (!write.isDirty || failureReason !== null || write.path == null || write.text === null) continue;
       const writeResult = await writeProjectFile(source, write.path, write.text);
@@ -228,12 +243,15 @@ export function useSceneEditing(canvasRef: RefObject<HTMLCanvasElement | null>, 
         continue;
       }
       engineApiRef.current.setCachedText(write.path, write.text);
-      if (write.path === GAME_JSON_PATH) diskGameJsonTextRef.current = write.text;
+      if (write.path === GAME_JSON_PATH) {
+        diskGameJsonTextRef.current = write.text;
+        writtenGameJsonText = write.text;
+      }
     }
 
     const afterWrite = sessionRef.current;
     if (afterWrite === null) return;
-    updateSession(failureReason === null ? markWritten(afterWrite) : markUnsaved(afterWrite, failureReason));
+    updateSession(failureReason === null ? markWritten(afterWrite) : markUnsaved(afterWrite, failureReason, writtenGameJsonText));
   }
 
   /** Одно действие правки — требование 6: вычисляет новый текст, показывает его сразу, потом проверяет и пишет. */
@@ -283,7 +301,7 @@ export function useSceneEditing(canvasRef: RefObject<HTMLCanvasElement | null>, 
       }
       // Маски читает сама загрузка; отказавшая загрузка их не отдаёт — тогда по ним прежняя «правда диска».
       const masks = result.status === "ok" ? masksOfLoad(result.coverMasks) : (sessionRef.current?.diskTruth.masks ?? NO_MASKS);
-      const disk: EditSnapshot = { sceneText, propertiesText, terrainText, motionsText, masks };
+      const disk: EditSnapshot = { sceneText, propertiesText, terrainText, motionsText, masks, gameJsonText: result.gameJsonText };
       const current = sessionRef.current;
       if (current === null) {
         updateSession(createEditSessionState(disk));
@@ -351,6 +369,7 @@ export function useSceneEditing(canvasRef: RefObject<HTMLCanvasElement | null>, 
       if (current === null) return;
       const popped = beginUndo(current);
       if (popped === null) return;
+      if (popped.candidate.gameJsonText !== undefined) gameJsonTextRef.current = popped.candidate.gameJsonText;
       updateSession(popped.state);
       await syncCurrent();
     });
@@ -469,6 +488,19 @@ export function useSceneEditing(canvasRef: RefObject<HTMLCanvasElement | null>, 
     });
   }
 
+  function deleteMotion(name: string): void {
+    void actionQueue.run(async () => {
+      const current = sessionRef.current;
+      const gameJsonText = gameJsonTextRef.current;
+      if (current === null || gameJsonText === null) return;
+      const plan = planMotionDeletion(current, gameJsonText, name);
+      if (plan === null) return;
+      gameJsonTextRef.current = plan.gameJsonText;
+      updateSession(plan.state);
+      await syncCurrent();
+    });
+  }
+
   function setPropertyValue(objectIndex: number, key: string, value: unknown): void {
     dispatchEdit((displayed) => {
       const objects = parseSceneObjects(displayed.sceneText);
@@ -578,6 +610,7 @@ export function useSceneEditing(canvasRef: RefObject<HTMLCanvasElement | null>, 
     deleteImprint,
     editMotions,
     createMotion,
+    deleteMotion,
     setPropertyValue,
     removeProperty,
     removeProperties,

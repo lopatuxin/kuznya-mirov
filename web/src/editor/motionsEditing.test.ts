@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { beginUndo, createEditSessionState, type EditSnapshot } from "./editSession";
+import { beginAction, beginUndo, createEditSessionState, type EditSnapshot } from "./editSession";
 import { NO_MASKS } from "./maskBytes";
-import { planMotionCreation } from "./motionsEditing";
+import { planMotionCreation, planMotionDeletion } from "./motionsEditing";
 import { readMotionNames } from "./motionsFile";
 import { chooseMotionsFilePath, parseProjectFilePaths } from "./projectFiles";
 
@@ -33,6 +33,21 @@ describe("планируемое новое движение", () => {
     expect(undone?.candidate.motionsText).toBe("{}\n");
   });
 
+  it("отмена первого движения и более ранних правок сохраняет files.motions в game.json", async () => {
+    const initial = createEditSessionState({ ...WITHOUT_FILE, gameJsonText: GAME_JSON });
+    const afterSceneEdit = beginAction(initial, { ...initial.displayed, sceneText: "scene-2" });
+    const plan = await planMotionCreation(afterSceneEdit, GAME_JSON, NO_FILES, JOG);
+
+    const undoMotion = beginUndo(plan?.state as NonNullable<typeof plan>["state"]);
+    expect(undoMotion?.candidate.motionsText).toBe("{}\n");
+    expect(parseProjectFilePaths(undoMotion?.candidate.gameJsonText ?? null)?.motions).toBe("motions.json");
+
+    const undoScene = beginUndo(undoMotion?.state as NonNullable<typeof undoMotion>["state"]);
+    expect(undoScene?.candidate.sceneText).toBe("scene");
+    expect(undoScene?.candidate.motionsText).toBe("{}\n");
+    expect(parseProjectFilePaths(undoScene?.candidate.gameJsonText ?? null)?.motions).toBe("motions.json");
+  });
+
   it("занятое имя файла не затирается: берётся motions-2.json", async () => {
     const plan = await planMotionCreation(createEditSessionState(WITHOUT_FILE), GAME_JSON, async (path) => path === "motions.json", JOG);
 
@@ -55,6 +70,84 @@ describe("планируемое новое движение", () => {
     expect(await planMotionCreation(first?.state as NonNullable<typeof first>["state"], first?.gameJsonText ?? "", NO_FILES, JOG)).toBeNull();
     expect(await planMotionCreation(createEditSessionState(WITHOUT_FILE), GAME_JSON, NO_FILES, { ...JOG, name: "" })).toBeNull();
     expect(await planMotionCreation(createEditSessionState(WITHOUT_FILE), "{", NO_FILES, JOG)).toBeNull();
+  });
+});
+
+describe("planMotionDeletion", () => {
+  const GAME_WITH_SLOTS = [
+    "{",
+    '  "name": "За Калиновым мостом",',
+    '  "files": {',
+    '    "scene": "scene.json",',
+    '    "properties": "properties.json",',
+    '    "models": {',
+    '      "hero": {',
+    '        "path": "models/dobrynya.glb",',
+    '        "walk": "ходьба_героя",',
+    '        "run": "бег_героя"',
+    "      },",
+    '      "hero_base": {',
+    '        "path": "models/dobrynya_base.glb",',
+    '        "walk": "ходьба_нового_героя"',
+    "      }",
+    "    },",
+    '    "motions": "motions.json"',
+    "  }",
+    "}",
+  ].join("\r\n");
+  const MOTIONS = JSON.stringify({
+    ходьба_героя: { model: "hero", clip: "Ходьба" },
+    бег_героя: { model: "hero", clip: "Бег" },
+    ходьба_нового_героя: { model: "hero_base", clip: "Ходьба" },
+  });
+
+  it("снимает привязку walk/run удалённого движения в game.json, сохраняя оформление и отмену обоих файлов", () => {
+    const initial = createEditSessionState({ ...WITHOUT_FILE, motionsText: MOTIONS, gameJsonText: GAME_WITH_SLOTS });
+
+    const plan = planMotionDeletion(initial, GAME_WITH_SLOTS, "ходьба_героя");
+    expect(plan).not.toBeNull();
+    expect(readMotionNames(plan?.state.displayed.motionsText ?? null)).toEqual(["бег_героя", "ходьба_нового_героя"]);
+    expect(JSON.parse(plan?.gameJsonText ?? "").files.models.hero).toEqual({ path: "models/dobrynya.glb", run: "бег_героя" });
+    expect(JSON.parse(plan?.gameJsonText ?? "").files.models.hero_base.walk).toBe("ходьба_нового_героя");
+    expect(plan?.gameJsonText).toContain("\r\n");
+
+    const second = planMotionDeletion(plan?.state as NonNullable<typeof plan>["state"], plan?.gameJsonText ?? "", "бег_героя");
+    expect(JSON.parse(second?.gameJsonText ?? "").files.models.hero).toEqual({ path: "models/dobrynya.glb" });
+
+    const undoneSecond = beginUndo(second?.state as NonNullable<typeof second>["state"]);
+    expect(undoneSecond?.candidate.gameJsonText).toBe(plan?.gameJsonText);
+    const undoneFirst = beginUndo(undoneSecond?.state as NonNullable<typeof undoneSecond>["state"]);
+    expect(undoneFirst?.candidate.gameJsonText).toBe(GAME_WITH_SLOTS);
+    expect(readMotionNames(undoneFirst?.candidate.motionsText ?? null)).toEqual(["ходьба_героя", "бег_героя", "ходьба_нового_героя"]);
+  });
+
+  it("для несуществующего движения действия нет, для непривязанного game.json не меняется", () => {
+    const initial = createEditSessionState({ ...WITHOUT_FILE, motionsText: '{ "extra": { "model": "hero", "clip": "Ходьба" } }', gameJsonText: GAME_WITH_SLOTS });
+
+    expect(planMotionDeletion(initial, GAME_WITH_SLOTS, "missing")).toBeNull();
+    const plan = planMotionDeletion(initial, GAME_WITH_SLOTS, "extra");
+    expect(plan?.gameJsonText).toBe(GAME_WITH_SLOTS);
+    expect(readMotionNames(plan?.state.displayed.motionsText ?? null)).toEqual([]);
+  });
+  it("не трогает одноимённую привязку у другой модели в game.json", () => {
+    const sharedClipGameJson = JSON.stringify({
+      name: "Тест",
+      files: {
+        scene: "scene.json",
+        properties: "properties.json",
+        models: {
+          hero: { path: "hero.glb", walk: "shared_walk" },
+          other: { path: "other.glb", walk: "shared_walk" },
+        },
+        motions: "motions.json",
+      },
+    });
+    const motions = '{ "shared_walk": { "model": "hero", "clip": "Walk" } }';
+    const initial = createEditSessionState({ ...WITHOUT_FILE, motionsText: motions, gameJsonText: sharedClipGameJson });
+
+    const plan = planMotionDeletion(initial, sharedClipGameJson, "shared_walk");
+    expect(JSON.parse(plan?.gameJsonText ?? "").files.models.hero).toEqual({ path: "hero.glb" });
+    expect(JSON.parse(plan?.gameJsonText ?? "").files.models.other).toEqual({ path: "other.glb", walk: "shared_walk" });
   });
 });
 

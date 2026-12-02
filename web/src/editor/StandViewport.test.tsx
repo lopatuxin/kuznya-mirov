@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeBattleEngine, type FakeBattleEngine } from "./fakeBattleEngine";
-import { readBoneCorrections } from "./motionsFile";
+import { motionsTextWithoutMotion, readBoneCorrections } from "./motionsFile";
 import { StandViewport } from "./StandViewport";
 import { useAnimationStand } from "./useAnimationStand";
 
@@ -31,6 +31,12 @@ function Harness({ engine, initialText, onText, isProjectLoaded = true }: Harnes
       onText(next);
     },
     createMotion: vi.fn(),
+    deleteMotion: (name) => {
+      const next = motionsTextWithoutMotion(motionsText, name);
+      if (next === null) return;
+      setMotionsText(next);
+      onText(next);
+    },
     setReloadGateOpen: vi.fn(),
     loadVersion: null,
   });

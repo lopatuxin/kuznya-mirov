@@ -41,7 +41,13 @@ export async function planTerrainEdit(
   if (terrainText === null || (terrainText === session.displayed.terrainText && !hasMaskChanges)) return null;
   const candidate: EditSnapshot = { ...session.displayed, terrainText, masks: hasMaskChanges ? { ...session.displayed.masks, ...maskChanges } : session.displayed.masks };
   if (session.displayed.terrainText !== null) return { state: beginAction(session, candidate), gameJsonText };
-  const terrainPath = await chooseTerrainFilePath(paths.scene, isFilePresent);
+  const terrainPath = paths.terrain === null ? await chooseTerrainFilePath(paths.scene, isFilePresent) : null;
   const flatText = formatTerrainText({ ...flatTerrainGrid(sceneSize), water: null, covers: null });
-  return { state: beginTerrainCreation(session, candidate, flatText), gameJsonText: addTerrainFilePath(gameJsonText, terrainPath) };
+  const addPath =
+    terrainPath === null
+      ? undefined
+      : (text: string): string => (parseProjectFilePaths(text)?.terrain === null ? addTerrainFilePath(text, terrainPath) : text);
+  const nextGameJsonText = addPath === undefined ? gameJsonText : addPath(gameJsonText);
+  const createdCandidate: EditSnapshot = candidate.gameJsonText === undefined ? candidate : { ...candidate, gameJsonText: nextGameJsonText };
+  return { state: beginTerrainCreation(session, createdCandidate, flatText, addPath), gameJsonText: nextGameJsonText };
 }

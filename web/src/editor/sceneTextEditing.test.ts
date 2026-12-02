@@ -6,6 +6,7 @@ import {
   appendSceneObject,
   declarePropertyKind,
   formatSceneValue,
+  removeMotionReferencesFromGameJson,
   removeObjectProperty,
   removeSceneObject,
   sceneTextWithWind,
@@ -183,5 +184,31 @@ describe("sceneTextWithWind", () => {
 
   it("пустой корень заполняет jsonc-parser", () => {
     expect(JSON.parse(sceneTextWithWind("{}", [1, 2]))).toEqual({ wind: [1, 2] });
+  });
+});
+
+describe("removeMotionReferencesFromGameJson", () => {
+  it("убирает idle, walk, run и climb только у указанной модели, оставляя другие модели и оформление", () => {
+    const text = [
+      "{",
+      '  "files": {',
+      '    "models": {',
+      '      "hero": { "path": "hero.glb", "idle": "m", "walk": "m", "run": "other", "climb": "m" },',
+      '      "foe": { "path": "foe.glb", "walk": "m" }',
+      "    }",
+      "  }",
+      "}",
+    ].join("\r\n");
+
+    const result = removeMotionReferencesFromGameJson(text, "m", "hero");
+
+    expect(JSON.parse(result).files.models.hero).toEqual({ path: "hero.glb", run: "other" });
+    expect(JSON.parse(result).files.models.foe).toEqual({ path: "foe.glb", walk: "m" });
+    expect(result).toContain("\r\n");
+  });
+
+  it("не меняет текст при битом JSON или отсутствии модели", () => {
+    expect(removeMotionReferencesFromGameJson("{", "m", "hero")).toBe("{");
+    expect(removeMotionReferencesFromGameJson('{ "files": {} }', "m", "hero")).toBe('{ "files": {} }');
   });
 });

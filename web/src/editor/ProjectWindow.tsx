@@ -200,6 +200,7 @@ export function ProjectWindow({ source, onBackToProjects, brushFields }: Project
     motionsText: sceneEditing.motionsText,
     editMotions: sceneEditing.editMotions,
     createMotion: sceneEditing.createMotion,
+    deleteMotion: sceneEditing.deleteMotion,
     setReloadGateOpen: sceneEditing.setReloadGateOpen,
     loadVersion: result,
   });

@@ -5,7 +5,7 @@ import { areMaskSetsEqual, changedMaskPaths, type MaskSet } from "./maskBytes";
  * («Кисти рельефа», требование 19), `motionsText` — пока нет `motions.json` («Анимация»). `masks` — маски слоёв из `covers` файла рельефа по путям, байты которых история
  * хранит рядом с текстами («Покраска», требование 16).
  */
-export type EditSnapshot = { sceneText: string; propertiesText: string; terrainText: string | null; motionsText: string | null; masks: MaskSet };
+export type EditSnapshot = { sceneText: string; propertiesText: string; terrainText: string | null; motionsText: string | null; masks: MaskSet; gameJsonText?: string };
 export type SaveState = { status: "saved" } | { status: "unsaved"; reason: string };
 
 export type EditSessionState = {
@@ -27,21 +27,55 @@ export function beginAction(state: EditSessionState, candidate: EditSnapshot): E
   return { ...state, history: [...state.history, state.displayed], displayed: candidate };
 }
 
+function patchSnapshotGameJson(snapshot: EditSnapshot, patch: (text: string) => string): EditSnapshot {
+  return snapshot.gameJsonText === undefined ? snapshot : { ...snapshot, gameJsonText: patch(snapshot.gameJsonText) };
+}
+
+function withPatchedGameJson(
+  state: EditSessionState,
+  patch: ((text: string) => string) | undefined,
+  fill: (snapshot: EditSnapshot) => EditSnapshot,
+): EditSessionState {
+  const apply = (snapshot: EditSnapshot): EditSnapshot => fill(patch === undefined ? snapshot : patchSnapshotGameJson(snapshot, patch));
+  return {
+    ...state,
+    displayed: apply(state.displayed),
+    history: state.history.map(apply),
+  };
+}
+
 /**
  * Первое изменение рельефа в проекте без файла рельефа — «Кисти рельефа», требование 19: файл
- * заводится вместе с действием и остаётся после отмены, поэтому снимок «до» получает ровную землю
- * (`emptyTerrainText`) вместо «файла нет».
+ * заводится вместе с действием и остаётся после отмены, поэтому снимок «до» и более ранние снимки истории
+ * получают ровную землю (`emptyTerrainText`) вместо «файла нет» и сохраняют ключ `files.terrain` в `game.json`.
  */
-export function beginTerrainCreation(state: EditSessionState, candidate: EditSnapshot, emptyTerrainText: string): EditSessionState {
-  return beginAction({ ...state, displayed: { ...state.displayed, terrainText: emptyTerrainText } }, candidate);
+export function beginTerrainCreation(
+  state: EditSessionState,
+  candidate: EditSnapshot,
+  emptyTerrainText: string,
+  patchGameJson?: (text: string) => string,
+): EditSessionState {
+  const patched = withPatchedGameJson(state, patchGameJson, (snapshot) =>
+    snapshot.terrainText === null ? { ...snapshot, terrainText: emptyTerrainText } : snapshot,
+  );
+  return beginAction(patched, candidate);
 }
 
 /**
  * Первое движение в игре без `motions.json` — «Анимация», новое движение: файл заводится вместе с действием и остаётся после
- * отмены, поэтому снимок «до» получает пустую таблицу (`emptyMotionsText`) вместо «файла нет».
+ * отмены, поэтому снимок «до» и более ранние снимки истории получают пустую таблицу (`emptyMotionsText`) вместо «файла нет»
+ * и сохраняют ключ `files.motions` в `game.json`.
  */
-export function beginMotionsCreation(state: EditSessionState, candidate: EditSnapshot, emptyMotionsText: string): EditSessionState {
-  return beginAction({ ...state, displayed: { ...state.displayed, motionsText: emptyMotionsText } }, candidate);
+export function beginMotionsCreation(
+  state: EditSessionState,
+  candidate: EditSnapshot,
+  emptyMotionsText: string,
+  patchGameJson?: (text: string) => string,
+): EditSessionState {
+  const patched = withPatchedGameJson(state, patchGameJson, (snapshot) =>
+    snapshot.motionsText === null ? { ...snapshot, motionsText: emptyMotionsText } : snapshot,
+  );
+  return beginAction(patched, candidate);
 }
 
 /**
@@ -60,9 +94,10 @@ export function markWritten(state: EditSessionState): EditSessionState {
   return { ...state, diskTruth: state.displayed, saveState: { status: "saved" } };
 }
 
-/** Проверка нашла ошибки или отказала запись — правка остаётся на экране, `diskTruth` не двигается. */
-export function markUnsaved(state: EditSessionState, reason: string): EditSessionState {
-  return { ...state, saveState: { status: "unsaved", reason } };
+/** Проверка нашла ошибки или отказала запись — правка остаётся на экране, `diskTruth` не двигается (кроме уже записанного `game.json`). */
+export function markUnsaved(state: EditSessionState, reason: string, writtenGameJsonText?: string): EditSessionState {
+  const diskTruth = writtenGameJsonText !== undefined && state.diskTruth.gameJsonText !== undefined ? { ...state.diskTruth, gameJsonText: writtenGameJsonText } : state.diskTruth;
+  return { ...state, diskTruth, saveState: { status: "unsaved", reason } };
 }
 
 /**
@@ -108,17 +143,21 @@ export function applyExternalRead(state: EditSessionState, disk: EditSnapshot): 
   const terrainChanged = disk.terrainText !== state.diskTruth.terrainText;
   const motionsChanged = disk.motionsText !== state.diskTruth.motionsText;
   const masksChanged = !areMaskSetsEqual(disk.masks, state.diskTruth.masks);
-  if (!sceneChanged && !propertiesChanged && !terrainChanged && !motionsChanged && !masksChanged) return state;
+  const gameJsonChanged = disk.gameJsonText !== state.diskTruth.gameJsonText;
+  if (!sceneChanged && !propertiesChanged && !terrainChanged && !motionsChanged && !masksChanged && !gameJsonChanged) return state;
+  const displayed: EditSnapshot = {
+    sceneText: sceneChanged ? disk.sceneText : state.displayed.sceneText,
+    propertiesText: propertiesChanged ? disk.propertiesText : state.displayed.propertiesText,
+    terrainText: terrainChanged ? disk.terrainText : state.displayed.terrainText,
+    motionsText: motionsChanged ? disk.motionsText : state.displayed.motionsText,
+    masks: masksChanged ? disk.masks : state.displayed.masks,
+  };
+  const nextGameJsonText = gameJsonChanged ? disk.gameJsonText : state.displayed.gameJsonText;
+  if (nextGameJsonText !== undefined) displayed.gameJsonText = nextGameJsonText;
   return {
     ...state,
     history: [...state.history, state.displayed],
-    displayed: {
-      sceneText: sceneChanged ? disk.sceneText : state.displayed.sceneText,
-      propertiesText: propertiesChanged ? disk.propertiesText : state.displayed.propertiesText,
-      terrainText: terrainChanged ? disk.terrainText : state.displayed.terrainText,
-      motionsText: motionsChanged ? disk.motionsText : state.displayed.motionsText,
-      masks: masksChanged ? disk.masks : state.displayed.masks,
-    },
+    displayed,
     diskTruth: disk,
   };
 }

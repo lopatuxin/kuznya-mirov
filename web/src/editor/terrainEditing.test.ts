@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { beginUndo, createEditSessionState, dirtyFiles, dirtyMaskPaths, markWritten, type EditSnapshot } from "./editSession";
+import { beginAction, beginUndo, createEditSessionState, dirtyFiles, dirtyMaskPaths, markWritten, type EditSnapshot } from "./editSession";
 import { NO_MASKS } from "./maskBytes";
 import { parseProjectFilePaths } from "./projectFiles";
 import { planTerrainEdit, terrainTextAfterPaint } from "./terrainEditing";
@@ -227,5 +227,23 @@ describe("покраска — действие с масками («Покра�
     const undone = beginUndo(state);
     expect(parseTerrainText(undone?.candidate.terrainText ?? "")?.covers).toBeNull();
     expect(parseTerrainText(undone?.candidate.terrainText ?? "")?.heights.every((height) => height === 0)).toBe(true);
+  });
+
+  it("отмена первого рельефа и более ранней правки сцены сохраняет files.terrain в game.json", async () => {
+    const initial = createEditSessionState({ sceneText: "scene-0", propertiesText: "props", terrainText: null, motionsText: null, masks: NO_MASKS, gameJsonText: GAME_JSON });
+    const afterSceneEdit = beginAction(initial, { ...initial.displayed, sceneText: "scene-1" });
+    const grassOnly = (displayed: EditSnapshot, sceneSize: typeof SCENE_SIZE): string | null => terrainTextWithCovers(displayed.terrainText, sceneSize, [{ material: "grass" }]);
+
+    const plan = await planTerrainEdit(afterSceneEdit, GAME_JSON, NO_FILES, grassOnly);
+    const state = plan?.state as NonNullable<typeof plan>["state"];
+    expect(parseProjectFilePaths(state.displayed.gameJsonText ?? null)?.terrain).toBe("terrain.json");
+
+    const undoTerrain = beginUndo(state);
+    expect(parseProjectFilePaths(undoTerrain?.candidate.gameJsonText ?? null)?.terrain).toBe("terrain.json");
+
+    const undoScene = beginUndo(undoTerrain?.state as NonNullable<typeof undoTerrain>["state"]);
+    expect(undoScene?.candidate.sceneText).toBe("scene-0");
+    expect(undoScene?.candidate.terrainText).not.toBeNull();
+    expect(parseProjectFilePaths(undoScene?.candidate.gameJsonText ?? null)?.terrain).toBe("terrain.json");
   });
 });

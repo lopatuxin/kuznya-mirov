@@ -96,6 +96,7 @@ function createSceneEditing(engine: FakeBattleEngine, setSceneWind: SceneEditing
     deleteImprint: noop,
     editMotions: noop,
     createMotion: noop,
+    deleteMotion: noop,
     setPropertyValue: noop,
     removeProperty: noop,
     removeProperties: noop,
