@@ -1,0 +1,501 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 1120" width="1320" height="1120">
+  <defs>
+    <style>
+      .title { font-family: "Segoe UI", Arial, sans-serif; font-size: 24px; font-weight: 700; fill: #f3ead7; }
+      .subtitle { font-family: "Segoe UI", Arial, sans-serif; font-size: 14px; fill: #c6bca8; }
+      .sec-title { font-family: "Segoe UI", Arial, sans-serif; font-size: 14px; font-weight: 700; fill: #f3ead7; letter-spacing: 0.4px; }
+      .label-big { font-family: "Segoe UI", Arial, sans-serif; font-size: 14px; font-weight: 700; fill: #fff6e0; }
+      .label-med { font-family: "Segoe UI", Arial, sans-serif; font-size: 12px; font-weight: 600; fill: #f4ebd8; }
+      .label-sm { font-family: "Segoe UI", Arial, sans-serif; font-size: 11px; fill: #dfd5c2; }
+      .label-dim { font-family: "Segoe UI", Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #ffd27d; }
+      .label-elev { font-family: "Segoe UI", Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #b8e3d6; }
+      .axis { font-family: "Consolas", "Segoe UI", monospace; font-size: 11px; fill: #9c9586; }
+      .pack-num { font-family: "Segoe UI", Arial, sans-serif; font-size: 12px; font-weight: 700; fill: #ffffff; text-anchor: middle; }
+      .pack-sub { font-family: "Segoe UI", Arial, sans-serif; font-size: 10px; font-weight: 700; fill: #ffe0b5; text-anchor: middle; }
+      .leg-text { font-family: "Segoe UI", Arial, sans-serif; font-size: 12px; fill: #e6ddcb; }
+      .leg-muted { font-family: "Segoe UI", Arial, sans-serif; font-size: 11px; fill: #b7ae9c; }
+      .halo { paint-order: stroke; stroke: #1a1d19; stroke-width: 3.5px; stroke-linejoin: round; }
+    </style>
+
+    <linearGradient id="valleyGrad" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#5d6338"/>
+      <stop offset="48%" stop-color="#4c5636"/>
+      <stop offset="82%" stop-color="#3a4538"/>
+      <stop offset="100%" stop-color="#273236"/>
+    </linearGradient>
+
+    <linearGradient id="forestNorthGrad" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#233036"/>
+      <stop offset="100%" stop-color="#172229"/>
+    </linearGradient>
+
+    <pattern id="grid20" width="80" height="80" patternUnits="userSpaceOnUse">
+      <path d="M 80 0 L 0 0 0 80" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1"/>
+    </pattern>
+
+    <marker id="arrowRoute" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#ffe08a"/>
+    </marker>
+    <marker id="arrowSide" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#9cd9ff"/>
+    </marker>
+    <marker id="arrowSight" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#f7a8ff"/>
+    </marker>
+    <marker id="dimTick" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 5 1 L 5 9" stroke="#ffd27d" stroke-width="2"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Canvas Background -->
+  <rect x="0" y="0" width="1320" height="1120" fill="#181b18"/>
+
+  <!-- Header -->
+  <text x="50" y="34" class="title">Заросший тракт — схема подлокации 1/4 (земля Соловья-разбойника)</text>
+  <text x="50" y="54" class="subtitle">Масштаб: 1 клетка сетки = 20 м (4 px = 1 м) · Размер карты: 220 × 260 м · Координаты движка: X (запад→восток), Y (север→юг) · 11 пачек, 128 врагов</text>
+
+  <!-- ====================================================================== -->
+  <!-- MAP FRAME: Origin at (50, 70), Size 880 x 1040 px = 220 x 260 meters   -->
+  <!-- Mapping: px_x = 50 + X*4, px_y = 70 + Y*4                              -->
+  <!-- ====================================================================== -->
+  <g id="map" transform="translate(50, 70)">
+    <!-- Base terrain -->
+    <rect x="0" y="0" width="880" height="1040" fill="url(#valleyGrad)" rx="4"/>
+
+    <!-- Northern dark Fallen Forest beyond palisade (Y = 0..30 => y = 0..120) -->
+    <path d="M 0,0 L 880,0 L 880,128 Q 660,118 440,116 Q 220,118 0,128 Z" fill="url(#forestNorthGrad)"/>
+
+    <!-- Impassable outer ravines & dense forest borders -->
+    <!-- West border -->
+    <path d="M 0,0 L 96,0 L 92,120 L 86,260 L 72,410 L 68,540 L 76,720 L 94,880 L 140,1040 L 0,1040 Z"
+          fill="#222e22" stroke="#141d14" stroke-width="2"/>
+    <!-- East border -->
+    <path d="M 880,0 L 784,0 L 792,120 L 800,260 L 814,410 L 816,560 L 802,730 L 782,890 L 740,1040 L 880,1040 Z"
+          fill="#222e22" stroke="#141d14" stroke-width="2"/>
+    <!-- South border corners -->
+    <path d="M 100,1040 L 100,1004 Q 240,1008 370,1012 L 370,1040 Z" fill="#222e22"/>
+    <path d="M 480,1040 L 480,1012 Q 620,1008 780,1004 L 780,1040 Z" fill="#222e22"/>
+
+    <!-- Elevation contours -->
+    <!-- West Farmstead terrace Z = +0.8 m -->
+    <ellipse cx="210" cy="660" rx="120" ry="118" fill="#6b6e3f" fill-opacity="0.32" stroke="#b8e3d6" stroke-opacity="0.4" stroke-dasharray="6,4" stroke-width="1.5"/>
+    <!-- East Chapel knoll Z = +1.8 m -->
+    <ellipse cx="708" cy="570" rx="84" ry="74" fill="#77794a" fill-opacity="0.42" stroke="#b8e3d6" stroke-opacity="0.6" stroke-dasharray="6,4" stroke-width="1.5"/>
+    <ellipse cx="722" cy="556" rx="48" ry="42" fill="#888958" fill-opacity="0.38" stroke="#b8e3d6" stroke-opacity="0.7" stroke-width="1.2"/>
+    <!-- North Arena gentle rise Z = +1.2 m -->
+    <ellipse cx="440" cy="212" rx="220" ry="90" fill="#505844" fill-opacity="0.38" stroke="#b8e3d6" stroke-opacity="0.45" stroke-dasharray="6,4" stroke-width="1.5"/>
+
+    <!-- Woodland Stream (Ручей, Z = -0.8 m, impassable except bridge & ford) -->
+    <path d="M 48,408 C 120,420 176,466 232,482 C 304,504 388,506 480,504 C 584,502 676,474 824,412"
+          fill="none" stroke="#2c5f73" stroke-width="34" stroke-linecap="round"/>
+    <path d="M 48,408 C 120,420 176,466 232,482 C 304,504 388,506 480,504 C 584,502 676,474 824,412"
+          fill="none" stroke="#4d8da6" stroke-width="14" stroke-opacity="0.5" stroke-linecap="round"/>
+
+    <!-- Main Highway (Широкий тракт, width 10-16 m => 40-64 px) -->
+    <!-- Entrance road from South (X=104, Y=260 => x=416, y=1040) through wagons, bridge, camp, north arena, gates -->
+    <path d="M 416,1040 C 416,960 420,900 442,820 C 464,740 492,650 480,520 C 476,440 468,360 444,240 L 440,56"
+          fill="none" stroke="#9e7c52" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 416,1040 C 416,960 420,900 442,820 C 464,740 492,650 480,520 C 476,440 468,360 444,240 L 440,56"
+          fill="none" stroke="#b69364" stroke-width="28" stroke-opacity="0.45" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Widened clearings on main road -->
+    <!-- Start quiet meadow -->
+    <ellipse cx="426" cy="952" rx="76" ry="52" fill="#8b7a4c" fill-opacity="0.45"/>
+    <!-- Wagon ambush clearing -->
+    <ellipse cx="456" cy="792" rx="116" ry="70" fill="#9e7c52" fill-opacity="0.52"/>
+    <!-- Big Bandit Camp clearing -->
+    <ellipse cx="494" cy="390" rx="190" ry="78" fill="#8b704b" fill-opacity="0.56"/>
+    <!-- North Captain Battle Arena (76 x 36 m => 304 x 144 px) -->
+    <ellipse cx="440" cy="212" rx="156" ry="74" fill="#8a7450" fill-opacity="0.56"/>
+
+    <!-- West Side Road: Highway -> Burned Farmstead -> Rocky Ford -> North Arena Flank -->
+    <path d="M 380,828 C 310,800 248,760 206,690 C 188,656 206,600 222,556 C 232,516 234,478 242,432 C 254,364 268,284 328,236"
+          fill="none" stroke="#8f724d" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- East Side Path: Highway -> Birch Grove -> Crooked Chapel -> Loop back to Southern Bridgehead -->
+    <path d="M 548,764 C 612,740 662,704 684,648 C 700,608 708,582 694,562 C 668,548 612,566 534,584"
+          fill="none" stroke="#85704c" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Rocky Ford (Каменистый брод, X=52..66, Y=114..128 => x=208..264, y=456..512, width 12 m) -->
+    <g id="ford">
+      <rect x="210" y="458" width="48" height="48" rx="10" fill="#8a9688" fill-opacity="0.55" stroke="#d5e5dc" stroke-width="1.5" stroke-dasharray="4,3"/>
+      <circle cx="222" cy="474" r="5" fill="#9ea6a0"/>
+      <circle cx="238" cy="486" r="6" fill="#8e9792"/>
+      <circle cx="248" cy="472" r="4" fill="#a9b0aa"/>
+      <circle cx="226" cy="494" r="4.5" fill="#969e98"/>
+    </g>
+
+    <!-- Wide Timber Bridge (Широкий мост, X=114..126, Y=118..134 => x=456..504, y=472..536, width 12 m) -->
+    <g id="bridge">
+      <rect x="456" y="472" width="48" height="64" fill="#9a6b3d" stroke="#3f2814" stroke-width="2.5"/>
+      <line x1="456" y1="484" x2="504" y2="484" stroke="#5b3a1e" stroke-width="1.5"/>
+      <line x1="456" y1="496" x2="504" y2="496" stroke="#5b3a1e" stroke-width="1.5"/>
+      <line x1="456" y1="508" x2="504" y2="508" stroke="#5b3a1e" stroke-width="1.5"/>
+      <line x1="456" y1="520" x2="504" y2="520" stroke="#5b3a1e" stroke-width="1.5"/>
+      <line x1="458" y1="472" x2="458" y2="536" stroke="#d19d68" stroke-width="3"/>
+      <line x1="502" y1="472" x2="502" y2="536" stroke="#d19d68" stroke-width="3"/>
+    </g>
+
+    <!-- Grid overlay (20 m = 80 px) -->
+    <rect x="0" y="0" width="880" height="1040" fill="url(#grid20)" pointer-events="none"/>
+
+    <!-- ====================================================================== -->
+    <!-- OBSTACLES, STRUCTURES, LANDMARKS & COVER                               -->
+    <!-- ====================================================================== -->
+
+    <!-- 1. Start Zone Objects -->
+    <!-- Milestone post (97, 238) => (388, 952) -->
+    <rect x="382" y="946" width="10" height="12" fill="#d4c7a9" stroke="#2d261a" stroke-width="1.5"/>
+    <!-- Safe Campfire (111, 243) => (444, 972) -->
+    <circle cx="444" cy="972" r="9" fill="#ff8f2b" fill-opacity="0.35"/>
+    <circle cx="444" cy="972" r="5" fill="#ffb84d" stroke="#7a2c0c" stroke-width="1.5"/>
+    <!-- Horse Hitching Post (116, 242) => (464, 968) -->
+    <circle cx="464" cy="968" r="16" fill="#4fd1c5" fill-opacity="0.18" stroke="#4fd1c5" stroke-width="1.8" stroke-dasharray="4,2"/>
+    <rect x="459" y="964" width="10" height="8" rx="2" fill="#4fd1c5" stroke="#0d3d3a" stroke-width="1.2"/>
+    <!-- Hero Spawn (104, 242) => (416, 968) -->
+    <circle cx="416" cy="968" r="9" fill="#3be070" stroke="#0b3b1a" stroke-width="2.2"/>
+    <text x="416" y="972" class="pack-num" style="font-size:10px; fill:#0b3b1a;">Д</text>
+
+    <!-- 2. Raided Merchant Convoy (Wagons + Fallen Log Cover) -->
+    <!-- Wagon 1 (98, 198) => (392, 792) -->
+    <rect x="378" y="782" width="28" height="16" rx="3" transform="rotate(-14 392 790)" fill="#d6c5a3" stroke="#4a3822" stroke-width="2"/>
+    <!-- Wagon 2 (115, 192) => (460, 768) -->
+    <rect x="446" y="758" width="28" height="16" rx="3" transform="rotate(18 460 766)" fill="#d6c5a3" stroke="#4a3822" stroke-width="2"/>
+    <!-- Wagon 3 (134, 206) => (536, 824) -->
+    <rect x="522" y="814" width="28" height="16" rx="3" transform="rotate(-24 536 822)" fill="#d6c5a3" stroke="#4a3822" stroke-width="2"/>
+    <!-- Fallen log covers around convoy -->
+    <line x1="364" y1="816" x2="394" y2="834" stroke="#6f4e2e" stroke-width="7" stroke-linecap="round"/>
+    <line x1="506" y1="774" x2="540" y2="764" stroke="#6f4e2e" stroke-width="7" stroke-linecap="round"/>
+
+    <!-- 3. West Burned Farmstead (X=28..76, Y=142..188 => x=112..304, y=568..752) -->
+    <!-- Charred Hut 1 (36, 152) => (144, 608) -->
+    <rect x="128" y="594" width="38" height="28" transform="rotate(-8 147 608)" fill="#3b322b" stroke="#18120e" stroke-width="2"/>
+    <line x1="130" y1="596" x2="164" y2="620" stroke="#75492e" stroke-width="1.5"/>
+    <!-- Charred Hut 2 (34, 174) => (136, 696) -->
+    <rect x="120" y="682" width="38" height="28" transform="rotate(6 139 696)" fill="#3b322b" stroke="#18120e" stroke-width="2"/>
+    <line x1="122" y1="684" x2="156" y2="708" stroke="#75492e" stroke-width="1.5"/>
+    <!-- Timber Barn (64, 160) => (256, 640) -->
+    <rect x="236" y="624" width="42" height="32" fill="#6b4a2e" stroke="#2c1c0f" stroke-width="2"/>
+    <!-- Wattle fence fragments with wide walkable gaps -->
+    <path d="M 114,648 L 112,678 M 162,724 L 204,734 M 248,690 L 284,678" fill="none" stroke="#7e6644" stroke-width="3" stroke-dasharray="6,3"/>
+    <!-- Yard fire -->
+    <circle cx="192" cy="664" r="6" fill="#ffb84d" stroke="#7a2c0c" stroke-width="1.5"/>
+    <!-- Farmstead Loot Chest (68, 154) => (272, 616) -->
+    <rect x="266" y="610" width="13" height="10" rx="1.5" fill="#ffd447" stroke="#593f00" stroke-width="1.8"/>
+
+    <!-- 4. East Birch/Pine Grove & Crooked Chapel (X=166..192, Y=128..154) -->
+    <!-- Scattered tree clusters (walkable around) -->
+    <g fill="#2e4d2c" stroke="#182b17" stroke-width="1.2" opacity="0.85">
+      <circle cx="628" cy="706" r="12"/><circle cx="650" cy="718" r="10"/><circle cx="614" cy="726" r="9"/>
+      <circle cx="634" cy="642" r="11"/><circle cx="656" cy="634" r="10"/>
+      <circle cx="748" cy="628" r="13"/><circle cx="766" cy="606" r="11"/>
+      <circle cx="574" cy="672" r="11"/><circle cx="584" cy="690" r="9"/>
+      <circle cx="316" cy="762" r="12"/><circle cx="298" cy="774" r="10"/>
+    </g>
+    <!-- Crooked Wooden Chapel (182, 138) => (728, 552) -->
+    <rect x="712" y="538" width="32" height="28" fill="#6f5a44" stroke="#2c2219" stroke-width="2"/>
+    <polygon points="728,530 746,544 710,544" fill="#8b7256" stroke="#2c2219" stroke-width="1.5"/>
+    <!-- Chapel Loot Chest (188, 144) => (752, 576) -->
+    <rect x="746" y="571" width="13" height="10" rx="1.5" fill="#ffd447" stroke="#593f00" stroke-width="1.8"/>
+
+    <!-- 5. Big Bandit Camp (North of bridge, X=82..172, Y=78..116 => x=328..688, y=312..464) -->
+    <!-- West Camp Wing -->
+    <polygon points="366,350 384,382 348,382" fill="#bca782" stroke="#473a24" stroke-width="1.8"/>
+    <polygon points="348,396 364,424 332,424" fill="#bca782" stroke="#473a24" stroke-width="1.8"/>
+    <path d="M 332,434 Q 374,448 418,430" fill="none" stroke="#6f4e2e" stroke-width="6" stroke-linecap="round"/>
+    <circle cx="384" cy="396" r="7" fill="#ffb84d" stroke="#7a2c0c" stroke-width="1.5"/>
+    <!-- East Camp Wing -->
+    <polygon points="560,334 580,366 540,366" fill="#bca782" stroke="#473a24" stroke-width="1.8"/>
+    <polygon points="606,340 626,372 586,372" fill="#bca782" stroke="#473a24" stroke-width="1.8"/>
+    <polygon points="646,364 666,396 626,396" fill="#bca782" stroke="#473a24" stroke-width="1.8"/>
+    <polygon points="586,400 606,432 566,432" fill="#bca782" stroke="#473a24" stroke-width="1.8"/>
+    <path d="M 544,440 Q 610,450 670,414" fill="none" stroke="#6f4e2e" stroke-width="6" stroke-linecap="round"/>
+    <circle cx="592" cy="388" r="7" fill="#ffb84d" stroke="#7a2c0c" stroke-width="1.5"/>
+    <!-- Camp Supply Chest (158, 88) => (632, 352) -->
+    <rect x="626" y="346" width="13" height="10" rx="1.5" fill="#ffd447" stroke="#593f00" stroke-width="1.8"/>
+
+    <!-- 6. Northern Fortification & Palisade (Y = 28..32 => y = 112..128, FULL WIDTH SEAL) -->
+    <!-- Palisade wall left & right of gate -->
+    <line x1="76" y1="120" x2="416" y2="118" stroke="#593a20" stroke-width="12" stroke-linecap="butt"/>
+    <line x1="464" y1="118" x2="804" y2="120" stroke="#593a20" stroke-width="12" stroke-linecap="butt"/>
+    <!-- Felled spruce barricade in front -->
+    <line x1="170" y1="130" x2="412" y2="128" stroke="#855a34" stroke-width="6" stroke-dasharray="14,4"/>
+    <line x1="468" y1="128" x2="710" y2="130" stroke="#855a34" stroke-width="6" stroke-dasharray="14,4"/>
+    <!-- Watchtowers (84, 24) => (336, 96) and (136, 24) => (544, 96) -->
+    <rect x="322" y="84" width="28" height="28" fill="#7c5634" stroke="#2c1c0f" stroke-width="2.2"/>
+    <rect x="530" y="84" width="28" height="28" fill="#7c5634" stroke="#2c1c0f" stroke-width="2.2"/>
+    <!-- Locked Gate (X=104..116, Y=28 => x=416..464, y=110..126, width 12 m) -->
+    <rect x="416" y="110" width="48" height="16" fill="#d9534f" fill-opacity="0.75" stroke="#ffd27d" stroke-width="2.2"/>
+    <!-- Transition zone to Fallen Forest (Y=10..24 => y=40..96) -->
+    <rect x="408" y="42" width="64" height="50" rx="6" fill="#7c63ff" fill-opacity="0.28" stroke="#b9a8ff" stroke-width="2" stroke-dasharray="5,3"/>
+
+    <!-- Post-victory Outpost Interactables (appear after killing Captain) -->
+    <circle cx="384" cy="184" r="10" fill="#ff9f43" fill-opacity="0.25" stroke="#ff9f43" stroke-width="1.5" stroke-dasharray="3,2"/>
+    <rect x="362" y="164" width="11" height="9" fill="#ffd447" fill-opacity="0.65" stroke="#ffd447" stroke-width="1.5" stroke-dasharray="2,2"/>
+    <circle cx="504" cy="184" r="14" fill="#4fd1c5" fill-opacity="0.18" stroke="#4fd1c5" stroke-width="1.6" stroke-dasharray="4,2"/>
+
+    <!-- ====================================================================== -->
+    <!-- ROUTES & SIGHTLINES                                                    -->
+    <!-- ====================================================================== -->
+    <!-- Main Route (Yellow dashed arrows) -->
+    <path d="M 416,948 C 420,900 434,864 446,834" fill="none" stroke="#ffe08a" stroke-width="2.2" stroke-dasharray="7,5" marker-end="url(#arrowRoute)"/>
+    <path d="M 468,750 C 482,690 484,640 482,596" fill="none" stroke="#ffe08a" stroke-width="2.2" stroke-dasharray="7,5" marker-end="url(#arrowRoute)"/>
+    <path d="M 480,464 C 478,424 474,380 462,334" fill="none" stroke="#ffe08a" stroke-width="2.2" stroke-dasharray="7,5" marker-end="url(#arrowRoute)"/>
+    <path d="M 448,300 L 444,248" fill="none" stroke="#ffe08a" stroke-width="2.2" stroke-dasharray="7,5" marker-end="url(#arrowRoute)"/>
+    <path d="M 440,168 L 440,98" fill="none" stroke="#ffe08a" stroke-width="2.2" stroke-dasharray="7,5" marker-end="url(#arrowRoute)"/>
+
+    <!-- Side / Flank Routes (Cyan dashed arrows) -->
+    <path d="M 358,818 C 300,792 254,756 226,716" fill="none" stroke="#9cd9ff" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arrowSide)"/>
+    <path d="M 222,584 C 232,538 234,508 236,448" fill="none" stroke="#9cd9ff" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arrowSide)"/>
+    <path d="M 254,376 C 266,314 282,268 326,236" fill="none" stroke="#9cd9ff" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arrowSide)"/>
+    <path d="M 556,756 C 618,732 666,692 686,634" fill="none" stroke="#9cd9ff" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arrowSide)"/>
+    <path d="M 672,566 C 630,558 588,572 544,582" fill="none" stroke="#9cd9ff" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arrowSide)"/>
+
+    <!-- Sightlines (Magenta dotted) -->
+    <line x1="422" y1="956" x2="444" y2="818" stroke="#f7a8ff" stroke-width="1.6" stroke-dasharray="2,4" marker-end="url(#arrowSight)"/>
+    <line x1="480" y1="538" x2="480" y2="414" stroke="#f7a8ff" stroke-width="1.6" stroke-dasharray="2,4" marker-end="url(#arrowSight)"/>
+    <line x1="440" y1="308" x2="440" y2="138" stroke="#f7a8ff" stroke-width="1.6" stroke-dasharray="2,4" marker-end="url(#arrowSight)"/>
+
+    <!-- ====================================================================== -->
+    <!-- ENEMY PACKS (11 PACKS, 128 ENEMIES TOTAL)                              -->
+    <!-- ====================================================================== -->
+    <!-- Pack 1: Convoy (112, 198) => (448, 792) — 14 foes -->
+    <g transform="translate(448, 792)">
+      <circle r="24" fill="#d9483b" fill-opacity="0.34" stroke="#ff7a6b" stroke-width="2"/>
+      <text y="-1" class="pack-num">П1</text>
+      <text y="12" class="pack-sub">14 вр.</text>
+    </g>
+    <!-- Pack 2: South-East Patrol (146, 212) => (584, 848) — 9 foes -->
+    <g transform="translate(584, 848)">
+      <circle r="19" fill="#d9483b" fill-opacity="0.34" stroke="#ff7a6b" stroke-width="1.8"/>
+      <text y="-1" class="pack-num">П2</text>
+      <text y="11" class="pack-sub">9 вр.</text>
+    </g>
+    <!-- Pack 3: Farmstead Edge (68, 186) => (272, 744) — 10 foes -->
+    <g transform="translate(272, 744)">
+      <circle r="20" fill="#d9483b" fill-opacity="0.34" stroke="#ff7a6b" stroke-width="1.8"/>
+      <text y="-1" class="pack-num">П3</text>
+      <text y="11" class="pack-sub">10 вр.</text>
+    </g>
+    <!-- Pack 4: Farmstead Yard + Champion (48, 164) => (192, 656) — 13 foes -->
+    <g transform="translate(192, 656)">
+      <circle r="25" fill="#e67e22" fill-opacity="0.4" stroke="#ffd27d" stroke-width="2.4"/>
+      <text y="-1" class="pack-num">П4★</text>
+      <text y="12" class="pack-sub">13 вр.</text>
+    </g>
+    <!-- Pack 5: Ford Ambush (62, 102) => (248, 408) — 10 foes -->
+    <g transform="translate(248, 408)">
+      <circle r="20" fill="#d9483b" fill-opacity="0.34" stroke="#ff7a6b" stroke-width="1.8"/>
+      <text y="-1" class="pack-num">П5</text>
+      <text y="11" class="pack-sub">10 вр.</text>
+    </g>
+    <!-- Pack 6: East Birch Glade (162, 182) => (648, 728) — 11 foes -->
+    <g transform="translate(648, 728)">
+      <circle r="21" fill="#d9483b" fill-opacity="0.34" stroke="#ff7a6b" stroke-width="1.8"/>
+      <text y="-1" class="pack-num">П6</text>
+      <text y="11" class="pack-sub">11 вр.</text>
+    </g>
+    <!-- Pack 7: Chapel Guard (170, 148) => (680, 592) — 12 foes -->
+    <g transform="translate(680, 592)">
+      <circle r="23" fill="#e67e22" fill-opacity="0.38" stroke="#ffd27d" stroke-width="2.2"/>
+      <text y="-1" class="pack-num">П7</text>
+      <text y="12" class="pack-sub">12 вр.</text>
+    </g>
+    <!-- Pack 8: Bridgehead (120, 144) => (480, 576) — 9 foes -->
+    <g transform="translate(480, 576)">
+      <circle r="19" fill="#d9483b" fill-opacity="0.34" stroke="#ff7a6b" stroke-width="1.8"/>
+      <text y="-1" class="pack-num">П8</text>
+      <text y="11" class="pack-sub">9 вр.</text>
+    </g>
+    <!-- Pack 9: Camp West Wing (98, 98) => (392, 392) — 11 foes -->
+    <g transform="translate(402, 396)">
+      <circle r="22" fill="#d9483b" fill-opacity="0.38" stroke="#ff7a6b" stroke-width="2"/>
+      <text y="-1" class="pack-num">П9</text>
+      <text y="12" class="pack-sub">11 вр.</text>
+    </g>
+    <!-- Pack 10: Camp East Wing (146, 98) => (584, 392) — 14 foes -->
+    <g transform="translate(586, 396)">
+      <circle r="25" fill="#d9483b" fill-opacity="0.38" stroke="#ff7a6b" stroke-width="2"/>
+      <text y="-1" class="pack-num">П10</text>
+      <text y="12" class="pack-sub">14 вр.</text>
+    </g>
+    <!-- Pack 11: Outpost Captain Boss Fight (110, 52) => (440, 208) — 15 foes -->
+    <g transform="translate(440, 208)">
+      <circle r="36" fill="#b8253a" fill-opacity="0.48" stroke="#ffe066" stroke-width="2.8"/>
+      <text y="-3" class="pack-num" style="font-size:13px;">П11 ⚔</text>
+      <text y="12" class="pack-sub">Капитан +14</text>
+    </g>
+
+    <!-- ====================================================================== -->
+    <!-- DIMENSION CALLOUTS & CAMERA SCALE BOX                                  -->
+    <!-- ====================================================================== -->
+    <!-- Camera Window Scale Reference (32 x 18 m => 128 x 72 px) on quiet south-east grass -->
+    <rect x="614" y="924" width="128" height="72" fill="none" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1.6" stroke-dasharray="6,3"/>
+    <text x="678" y="955" class="label-sm halo" text-anchor="middle" style="fill:#ffffff;">Кадр камеры</text>
+    <text x="678" y="971" class="label-dim halo" text-anchor="middle">32 × 18 м</text>
+
+    <!-- North Arena width callout (76 m) -->
+    <line x1="286" y1="262" x2="594" y2="262" stroke="#ffd27d" stroke-width="1.4" marker-start="url(#dimTick)" marker-end="url(#dimTick)"/>
+    <text x="440" y="276" class="label-dim halo" text-anchor="middle">Площадка заставы: 76 × 36 м</text>
+
+    <!-- Bridge width callout (12 m) -->
+    <text x="514" y="510" class="label-dim halo">Мост 12 м</text>
+
+    <!-- Ford width callout (12 m) -->
+    <text x="152" y="488" class="label-dim halo">Брод 12 м</text>
+
+    <!-- ====================================================================== -->
+    <!-- MAP TEXT LABELS                                                        -->
+    <!-- ====================================================================== -->
+    <text x="440" y="28" class="label-big halo" text-anchor="middle">ПЕРЕХОД → ПОВАЛЕННЫЙ ЛЕС</text>
+    <text x="440" y="104" class="label-med halo" text-anchor="middle">Ворота 12 м</text>
+    <text x="440" y="145" class="label-sm halo" text-anchor="middle" style="fill:#ffd27d;">(откроются после капитана)</text>
+    <text x="266" y="108" class="label-sm halo" text-anchor="end">Засека и вышки (Z +1.2 м)</text>
+    <text x="356" y="196" class="label-sm halo" text-anchor="end" style="fill:#ffcf96;">Костёр + сундук</text>
+    <text x="524" y="188" class="label-sm halo" style="fill:#94ece3;">Конь (после победы)</text>
+
+    <text x="492" y="316" class="label-big halo" text-anchor="middle">БОЛЬШОЙ БИВАК РАЗБОЙНИКОВ (90 × 38 м)</text>
+    <text x="646" y="355" class="label-sm halo" text-anchor="start" style="fill:#ffe680;">Сундук</text>
+    <text x="492" y="456" class="label-elev halo" text-anchor="middle">Z +0.4 м</text>
+
+    <text x="358" y="502" class="label-sm halo" text-anchor="middle" style="fill:#9cd9ff;">Ручей (Z −0.8 м, вода −0.4 м)</text>
+
+    <text x="196" y="576" class="label-big halo" text-anchor="middle">РАЗОРЁННЫЙ ХУТОР</text>
+    <text x="196" y="592" class="label-elev halo" text-anchor="middle">Z +0.8 м · редкий главарь + сундук</text>
+
+    <text x="724" y="518" class="label-big halo" text-anchor="middle">СТАРАЯ ЧАСОВНЯ</text>
+    <text x="724" y="532" class="label-elev halo" text-anchor="middle">Холм Z +1.8 м · тайник</text>
+    <text x="660" y="766" class="label-med halo" text-anchor="middle">Берёзовый перелесок</text>
+
+    <text x="456" y="746" class="label-big halo" text-anchor="middle">РАЗГРОМЛЕННЫЙ ОБОЗ</text>
+    <text x="456" y="838" class="label-sm halo" text-anchor="middle">3 телеги + брёвна-укрытия · дорога 14 м</text>
+
+    <text x="426" y="924" class="label-big halo" text-anchor="middle">СТАРТ · ТИХАЯ ОПУШКА (Z 0.0 м)</text>
+    <text x="466" y="998" class="label-sm halo" style="fill:#94ece3;">Коновязь с конём</text>
+    <text x="374" y="968" class="label-sm halo" text-anchor="end">Столб</text>
+
+    <!-- Outer border labels -->
+    <text x="34" y="320" class="label-sm halo" transform="rotate(-90 34 320)" text-anchor="middle" style="fill:#98b095;">Непроходимый овраг и лес (Z +3.5 м)</text>
+    <text x="848" y="320" class="label-sm halo" transform="rotate(90 848 320)" text-anchor="middle" style="fill:#98b095;">Непроходимый овраг и лес (Z +3.5 м)</text>
+
+    <!-- Map frame border -->
+    <rect x="0" y="0" width="880" height="1040" fill="none" stroke="#6f6a5c" stroke-width="2"/>
+
+    <!-- X Axis Ticks (Top & Bottom, every 20 m) -->
+    <g class="axis" text-anchor="middle">
+      <text x="0" y="-6">0</text><text x="80" y="-6">20</text><text x="160" y="-6">40</text>
+      <text x="240" y="-6">60</text><text x="320" y="-6">80</text><text x="400" y="-6">100</text>
+      <text x="480" y="-6">120</text><text x="560" y="-6">140</text><text x="640" y="-6">160</text>
+      <text x="720" y="-6">180</text><text x="800" y="-6">200</text><text x="880" y="-6">220 м</text>
+    </g>
+    <!-- Y Axis Ticks (Left, every 20 m) -->
+    <g class="axis" text-anchor="end">
+      <text x="-8" y="4">0</text><text x="-8" y="84">20</text><text x="-8" y="164">40</text>
+      <text x="-8" y="244">60</text><text x="-8" y="324">80</text><text x="-8" y="404">100</text>
+      <text x="-8" y="484">120</text><text x="-8" y="564">140</text><text x="-8" y="644">160</text>
+      <text x="-8" y="724">180</text><text x="-8" y="804">200</text><text x="-8" y="884">220</text>
+      <text x="-8" y="964">240</text><text x="-8" y="1044">260</text>
+    </g>
+  </g>
+
+  <!-- ====================================================================== -->
+  <!-- RIGHT PANEL: LEGEND, PACK TABLE & DESIGN CHECKS                        -->
+  <!-- ====================================================================== -->
+  <g transform="translate(954, 70)">
+    <rect x="0" y="0" width="340" height="1040" rx="6" fill="#20241f" stroke="#454a41" stroke-width="1.5"/>
+
+    <!-- Section 1: Legend -->
+    <text x="16" y="28" class="sec-title">ОБОЗНАЧЕНИЯ</text>
+    <line x1="16" y1="36" x2="324" y2="36" stroke="#3c4239" stroke-width="1"/>
+
+    <g transform="translate(16, 52)">
+      <circle cx="10" cy="0" r="7" fill="#3be070" stroke="#0b3b1a" stroke-width="1.5"/>
+      <text x="26" y="4" class="leg-text">Старт Добрыни (104, 242)</text>
+
+      <rect x="4" y="18" width="12" height="9" rx="2" fill="#4fd1c5" stroke="#0d3d3a" stroke-width="1.2"/>
+      <text x="26" y="27" class="leg-text">Коновязь с богатырским конём</text>
+
+      <rect x="4" y="40" width="12" height="9" rx="1.5" fill="#ffd447" stroke="#593f00" stroke-width="1.5"/>
+      <text x="26" y="49" class="leg-text">Сундук / тайник с добычей (3 шт.)</text>
+
+      <circle cx="10" cy="68" r="8" fill="#d9483b" fill-opacity="0.5" stroke="#ff7a6b" stroke-width="1.6"/>
+      <text x="26" y="72" class="leg-text">Пачка врагов (агр ~16 м)</text>
+
+      <circle cx="10" cy="92" r="8" fill="#e67e22" fill-opacity="0.55" stroke="#ffd27d" stroke-width="2"/>
+      <text x="26" y="96" class="leg-text">Сильная пачка / редкий главарь (★)</text>
+
+      <circle cx="10" cy="116" r="9" fill="#b8253a" fill-opacity="0.65" stroke="#ffe066" stroke-width="2"/>
+      <text x="26" y="120" class="leg-text">Капитан заставы + свита (⚔)</text>
+
+      <line x1="2" y1="140" x2="20" y2="140" stroke="#ffe08a" stroke-width="2.2" stroke-dasharray="5,3"/>
+      <text x="26" y="144" class="leg-text">Главный путь по тракту</text>
+
+      <line x1="2" y1="162" x2="20" y2="162" stroke="#9cd9ff" stroke-width="2" stroke-dasharray="4,3"/>
+      <text x="26" y="166" class="leg-text">Боковые и обходные маршруты</text>
+
+      <line x1="2" y1="184" x2="20" y2="184" stroke="#f7a8ff" stroke-width="1.8" stroke-dasharray="2,3"/>
+      <text x="26" y="188" class="leg-text">Линии обзора (ориентиры впереди)</text>
+
+      <rect x="3" y="200" width="14" height="10" fill="#7c63ff" fill-opacity="0.4" stroke="#b9a8ff" stroke-width="1.5" stroke-dasharray="3,2"/>
+      <text x="26" y="209" class="leg-text">Выход в Поваленный лес</text>
+    </g>
+
+    <!-- Section 2: Enemy Packs -->
+    <text x="16" y="294" class="sec-title">СОСТАВ ПАЧЕК (128 ВРАГОВ)</text>
+    <line x1="16" y1="302" x2="324" y2="302" stroke="#3c4239" stroke-width="1"/>
+
+    <g transform="translate(16, 322)">
+      <text x="0" y="0" class="leg-text">П1 · Обоз (14):</text>
+      <text x="0" y="15" class="leg-muted">6 налёт., 3 пса, 2 луч., поджиг., ловчий, костолом</text>
+
+      <text x="0" y="38" class="leg-text">П2 · Южный дозор (9):</text>
+      <text x="0" y="53" class="leg-muted">5 налётчиков, 2 пса, 2 лучника</text>
+
+      <text x="0" y="76" class="leg-text">П3 · Окраина хутора (10):</text>
+      <text x="0" y="91" class="leg-muted">6 налётчиков, 2 пса, 2 лучника</text>
+
+      <text x="0" y="114" class="leg-text" style="fill:#ffd27d;">П4★ · Двор хутора (13):</text>
+      <text x="0" y="129" class="leg-muted">5 налёт., 2 поджиг., 2 луч., 3 пса + Главарь</text>
+
+      <text x="0" y="152" class="leg-text">П5 · Засада у брода (10):</text>
+      <text x="0" y="167" class="leg-muted">4 налёт., 3 чернокрыла, 2 лучника, ловчий</text>
+
+      <text x="0" y="190" class="leg-text">П6 · Перелесок (11):</text>
+      <text x="0" y="205" class="leg-muted">4 пса, 4 чернокрыла, 2 ловчих, налётчик</text>
+
+      <text x="0" y="228" class="leg-text" style="fill:#ffd27d;">П7 · Охрана часовни (12):</text>
+      <text x="0" y="243" class="leg-muted">5 налёт., 2 поджиг., 2 луч., 2 костолома, ловчий</text>
+
+      <text x="0" y="266" class="leg-text">П8 · Предмостье (9):</text>
+      <text x="0" y="281" class="leg-muted">5 налётчиков, 2 лучника, 2 пса</text>
+
+      <text x="0" y="304" class="leg-text">П9 · Бивак, запад (11):</text>
+      <text x="0" y="319" class="leg-muted">5 налёт., 2 поджиг., 2 луч., ловчий, костолом</text>
+
+      <text x="0" y="342" class="leg-text">П10 · Бивак, восток (14):</text>
+      <text x="0" y="357" class="leg-muted">6 налёт., 3 пса, 2 луч., поджиг., 2 костолома</text>
+
+      <text x="0" y="380" class="leg-text" style="fill:#ff8f8f;">П11 ⚔ · Застава на завале (15):</text>
+      <text x="0" y="395" class="leg-muted">Капитан заставы, 4 налёт., 2 луч., 2 костолома,</text>
+      <text x="0" y="409" class="leg-muted">6 чернокрылов (прилетают на свист)</text>
+    </g>
+
+    <!-- Section 3: Key Constraints & Checks -->
+    <text x="16" y="766" class="sec-title">КЛЮЧЕВЫЕ РАЗМЕРЫ И ПРОВЕРКИ</text>
+    <line x1="16" y1="774" x2="324" y2="774" stroke="#3c4239" stroke-width="1"/>
+
+    <g transform="translate(16, 796)">
+      <text x="0" y="0" class="leg-text">• Ширина тракта: 10–16 м (у телег ≥ 4 м зазор)</text>
+      <text x="0" y="22" class="leg-text">• Мост и брод: по 12 м, без «бутылочных горл»</text>
+      <text x="0" y="44" class="leg-text">• Засека перекрывает всю долину от края до края</text>
+      <text x="0" y="66" class="leg-text">• Обход через брод выводит на фланг арены,</text>
+      <text x="0" y="82" class="leg-muted">  но не даёт проскочить за ворота мимо капитана</text>
+      <text x="0" y="104" class="leg-text">• Часовня закольцована тропой к мосту</text>
+      <text x="0" y="126" class="leg-text">• До старта и отбитой заставы > 26 м от пачек</text>
+      <text x="0" y="148" class="leg-text">• По центру без боковых точек: 63 врага</text>
+      <text x="0" y="170" class="leg-text">• Полная зачистка: 128 врагов + 3 сундука</text>
+      <text x="0" y="198" class="leg-muted">Свет: юг тёплый предвечерний → север</text>
+      <text x="0" y="214" class="leg-muted">холодные сумерки; после Соловья светлеет.</text>
+    </g>
+  </g>
+</svg>

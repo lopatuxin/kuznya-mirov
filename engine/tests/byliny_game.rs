@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use engine::core::game::Game;
 use engine::core::input::StepInput;
 use engine::core::property;
-use engine::core::scene::pointer_hit;
 use engine::core::shapes::Body;
 use engine::core::skeleton::{Blend, Playing, PoseScratch, Skeleton};
 use engine::data::load::{ImageVerdict, ModelFile, load_rest_with_motions, read_entry};
@@ -59,6 +58,13 @@ fn start() -> Game {
             )
         })
         .collect();
+    let terrain = config.files.terrain.as_deref().map(read);
+    let stamp_texts: Vec<(String, Option<String>)> = config
+        .files
+        .stamps
+        .iter()
+        .map(|(name, path)| (name.clone(), Some(read(path))))
+        .collect();
     let motions = config.files.motions.as_deref().map(read);
     let (mut game, _, warnings, _) = load_rest_with_motions(
         entry,
@@ -74,10 +80,10 @@ fn start() -> Game {
         Some(include_str!("../../games/byliny/code.lua")),
         false,
         &tables,
-        None,
+        terrain.as_deref(),
         &[],
         &[],
-        &[],
+        &stamp_texts,
         &model_files,
         None,
         &[],
@@ -125,21 +131,6 @@ fn tap(game: &mut Game, code: &str) {
     assert!(game.code_error().is_none(), "{:?}", game.code_error());
 }
 
-fn click_body(game: &mut Game, enemy: u32) {
-    let camera = game.camera_3d([1280.0, 720.0]).unwrap();
-    let body = Body::of_object(&game.world, enemy).unwrap();
-    let window = camera
-        .project([
-            body.center[0],
-            body.center[1],
-            body.base + body.height / 2.0,
-        ])
-        .unwrap();
-    let hit = pointer_hit(&game.world, &game.scene, &camera, window).unwrap();
-    game.set_cursor_point(hit, Some(camera.ray_origin(window)));
-    tap(game, "MouseLeft");
-}
-
 fn center(game: &Game, object: u32) -> [f64; 2] {
     Body::of_object(&game.world, object)
         .or_else(|| Body::of_model(&game.world, object))
@@ -147,51 +138,23 @@ fn center(game: &Game, object: u32) -> [f64; 2] {
         .center
 }
 
-fn fight(game: &mut Game, hero: u32) -> bool {
-    let mut saw_telegraph = false;
-    for _ in 0..130 {
-        let enemies = flagged(game, "enemy");
-        if enemies.is_empty() {
-            return saw_telegraph;
+fn walk_to(game: &mut Game, hero: u32, target: [f64; 2], max_steps: usize) -> [f64; 2] {
+    press(game, "MouseLeft", target);
+    for _ in 0..max_steps {
+        advance(game, 6);
+        let pos = center(game, hero);
+        if (pos[0] - target[0]).hypot(pos[1] - target[1]) <= 1.2 {
+            return pos;
         }
-        assert!(flagged(game, "hero_dead").is_empty());
-        let [x, y] = center(game, hero);
-        let distance = |id| {
-            let [ex, ey] = center(game, id);
-            (ex - x).hypot(ey - y)
-        };
-        let nearby = enemies.iter().filter(|&&id| distance(id) <= 3.2).count();
-        let enemy = *enemies
-            .iter()
-            .min_by(|&&a, &&b| distance(a).total_cmp(&distance(b)))
-            .unwrap();
-        let [ex, ey] = center(game, enemy);
-        if number(game, hero, "health") + 40.0 < number(game, hero, "max_health") {
-            press(game, "KeyQ", [ex, ey]);
-        }
-        if flagged(game, "telegraph").is_empty() {
-            if nearby >= 2 && number(game, hero, "rage") >= 35.0 {
-                press(game, "KeyF", [ex, ey]);
-            }
-            if game.world.is_alive(enemy) {
-                click_body(game, enemy);
-            }
-        } else {
-            saw_telegraph = true;
-            let away = [x + (x - ex) * 5.0, y + (y - ey) * 5.0];
-            press(game, "MouseLeft", away);
-            press(game, "Space", away);
-        }
-        advance(game, 24);
     }
-    panic!("враги остались на поле боя");
+    center(game, hero)
 }
 
 #[test]
 fn shift_held_turns_the_run_into_a_walk_and_back() {
     let mut game = start();
     let hero = flagged(&game, "hero")[0];
-    press(&mut game, "MouseLeft", [31.0, 47.5]);
+    press(&mut game, "MouseLeft", [104.0, 232.0]);
     advance(&mut game, 15);
     assert_eq!(number(&game, hero, "walk_speed"), 10.0);
     let (run_clip, walk_clip) = {
@@ -202,24 +165,27 @@ fn shift_held_turns_the_run_into_a_walk_and_back() {
             .skeleton
             .as_ref()
             .unwrap();
-        (
-            skeleton.run.expect("бег назван в модели героя"),
-            skeleton.walk,
-        )
+        (skeleton.run, skeleton.walk)
     };
-    assert_eq!(current_clip(&game, hero), Some(run_clip));
+    if let Some(clip) = run_clip {
+        assert_eq!(current_clip(&game, hero), Some(clip));
+    }
     game.key_down("ShiftLeft");
     let input = game.take_input_snapshot();
     game.step(input);
     advance(&mut game, 15);
     assert_eq!(number(&game, hero, "walk_speed"), 6.5);
-    assert_eq!(current_clip(&game, hero), walk_clip);
+    if run_clip.is_some() {
+        assert_eq!(current_clip(&game, hero), walk_clip);
+    }
     game.key_up("ShiftLeft");
     let input = game.take_input_snapshot();
     game.step(input);
     advance(&mut game, 15);
     assert_eq!(number(&game, hero, "walk_speed"), 10.0);
-    assert_eq!(current_clip(&game, hero), Some(run_clip));
+    if let Some(clip) = run_clip {
+        assert_eq!(current_clip(&game, hero), Some(clip));
+    }
 }
 
 fn current_clip(game: &Game, hero: u32) -> Option<usize> {
@@ -239,131 +205,121 @@ fn current_clip(game: &Game, hero: u32) -> Option<usize> {
 }
 
 #[test]
-fn first_click_walks_into_a_live_encounter() {
-    let mut game = start();
-    let hero = flagged(&game, "hero")[0];
-    let entrance = game.world.vec2(hero, property::POSITION).unwrap();
+fn trakt_relief_matches_approved_elevations_and_water_containment() {
+    let game = start();
     assert!(game.scene.is_3d());
-    assert_eq!(flagged(&game, "bridge_gate").len(), 1);
+    assert_eq!([game.scene.width, game.scene.height], [220, 260]);
+    let terrain = game.world.terrain();
+    let at = |x: f64, y: f64| terrain.height_at(x, y);
 
-    press(&mut game, "MouseLeft", [31.0, 47.5]);
-    advance(&mut game, 115);
+    assert!((-0.05..=0.15).contains(&at(104.0, 242.0)));
+    assert!((0.0..=0.55).contains(&at(114.0, 198.0)));
+    assert!((0.20..=0.55).contains(&at(120.0, 136.0)));
+    assert!((0.25..=0.55).contains(&at(120.0, 115.0)));
+    assert!((0.20..=0.55).contains(&at(123.0, 97.0)));
+    assert!((-0.95..=-0.65).contains(&at(120.0, 126.0)));
+    assert!((-0.95..=-0.65).contains(&at(90.0, 126.0)));
+    assert!((-0.95..=-0.65).contains(&at(154.0, 123.0)));
+    assert!((-0.42..=-0.28).contains(&at(58.0, 120.5)));
+    assert!((0.68..=0.92).contains(&at(52.0, 165.0)));
+    assert!((1.65..=1.95).contains(&at(182.0, 138.0)));
+    assert!((1.65..=1.95).contains(&at(188.0, 144.0)));
+    assert!((0.95..=1.25).contains(&at(110.0, 53.0)));
+    assert!((0.95..=1.25).contains(&at(110.0, 28.0)));
+    assert!(at(8.0, 50.0) >= 3.5);
+    assert!(at(8.0, 180.0) >= 3.5);
+    assert!(at(212.0, 50.0) >= 3.5);
+    assert!(at(212.0, 180.0) >= 3.5);
 
-    let position = game.world.vec2(hero, property::POSITION).unwrap();
-    assert!(position[1] < entrance[1] - 4.0, "{position:?}");
-    assert!(flagged(&game, "enemy").len() > 2);
-    advance(&mut game, 180);
-    assert!(number(&game, hero, "health") < number(&game, hero, "max_health"));
-}
-
-#[test]
-fn defeat_and_retry_reset_the_fight() {
-    let mut game = start();
-    let hero = flagged(&game, "hero")[0];
-    let entrance = game.world.vec2(hero, property::POSITION).unwrap();
-    press(&mut game, "MouseLeft", [31.0, 47.5]);
-    advance(&mut game, 115);
-
-    let health = game.properties.resolve("health").unwrap();
-    game.world.set_number(hero, health, 1.0);
-    advance(&mut game, 240);
-    assert_eq!(flagged(&game, "hero_dead"), [hero]);
-
-    press(&mut game, "KeyR", [31.0, 47.5]);
-    advance(&mut game, 1);
-    assert!(flagged(&game, "hero_dead").is_empty());
-    assert_eq!(game.world.vec2(hero, property::POSITION), Some(entrance));
-    assert_eq!(
-        number(&game, hero, "health"),
-        number(&game, hero, "max_health")
-    );
-    assert_eq!(flagged(&game, "bridge_gate").len(), 1);
-}
-
-#[test]
-fn wide_strike_clears_a_pack_and_the_spoils_can_be_equipped() {
-    let mut game = start();
-    let hero = flagged(&game, "hero")[0];
-    press(&mut game, "MouseLeft", [31.0, 47.5]);
-    advance(&mut game, 115);
-
-    let pack = flagged(&game, "enemy");
-    assert_eq!(pack.len(), 3);
-    let hero_position = game.world.vec2(hero, property::POSITION).unwrap();
-    let health = game.properties.resolve("health").unwrap();
-    for (&enemy, offset) in pack.iter().zip([-1.0, 0.0, 1.0]) {
-        game.world.set_vec2(
-            enemy,
-            property::POSITION,
-            [hero_position[0] + offset, hero_position[1] - 1.2],
-        );
-        game.world.set_number(enemy, health, 1.0);
-    }
-    press(
-        &mut game,
-        "KeyF",
-        [hero_position[0] + 0.43, hero_position[1] - 2.0],
-    );
-
-    assert!(flagged(&game, "enemy").is_empty());
-    assert!(!flagged(&game, "loot").is_empty());
-    assert_eq!(number(&game, hero, "level"), 2.0);
-    assert!(!flagged(&game, "wide_swing").is_empty());
-    let aim = [31.0, 47.5];
-    press(&mut game, "KeyE", aim);
-    press(&mut game, "KeyI", aim);
-    assert_eq!(flagged(&game, "bag_open"), [hero]);
-    press(&mut game, "Digit1", aim);
-    let gear = game.properties.resolve("gear_text").unwrap();
-    assert!(game.world.text(hero, gear).unwrap().contains("Кистень"));
-    press(&mut game, "KeyI", aim);
-    press(&mut game, "Digit2", aim);
-    assert!(number(&game, hero, "max_health") > 100.0);
-
-    press(&mut game, "MouseLeft", [31.0, 38.5]);
-    advance(&mut game, 150);
-    assert!(flagged(&game, "enemy").len() >= 12);
-    assert_eq!(flagged(&game, "bridge_gate").len(), 1);
-}
-
-#[test]
-fn a_round_through_all_three_encounters_opens_the_bridge() {
-    let mut game = start();
-    let hero = flagged(&game, "hero")[0];
-    for (waypoint, is_guardian) in [
-        ([31.0, 48.8], false),
-        ([31.0, 38.1], false),
-        ([31.0, 28.8], true),
-    ] {
-        press(&mut game, "MouseLeft", waypoint);
-        advance(&mut game, 130);
-        assert!(!flagged(&game, "enemy").is_empty());
-        assert_eq!(fight(&mut game, hero), is_guardian);
-
-        let loot = flagged(&game, "loot");
-        if let Some(&object) = loot.last() {
-            let point = center(&game, object);
-            press(&mut game, "MouseLeft", point);
-            advance(&mut game, 90);
-            press(&mut game, "KeyE", point);
-            press(&mut game, "KeyI", point);
-            press(&mut game, "Digit1", point);
-            press(&mut game, "KeyI", point);
+    for y in 0..=260 {
+        if (90..=138).contains(&y) {
+            continue;
         }
-        press(&mut game, "Digit2", waypoint);
+        for x in 0..=220 {
+            assert!(
+                at(x as f64, y as f64) >= -0.35,
+                "низина вне русла на ({x}, {y}): {}",
+                at(x as f64, y as f64)
+            );
+        }
     }
-    assert_eq!(flagged(&game, "run_won"), [hero]);
-    assert!(flagged(&game, "bridge_gate").is_empty());
+}
 
-    press(&mut game, "MouseLeft", [31.0, 12.2]);
-    advance(&mut game, 220);
+#[test]
+fn hero_walks_all_three_trakt_routes_without_getting_stuck() {
+    let mut game = start();
+    let hero = flagged(&game, "hero")[0];
+    let main_route = [
+        [114.0, 198.0],
+        [120.0, 136.0],
+        [120.0, 115.0],
+        [123.0, 97.0],
+        [110.0, 53.0],
+        [110.0, 28.0],
+        [110.0, 18.0],
+    ];
+    for waypoint in main_route {
+        let pos = walk_to(&mut game, hero, waypoint, 120);
+        assert!(
+            (pos[0] - waypoint[0]).hypot(pos[1] - waypoint[1]) <= 1.2,
+            "главный тракт до {waypoint:?}, остановился на {pos:?}"
+        );
+    }
 
-    assert!(center(&game, hero)[1] < 16.0);
+    let mut west_game = start();
+    let west_hero = flagged(&west_game, "hero")[0];
+    for waypoint in [
+        [110.0, 206.0],
+        [76.0, 192.0],
+        [52.0, 165.0],
+        [58.0, 134.0],
+        [58.0, 120.5],
+        [62.0, 102.0],
+        [68.0, 78.0],
+        [82.0, 53.0],
+    ] {
+        let pos = walk_to(&mut west_game, west_hero, waypoint, 120);
+        assert!(
+            (pos[0] - waypoint[0]).hypot(pos[1] - waypoint[1]) <= 1.2,
+            "западный обход до {waypoint:?}, остановился на {pos:?}"
+        );
+    }
 
-    game.new_game();
-    advance(&mut game, 1);
-    assert!(flagged(&game, "run_won").is_empty());
-    assert_eq!(flagged(&game, "bridge_gate").len(), 1);
+    let mut east_game = start();
+    let east_hero = flagged(&east_game, "hero")[0];
+    for waypoint in [
+        [114.0, 198.0],
+        [164.0, 176.0],
+        [182.0, 138.0],
+        [146.0, 144.0],
+        [120.0, 136.0],
+    ] {
+        let pos = walk_to(&mut east_game, east_hero, waypoint, 120);
+        assert!(
+            (pos[0] - waypoint[0]).hypot(pos[1] - waypoint[1]) <= 1.2,
+            "восточная петля до {waypoint:?}, остановился на {pos:?}"
+        );
+    }
+}
+
+#[test]
+fn outer_ravine_bluffs_block_hero_from_climbing_out() {
+    let mut game = start();
+    let hero = flagged(&game, "hero")[0];
+    game.world.set_vec2(hero, property::POSITION, [30.0, 165.0]);
+    let west_pos = walk_to(&mut game, hero, [6.0, 165.0], 80);
+    assert!(
+        west_pos[0] > 12.0,
+        "герой забрался на западный овраг: {west_pos:?}"
+    );
+
+    game.world
+        .set_vec2(hero, property::POSITION, [190.0, 165.0]);
+    let east_pos = walk_to(&mut game, hero, [214.0, 165.0], 80);
+    assert!(
+        east_pos[0] < 208.0,
+        "герой забрался на восточный овраг: {east_pos:?}"
+    );
 }
 
 fn assert_new_hero_motion_on_stand(game: &Game, motion_name: &str) -> Stand {

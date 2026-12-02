@@ -109,11 +109,12 @@ local function begin_run(hero)
   hero.rage = sweep_cost
   hero.max_rage = 100
   hero.potions = 2
-  hero.stage_text = catalog.waves[1].route
+  local first_wave = catalog.waves[1]
+  hero.stage_text = first_wave and first_wave.route or "Заросший тракт · Рельеф"
   hero.loot_text = ""
   refresh_skills(hero)
   refresh_gear(hero)
-  notice(hero, "Идите по тропе к Смородине · Shift — шаг")
+  notice(hero, first_wave and "Идите по тракту · Shift — шаг" or "Заросший тракт · Рельеф · Shift — шаг")
 end
 
 local function gain_xp(hero, amount)

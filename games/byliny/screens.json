@@ -14,7 +14,7 @@
       "elements": [
         {"kind":"panel","anchor":"top_left","offset":[28,26],"size":[555,106],"color":"#172521eb"},
         {"kind":"panel","anchor":"top_left","offset":[28,26],"size":[4,106],"color":"#c2935f"},
-        {"kind":"label","anchor":"top_left","offset":[52,40],"size":[505,37],"text":"Калинов мост","font":"ui","font_size":34,"color":"#f6e6c5","align":"left"},
+        {"kind":"label","anchor":"top_left","offset":[52,40],"size":[505,37],"text":"Заросший тракт","font":"ui","font_size":34,"color":"#f6e6c5","align":"left"},
         {"kind":"label","anchor":"top_left","offset":[54,84],"size":[507,28],"text":"{stage_text}","font":"ui","font_size":21,"color":"#c6c1a6","align":"left","for":{"has":["hero"]}},
         {"kind":"panel","anchor":"bottom","offset":[0,23],"size":[1220,100],"color":"#172521eb"},
         {"kind":"panel","anchor":"bottom","offset":[0,121],"size":[1220,2],"color":"#a1815a"},
