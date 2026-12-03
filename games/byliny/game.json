@@ -72,6 +72,14 @@
         "roughness": "materials/river_clay/roughness.jpg",
         "height": "materials/river_clay/height.png",
         "ao": "materials/river_clay/ao.jpg"
+      },
+      "cliff_rock": {
+        "size": 10,
+        "color": "materials/cliff_rock/color.jpg",
+        "normal": "materials/cliff_rock/normal.png",
+        "roughness": "materials/cliff_rock/roughness.jpg",
+        "height": "materials/cliff_rock/height.png",
+        "ao": "materials/cliff_rock/ao.jpg"
       }
     },
     "models": {

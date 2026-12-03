@@ -688,6 +688,101 @@ function sculptRiverBluffs(terrain, lift, dig) {
   }
 }
 
+function sculptMountainCliffs(terrain, lift, dig) {
+  // Break up the uniform straight brush-stroke edges of the outer west/east mountain ridges and
+  // southern flanking hills into organic rocky spurs, buttresses, recessed gullies and stepped crag
+  // benches (C1-smooth, strictly clear of the river channel, walkable routes, farm terrace & chapel top).
+  const rows = terrain.heights.length;
+  const cols = terrain.heights[0].length;
+
+  const snapBase = terrain.heights.map((row) => Float64Array.from(row));
+  const sampleBase = (x, y) => {
+    const gx = clamp(x * GRID_DENSITY, 0, cols - 1.001);
+    const gy = clamp(y * GRID_DENSITY, 0, rows - 1.001);
+    const ix = Math.floor(gx);
+    const iy = Math.floor(gy);
+    const fx = gx - ix;
+    const fy = gy - iy;
+    return (
+      (snapBase[iy][ix] * (1 - fx) + snapBase[iy][ix + 1] * fx) * (1 - fy) +
+      (snapBase[iy + 1][ix] * (1 - fx) + snapBase[iy + 1][ix + 1] * fx) * fy
+    );
+  };
+
+  for (let r = 0; r < rows; r++) {
+    const wy = r / GRID_DENSITY;
+    for (let c = 0; c < cols; c++) {
+      const wx = c / GRID_DENSITY;
+
+      // Only touch outer west & east mountain zones and southern corner flanks
+      const westZone = 1 - smoothstep(23, 33, wx);
+      const eastZone = smoothstep(187, 197, wx);
+      const swFlank = smoothstep(224, 240, wy) * (1 - smoothstep(68, 86, wx));
+      const seFlank = smoothstep(224, 240, wy) * smoothstep(134, 152, wx);
+      const sideWall = Math.max(westZone, eastZone);
+      const mountainMask = Math.max(sideWall, swFlank * 0.7, seFlank * 0.7);
+      if (mountainMask <= 0.001) continue;
+
+      // Stay well clear of the river channel & banks so water flow and river bluffs stay untouched
+      const cy = approxCreekCenterY(wx);
+      const riverClear = smoothstep(10.5, 19.5, Math.abs(wy - cy));
+      if (riverClear <= 0.001) continue;
+
+      // Stay clear of chapel hill plateau (X 172..194, Y 132..152) and test points (30,165) & (190,165)
+      const chapelDist = Math.hypot((wx - 183) / 15, (wy - 142) / 13);
+      const chapelClear = smoothstep(0.85, 1.35, chapelDist);
+
+      const effect = mountainMask * riverClear * chapelClear;
+      if (effect <= 0.001) continue;
+
+      // 1) Organic horizontal domain warp of the straight base cliff rim (protruding spurs & recessed gullies)
+      //    Keep warp bounded inward so ridges never block routes or open holes at test coords (8,50)/(8,180)/(212,50)/(212,180)
+      const rimBand = sideWall * smoothstep(4, 10, Math.min(wx, MAP_W - wx));
+      const warpX =
+        ((fbm2d(wx * 0.055, wy * 0.065, 3109, 3) - 0.5) * 6.8 +
+          (fbm2d(wx * 0.14, wy * 0.15, 3203, 2) - 0.5) * 2.4) *
+        rimBand *
+        riverClear;
+      const warpY =
+        ((fbm2d(wx * 0.06, wy * 0.06, 3313, 3) - 0.5) * 5.0) *
+        rimBand *
+        riverClear;
+
+      const origBase = snapBase[r][c];
+      const warpedBase = sampleBase(wx + warpX, wy + warpY);
+      // Light 5-tap blur on the warped ridge removes leftover sharp brush-edge creases
+      const blurW =
+        (warpedBase * 4 +
+          sampleBase(wx + warpX - 1.5, wy + warpY) +
+          sampleBase(wx + warpX + 1.5, wy + warpY) +
+          sampleBase(wx + warpX, wy + warpY - 1.5) +
+          sampleBase(wx + warpX, wy + warpY + 1.5)) /
+        8;
+      const smoothWarp = warpedBase * 0.45 + blurW * 0.55;
+      const blendedBase = origBase + (smoothWarp - origBase) * (0.84 * effect);
+
+      // 2) Add rocky crag ribs, terraced rock steps & irregular crest peaks on elevated rock mass
+      const idx = r * cols + c;
+      const curFinal = blendedBase + lift[idx] - dig[idx];
+      const highFactor = smoothstep(0.55, 2.6, curFinal);
+
+      // Stepped natural rock terraces (subtle sinusoidal shelf modulation by height)
+      const strataStep = Math.sin(curFinal * 2.0 + fbm2d(wx * 0.09, wy * 0.09, 3407, 2) * 3.2) * 0.16;
+      // Jagged rocky buttress ridges running down the cliff faces
+      const ridgeA = (fbm2d(wx * 0.08, wy * 0.065, 3511, 3) - 0.44) * 1.30;
+      const ridgeB = (fbm2d(wx * 0.20, wy * 0.20, 3607, 2) - 0.5) * 0.42;
+      const cragAdd = (strataStep + ridgeA + ridgeB) * highFactor * effect;
+
+      // Never dig negative hollows on the mountains; preserve strong outer crest height
+      const nextBase = Math.max(origBase - 0.90 * effect, blendedBase + cragAdd);
+      const nextFinal = nextBase + lift[idx] - dig[idx];
+      if (nextFinal >= -0.25) {
+        terrain.heights[r][c] = Math.round(nextBase * 100) / 100;
+      }
+    }
+  }
+}
+
 function buildRiverPoints(finalH, cols, rows) {
   const rawY = [];
   const xs = [];
@@ -818,6 +913,7 @@ async function buildTerrainAndMasks() {
   const { lift, dig, rows, cols } = computeStampDeltas(gameDir, terrain);
   smoothFordSill(terrain, lift, dig);
   sculptRiverBluffs(terrain, lift, dig);
+  sculptMountainCliffs(terrain, lift, dig);
   const finalH = buildFinalHeights(terrain, lift, dig);
 
   const riverPts = buildRiverPoints(finalH, cols, rows);
@@ -828,6 +924,7 @@ async function buildTerrainAndMasks() {
     { material: "river_sand", mask: "terrain/river_sand.png" },
     { material: "pebble", mask: "terrain/pebble.png" },
     { material: "river_clay", mask: "terrain/river_clay.png" },
+    { material: "cliff_rock", mask: "terrain/cliff_rock.png" },
   ];
   terrain.tint = "terrain/tint.png";
   terrain.water = {
@@ -910,6 +1007,7 @@ async function buildTerrainAndMasks() {
   const sandMask = Buffer.alloc(MASK_W * MASK_H);
   const pebbleMask = Buffer.alloc(MASK_W * MASK_H);
   const clayMask = Buffer.alloc(MASK_W * MASK_H);
+  const rockMask = Buffer.alloc(MASK_W * MASK_H);
   const tintBuf = Buffer.alloc(MASK_W * MASK_H * 4);
 
   for (let row = 0; row < MASK_H; row++) {
@@ -1061,6 +1159,47 @@ async function buildTerrainAndMasks() {
       pebbleMask[idx] = Math.round(clamp(pebbleVal, 0, 1) * 255);
       clayMask[idx] = Math.round(clamp(clayVal, 0, 1) * 255);
 
+      // --- Mountain cliff rock mask: solid monolithic bedrock strictly on steep mountain walls
+      //     (clean rim & foot transitions, zero speckled gravel rash on flat grass or gentle hills) ---
+      let rockVal = 0;
+      {
+        const rimWave = (fbm2d(wx * 0.06, wy * 0.06, 4111, 3) - 0.5) * 6.5
+          + (fbm2d(wx * 0.14, wy * 0.14, 4217, 2) - 0.5) * 2.5;
+
+        // Outer mountain walls (west & east ridges + steep SW/SE valley-mouth shoulders)
+        const westMt = 1 - smoothstep(26, 38, wx);
+        const eastMt = smoothstep(182, 194, wx);
+        const southShoulder = smoothstep(224, 240, wy) * (1 - smoothstep(82, 98, wx) * (1 - smoothstep(122, 138, wx)));
+        const outerMt = clamp(Math.max(westMt, eastMt, southShoulder), 0, 1);
+
+        if (outerMt > 0.01) {
+          // Clean solid cliff rock on genuinely steep mountain faces, tight break at rim and toe
+          const steepFace = smoothstep(16.0, 23.0, slopeDeg + rimWave);
+          // Keep flat grassy saddles/plateaus on mountain crests cleanly grassy
+          const flatTopTurf = smoothstep(3.2, 4.6, z)
+            * (1 - smoothstep(6.5, 13.5, slopeDeg + rimWave * 0.5));
+          // Keep low flat meadow foot cleanly grassy right up to the cliff base
+          const cliffRise = smoothstep(0.55, 1.35, z);
+          const outerRock = steepFace * cliffRise * (1 - flatTopTurf * 0.92);
+          rockVal = clamp(outerRock * outerMt, 0, 1);
+        }
+
+        // Keep clay river bluffs and river shoreline completely clean
+        if (clayVal > 0.06) {
+          rockVal *= 1 - smoothstep(0.06, 0.30, clayVal);
+        }
+        if (river.dist < 13.5) {
+          const riverDrop = 1 - smoothstep(6.5, 13.5, river.dist);
+          const lowBank = 1 - smoothstep(0.95, 2.3, z);
+          rockVal *= 1 - riverDrop * lowBank;
+        }
+        // Never cover dirt roads / footpaths with cliff rock
+        if (roadVal > 0.10) {
+          rockVal *= 1 - smoothstep(0.10, 0.45, roadVal);
+        }
+      }
+      rockMask[idx] = Math.round(clamp(rockVal, 0, 1) * 255);
+
       // --- Macro tint map (128 = 1.0 neutral) ---
       const northness = smoothstep(235, 30, wy);
       let tr = 1.04 * (1 - northness) + 0.87 * northness;
@@ -1109,9 +1248,21 @@ async function buildTerrainAndMasks() {
 
       const highEdge = smoothstep(1.2, 3.6, z);
       const edgeWood = Math.max(smoothstep(34, 10, wx), smoothstep(186, 210, wx), highEdge * 0.75);
-      tr *= 1 - edgeWood * 0.22;
-      tg *= 1 - edgeWood * 0.18;
-      tb *= 1 - edgeWood * 0.14;
+      // Do not crush bare rock faces under forest-edge darkening so shaded west cliffs stay crisp & readable
+      const woodDarken = edgeWood * (1 - rockVal * 0.92);
+      tr *= 1 - woodDarken * 0.22;
+      tg *= 1 - woodDarken * 0.18;
+      tb *= 1 - woodDarken * 0.14;
+
+      // Subtle vertical weathering on cliff rock + gentle sky bounce on the shadowed west cliff wall
+      if (rockVal > 0.05) {
+        const baseDamp = (1 - smoothstep(0.5, 2.6, z)) * rockVal;
+        const crestSun = smoothstep(2.6, 5.8, z) * rockVal;
+        const westShadowLift = (1 - smoothstep(22, 38, wx)) * rockVal * 0.08;
+        tr *= 1 - baseDamp * 0.05 + crestSun * 0.05 + westShadowLift;
+        tg *= 1 - baseDamp * 0.04 + crestSun * 0.04 + westShadowLift;
+        tb *= 1 - baseDamp * 0.03 + crestSun * 0.02 + westShadowLift * 1.1;
+      }
 
       const farmDist = Math.hypot((wx - 62) / 18, (wy - 160) / 15);
       const scorch = 1 - smoothstep(0.30, 1.10, farmDist + (macroB * 0.55));
@@ -1119,7 +1270,7 @@ async function buildTerrainAndMasks() {
       tg *= 1 - scorch * 0.22;
       tb *= 1 - scorch * 0.21;
 
-      const skyOcc = clamp(1 - creekShade * 0.10 - clayVal * 0.07 - edgeWood * 0.22, 0.55, 1);
+      const skyOcc = clamp(1 - creekShade * 0.10 - clayVal * 0.07 - woodDarken * 0.20 - rockVal * (1 - smoothstep(0.6, 2.6, z)) * 0.04, 0.62, 1);
 
       tintBuf[idx * 4] = clamp(Math.round(tr * 128), 64, 176);
       tintBuf[idx * 4 + 1] = clamp(Math.round(tg * 128), 64, 176);
@@ -1143,6 +1294,9 @@ async function buildTerrainAndMasks() {
     sharp(clayMask, { raw: { width: MASK_W, height: MASK_H, channels: 1 } })
       .png()
       .toFile(join(terrainDir, "river_clay.png")),
+    sharp(rockMask, { raw: { width: MASK_W, height: MASK_H, channels: 1 } })
+      .png()
+      .toFile(join(terrainDir, "cliff_rock.png")),
     sharp(tintBuf, { raw: { width: MASK_W, height: MASK_H, channels: 4 } })
       .png()
       .toFile(join(terrainDir, "tint.png")),
@@ -1150,69 +1304,91 @@ async function buildTerrainAndMasks() {
 }
 
 async function main() {
+  const onlyRock = process.argv.includes("--rock-only");
+  const masksOnly = process.argv.includes("--masks-only");
   const matRoot = join(REPO, "games/byliny/materials");
   const stats = {};
-  stats.grass = await buildMaterial(join(HERE, "materials/grass_raw.jpg"), join(matRoot, "grass"), {
-    seed: 20261202,
-    equalize: 0.40,
-    lumHeightWeight: 0.75,
-    relief: 0.30,
-    roughMin: 0.94,
-    roughMax: 1.0,
-    aoMin: 0.86,
-  });
-  stats.road = await buildMaterial(join(HERE, "materials/road_raw.jpg"), join(matRoot, "road"), {
-    seed: 20261203,
-    equalize: 0.40,
-    lumHeightWeight: 1.05,
-    relief: 0.55,
-    roughMin: 0.89,
-    roughMax: 0.99,
-    aoMin: 0.82,
-  });
-  stats.river_sand = await buildMaterial(join(HERE, "materials/river_sand_raw.jpg"), join(matRoot, "river_sand"), {
-    seed: 20261205,
-    colorScale: [0.76, 0.77, 0.76],
-    equalize: 0.25,
-    lumHeightWeight: 0.70,
-    clumpWeight: 0.10,
-    fineWeight: 0.02,
-    relief: 0.36,
-    normalBlur: 2,
-    roughMin: 0.90,
-    roughMax: 0.99,
-    aoMin: 0.88,
-  });
-  stats.pebble = await buildPebbleMaterial(join(HERE, "materials/pebble_raw.jpg"), join(matRoot, "pebble"), {
-    seed: 20261204,
-    equalize: 0.30,
-    relief: 2.6,
-    normalBlur: 1,
-    aoNear: 5,
-    aoFar: 18,
-    cavityGain: 3.0,
-    roughMin: 0.54,
-    roughMax: 0.96,
-    aoMin: 0.30,
-  });
-  stats.river_clay = await buildMaterial(join(HERE, "materials/river_clay_raw.jpg"), join(matRoot, "river_clay"), {
-    seed: 20261206,
-    equalize: 0.30,
-    lumHeightWeight: 1.55,
-    clumpWeight: 0.09,
-    fineWeight: 0.05,
-    relief: 2.3,
-    normalBlur: 1,
-    aoNear: 4,
-    aoFar: 18,
-    cavityGain: 3.4,
-    roughMin: 0.84,
-    roughMax: 0.99,
-    aoMin: 0.34,
-  });
+  if (!onlyRock && !masksOnly) {
+    stats.grass = await buildMaterial(join(HERE, "materials/grass_raw.jpg"), join(matRoot, "grass"), {
+      seed: 20261202,
+      equalize: 0.40,
+      lumHeightWeight: 0.75,
+      relief: 0.30,
+      roughMin: 0.94,
+      roughMax: 1.0,
+      aoMin: 0.86,
+    });
+    stats.road = await buildMaterial(join(HERE, "materials/road_raw.jpg"), join(matRoot, "road"), {
+      seed: 20261203,
+      equalize: 0.40,
+      lumHeightWeight: 1.05,
+      relief: 0.55,
+      roughMin: 0.89,
+      roughMax: 0.99,
+      aoMin: 0.82,
+    });
+    stats.river_sand = await buildMaterial(join(HERE, "materials/river_sand_raw.jpg"), join(matRoot, "river_sand"), {
+      seed: 20261205,
+      colorScale: [0.76, 0.77, 0.76],
+      equalize: 0.25,
+      lumHeightWeight: 0.70,
+      clumpWeight: 0.10,
+      fineWeight: 0.02,
+      relief: 0.36,
+      normalBlur: 2,
+      roughMin: 0.90,
+      roughMax: 0.99,
+      aoMin: 0.88,
+    });
+    stats.pebble = await buildPebbleMaterial(join(HERE, "materials/pebble_raw.jpg"), join(matRoot, "pebble"), {
+      seed: 20261204,
+      equalize: 0.30,
+      relief: 2.6,
+      normalBlur: 1,
+      aoNear: 5,
+      aoFar: 18,
+      cavityGain: 3.0,
+      roughMin: 0.54,
+      roughMax: 0.96,
+      aoMin: 0.30,
+    });
+    stats.river_clay = await buildMaterial(join(HERE, "materials/river_clay_raw.jpg"), join(matRoot, "river_clay"), {
+      seed: 20261206,
+      equalize: 0.30,
+      lumHeightWeight: 1.55,
+      clumpWeight: 0.09,
+      fineWeight: 0.05,
+      relief: 2.3,
+      normalBlur: 1,
+      aoNear: 4,
+      aoFar: 18,
+      cavityGain: 3.4,
+      roughMin: 0.84,
+      roughMax: 0.99,
+      aoMin: 0.34,
+    });
+  }
+  if (!masksOnly) {
+    stats.cliff_rock = await buildMaterial(join(HERE, "materials/cliff_rock_raw.jpg"), join(matRoot, "cliff_rock"), {
+      seed: 20261207,
+      colorScale: [0.96, 0.95, 0.92],
+      equalize: 0.22,
+      lumHeightWeight: 1.45,
+      clumpWeight: 0.14,
+      fineWeight: 0.015,
+      relief: 1.05,
+      normalBlur: 3,
+      aoNear: 6,
+      aoFar: 24,
+      cavityGain: 1.6,
+      roughMin: 0.88,
+      roughMax: 0.99,
+      aoMin: 0.64,
+    });
+  }
   await buildTerrainAndMasks();
   console.log("Normal tilt means:", JSON.stringify(stats));
-  console.log("Built 5 materials (grass, road, river_sand, pebble, river_clay) + river bluffs + 4 masks & tint");
+  console.log("Built 6 materials (grass, road, river_sand, pebble, river_clay, cliff_rock) + river bluffs + mountain cliffs + 5 masks & tint");
 }
 
 main().catch((err) => {
