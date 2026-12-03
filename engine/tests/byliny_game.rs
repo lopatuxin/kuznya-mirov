@@ -634,3 +634,199 @@ fn new_hero_run_builds_cleanly_on_stand() {
         }
     }
 }
+
+#[test]
+fn hero_holds_palitsa_and_shield_in_live_game() {
+    let mut game = start();
+    let hero = flagged(&game, "hero")[0];
+    assert_eq!(
+        game.world.hold(hero, property::HOLD),
+        Some(&["palitsa".to_string(), "shield_teardrop".to_string()][..])
+    );
+
+    let models = game.world.models();
+    let palitsa = models.index_of("palitsa").expect("палица");
+    let shield = models.index_of("shield_teardrop").expect("щит");
+
+    for _ in 0..30 {
+        game.step(StepInput::empty());
+    }
+    assert!(game.code_error().is_none(), "{:?}", game.code_error());
+    let idle_draws = model_draws(&game);
+    assert_eq!(idle_draws.instances[palitsa].len(), 1);
+    assert_eq!(idle_draws.instances[shield].len(), 1);
+    let p_pos = idle_draws.instances[palitsa][0].placement;
+    let s_pos = idle_draws.instances[shield][0].placement;
+    let sep = (p_pos[0] - s_pos[0]).hypot(p_pos[1] - s_pos[1]);
+    assert!(
+        sep > 0.35,
+        "палица и щит должны быть в разных руках в покое: sep={sep:.3}"
+    );
+
+    let here = game
+        .world
+        .vec2(hero, property::POSITION)
+        .expect("место героя");
+    game.world
+        .set_vec2(hero, property::WALK_TO, [here[0], here[1] - 4.0]);
+    for _ in 0..20 {
+        game.step(StepInput::empty());
+    }
+    let walk_draws = model_draws(&game);
+    assert_eq!(walk_draws.instances[palitsa].len(), 1);
+    assert_eq!(walk_draws.instances[shield].len(), 1);
+}
+
+#[test]
+fn new_hero_idle_builds_cleanly_on_stand_and_rests_palitsa_on_shoulder() {
+    let game = start();
+    let game_models = game.world.models();
+    let game_hero = game_models
+        .index_of("hero_base")
+        .expect("модель нового героя");
+    let game_skeleton = game_models
+        .get(game_hero)
+        .and_then(|model| model.skeleton.as_ref())
+        .expect("скелет нового героя");
+    let game_idle_clip = game_skeleton
+        .clip_named("покой_нового_героя")
+        .expect("клип покоя в game.json");
+    assert_eq!(game_skeleton.idle, Some(game_idle_clip));
+
+    let motions = read("motions.json");
+    let stand = Stand::build(
+        &game,
+        &motions,
+        "покой_нового_героя",
+        StandView::Front,
+        [800.0, 600.0],
+    )
+    .expect("стенд покоя нового героя");
+    let models = stand.game().world.models();
+    let palitsa = models.index_of("palitsa").expect("палица");
+    let shield = models.index_of("shield_teardrop").expect("щит");
+    assert_eq!(stand.held(), [Some(shield), Some(palitsa)]);
+    assert!(
+        stand.analysis.end_gap.is_none(),
+        "у клипа покоя не должно быть разрыва на стыке цикла: {:?}",
+        stand.analysis.end_gap
+    );
+
+    let hero = models.index_of("hero_base").expect("модель нового героя");
+    let skeleton = models
+        .get(hero)
+        .and_then(|model| model.skeleton.as_ref())
+        .expect("скелет нового героя");
+    let clip = skeleton
+        .clip_named("покой_нового_героя")
+        .expect("клип покоя нового героя");
+    let length = skeleton.clips[clip].length;
+    assert!(
+        (8.5..=9.5).contains(&length),
+        "длина цикла покоя: {length:.2} с"
+    );
+
+    let [left_hand, right_hand] = skeleton.hands.expect("кисти");
+    let left_foot = skeleton
+        .bone_named("mixamorig:LeftFoot")
+        .expect("левая стопа");
+    let right_foot = skeleton
+        .bone_named("mixamorig:RightFoot")
+        .expect("правая стопа");
+    let head = skeleton.bone_named("mixamorig:Head").expect("голова");
+    let palitsa_model = models.get(palitsa).expect("модель палицы");
+    let shield_model = models.get(shield).expect("модель щита");
+
+    let samples = 90usize;
+    let mut scratch = PoseScratch::default();
+    let mut poses = Vec::with_capacity(samples);
+    let mut foot_ref = None;
+    let mut max_foot_drift = 0.0f32;
+    let mut min_right_z = f32::MAX;
+    let mut max_right_z = f32::MIN;
+    let mut min_head_yaw = f32::MAX;
+    let mut max_head_yaw = f32::MIN;
+
+    for step in 0..samples {
+        let time = length * (step as f32 / samples as f32);
+        skeleton.pose(
+            &Blend::single(Playing {
+                clip: Some(clip),
+                time,
+                looped: true,
+            }),
+            &mut scratch,
+        );
+        let l_item = skeleton
+            .hold_item(shield_model, false, &mut scratch)
+            .expect("щит");
+        let r_item = skeleton
+            .hold_item(palitsa_model, false, &mut scratch)
+            .expect("палица");
+        let lf = scratch.globals()[left_foot][3];
+        let rf = scratch.globals()[right_foot][3];
+        let (lf0, rf0) = *foot_ref.get_or_insert((lf, rf));
+        let ld = (lf[0] - lf0[0]).hypot(lf[1] - lf0[1]);
+        let rd = (rf[0] - rf0[0]).hypot(rf[1] - rf0[1]);
+        max_foot_drift = max_foot_drift.max(ld).max(rd);
+
+        min_right_z = min_right_z.min(r_item[3][2]);
+        max_right_z = max_right_z.max(r_item[3][2]);
+
+        let hm = scratch.globals()[head];
+        // Head local -X points forward in engine rest pose; measure horizontal yaw swing
+        let yaw = hm[0][0].atan2(hm[0][1]).to_degrees();
+        min_head_yaw = min_head_yaw.min(yaw);
+        max_head_yaw = max_head_yaw.max(yaw);
+
+        poses.push((
+            scratch.globals()[left_hand],
+            scratch.globals()[right_hand],
+            [l_item[3][0], l_item[3][1], l_item[3][2]],
+            [r_item[3][0], r_item[3][1], r_item[3][2]],
+        ));
+    }
+
+    assert!(
+        max_foot_drift < 0.005,
+        "стопы должны стоять на месте в покое: max_foot_drift={max_foot_drift:.4} м"
+    );
+    assert!(
+        max_right_z - min_right_z > 0.22,
+        "правая рука должна поднимать палицу на плечо: min_z={min_right_z:.3} max_z={max_right_z:.3}"
+    );
+    assert!(
+        max_head_yaw - min_head_yaw > 35.0,
+        "голова должна осматриваться по сторонам: yaw_range={:.1}°",
+        max_head_yaw - min_head_yaw
+    );
+
+    for step in 0..samples {
+        let next = (step + 1) % samples;
+        let (l0, r0, lp0, rp0) = poses[step];
+        let (l1, r1, lp1, rp1) = poses[next];
+        for (label, p0, p1) in [("left", lp0, lp1), ("right", rp0, rp1)] {
+            let dist =
+                ((p1[0] - p0[0]).powi(2) + (p1[1] - p0[1]).powi(2) + (p1[2] - p0[2]).powi(2))
+                    .sqrt();
+            assert!(
+                dist < 0.08,
+                "скачок позиции кисти {label} между {step} и {next}: {dist:.3} м"
+            );
+        }
+        for (label, m0, m1) in [("left", l0, l1), ("right", r0, r1)] {
+            let angle_deg = rotation_step_deg(m0, m1);
+            assert!(
+                angle_deg < 22.0,
+                "скачок поворота кисти {label} между {step} и {next}: {angle_deg:.1}°"
+            );
+        }
+    }
+    // Check loop seam explicitly
+    let seam_l = rotation_step_deg(poses[samples - 1].0, poses[0].0);
+    let seam_r = rotation_step_deg(poses[samples - 1].1, poses[0].1);
+    assert!(
+        seam_l < 3.0 && seam_r < 3.0,
+        "шов цикла покоя: left={seam_l:.2}° right={seam_r:.2}°"
+    );
+}

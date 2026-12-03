@@ -367,6 +367,80 @@ impl ModelTable {
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.models.iter().map(|model| model.name.as_str())
     }
+
+    /// Проверяет набор предметов для свойства `hold`: один или два объявленных предмета в разных руках и без `support` в паре.
+    pub fn check_hold_items(&self, items: &[String]) -> Result<(), String> {
+        if items.is_empty() || items.len() > 2 {
+            return Err(format!(
+                "hold — имя модели или список из 1–2 имён, получено {}",
+                items.len()
+            ));
+        }
+        let mut resolved = Vec::with_capacity(items.len());
+        for name in items {
+            let Some(model) = self.index_of(name).and_then(|at| self.get(at)) else {
+                let declared = self
+                    .names()
+                    .map(|known| format!("\"{known}\""))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(if declared.is_empty() {
+                    format!("модели \"{name}\" нет; модели не объявлены")
+                } else {
+                    format!("модели \"{name}\" нет; объявлены {declared}")
+                });
+            };
+            resolved.push(model);
+        }
+        if let [first, second] = resolved.as_slice() {
+            if first.held_hand == second.held_hand {
+                return Err(format!(
+                    "предметы \"{}\" и \"{}\" оба в одной руке: укажите hand \"left\" и \"right\"",
+                    first.name, second.name
+                ));
+            }
+            for item in [first, second] {
+                if item.support.is_some() {
+                    return Err(format!(
+                        "предмет \"{}\" держится двумя руками (support): второй предмет к нему добавить нельзя",
+                        item.name
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Проверяет, что модель `model_name` объявлена с `hands` и может держать `items`.
+    pub fn check_hold_holder(
+        &self,
+        model_name: Option<&str>,
+        items: &[String],
+    ) -> Result<(), String> {
+        let model = model_name
+            .and_then(|name| self.index_of(name))
+            .and_then(|at| self.get(at));
+        if model
+            .and_then(|m| m.skeleton.as_ref())
+            .is_some_and(|skeleton| skeleton.hands.is_some())
+        {
+            return Ok(());
+        }
+        let held = items
+            .iter()
+            .map(|item| format!("\"{item}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        match model {
+            Some(model) => Err(format!(
+                "у модели \"{}\" нет hands: она не может держать {held} (hold)",
+                model.name
+            )),
+            None => Err(format!(
+                "hold {held} есть только у объекта с моделью, у которой объявлены hands"
+            )),
+        }
+    }
 }
 
 #[cfg(test)]

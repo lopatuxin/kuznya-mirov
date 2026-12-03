@@ -28,6 +28,8 @@ pub enum PropKind {
     /// `keys`' `press`, но без таблицы кодов и без `release`. Как `Grid`/`Keys`: не заводится
     /// простым значением и не входит в generic `Value`.
     OnClick,
+    /// «Движения» → «Предмет в руках»: имя одного предмета или пара имён для левой и правой рук.
+    Hold,
 }
 
 impl PropKind {
@@ -49,6 +51,7 @@ impl PropKind {
             PropKind::FollowMouse => "слежение за мышью",
             PropKind::Shape => "фигура",
             PropKind::OnClick => "on_click",
+            PropKind::Hold => "предмет в руках",
         }
     }
 }
@@ -200,6 +203,7 @@ pub enum Value {
     Rotation(Rotation),
     FollowMouse(FollowAxis),
     Shape(Shape),
+    Hold(Vec<String>),
 }
 
 impl Value {
@@ -218,6 +222,7 @@ impl Value {
             Value::Rotation(_) => PropKind::Rotation,
             Value::FollowMouse(_) => PropKind::FollowMouse,
             Value::Shape(_) => PropKind::Shape,
+            Value::Hold(_) => PropKind::Hold,
         }
     }
 

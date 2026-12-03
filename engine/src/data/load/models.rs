@@ -443,7 +443,6 @@ pub(super) fn load_models(
                     attach_motion(decl, &mut model, &field, motions, errors);
                     model.look = decl.look;
                     model.picture_shadow = decl.shadow == Some(true);
-                    model.held_hand = decl.hand.unwrap_or_default();
                     if let Some(support) = &decl.support
                         && model.support.is_none()
                     {
@@ -474,6 +473,7 @@ pub(super) fn load_models(
         })
         .collect();
     for (model, decl) in models.iter_mut().zip(decls) {
+        model.held_hand = decl.hand.unwrap_or_default();
         model.building.cutaway = decl
             .cutaway
             .as_ref()
@@ -713,17 +713,26 @@ fn packed_problem(fault: &PackedFault, path: &str, model: &str) -> String {
 pub(super) fn named_in_scene(objects: &[ParsedObject], prop: PropertyId) -> HashSet<String> {
     let is_named_edit = |edit: &&KeyEdit| edit.property == prop;
     let mut named = HashSet::new();
-    for object in objects {
-        if let Some(Value::Text(name)) = find_value(&object.values, prop) {
+    let mut collect = |value: &Value| match value {
+        Value::Text(name) => {
             named.insert(name.clone());
+        }
+        Value::Hold(items) => {
+            named.extend(items.iter().cloned());
+        }
+        _ => {}
+    };
+    for object in objects {
+        if let Some(value) = find_value(&object.values, prop) {
+            collect(value);
         }
         let bindings = object.keys.iter().flat_map(|keys| keys.values());
         let edits = bindings
             .flat_map(|binding| binding.press.iter().chain(&binding.release))
             .chain(object.on_click.iter().flatten());
         for edit in edits.filter(is_named_edit) {
-            if let EditValue::Const(Value::Text(name)) = &edit.value {
-                named.insert(name.clone());
+            if let EditValue::Const(value) = &edit.value {
+                collect(value);
             }
         }
     }

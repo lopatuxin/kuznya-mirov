@@ -195,7 +195,7 @@ const BUILTINS: &[(&str, PropKind)] = &[
     ("climb", PropKind::Flag),
     ("climbing", PropKind::Flag),
     ("climb_speed", PropKind::Number),
-    ("hold", PropKind::Text),
+    ("hold", PropKind::Hold),
 ];
 
 #[derive(Debug, Clone)]
@@ -468,6 +468,7 @@ mod tests {
             ("climb", CLIMB, PropKind::Flag),
             ("climbing", CLIMBING, PropKind::Flag),
             ("climb_speed", CLIMB_SPEED, PropKind::Number),
+            ("hold", HOLD, PropKind::Hold),
         ] {
             assert_eq!(table.resolve(name), Some(id), "{name}");
             assert_eq!(table.kind(id), kind, "{name}");

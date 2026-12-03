@@ -54,6 +54,7 @@ enum Column {
     FollowMouse(Vec<Option<FollowAxis>>),
     Shape(Vec<Option<Shape>>),
     OnClick(Vec<Option<Vec<KeyEdit>>>),
+    Hold(Vec<Option<Vec<String>>>),
 }
 
 impl Column {
@@ -75,6 +76,7 @@ impl Column {
             PropKind::FollowMouse => Column::FollowMouse(Vec::new()),
             PropKind::Shape => Column::Shape(Vec::new()),
             PropKind::OnClick => Column::OnClick(Vec::new()),
+            PropKind::Hold => Column::Hold(Vec::new()),
         }
     }
 
@@ -96,6 +98,7 @@ impl Column {
             Column::FollowMouse(v) => v.push(None),
             Column::Shape(v) => v.push(None),
             Column::OnClick(v) => v.push(None),
+            Column::Hold(v) => v.push(None),
         }
     }
 
@@ -117,6 +120,7 @@ impl Column {
             Column::FollowMouse(v) => v[id] = None,
             Column::Shape(v) => v[id] = None,
             Column::OnClick(v) => v[id] = None,
+            Column::Hold(v) => v[id] = None,
         }
     }
 
@@ -138,6 +142,7 @@ impl Column {
             Column::FollowMouse(v) => v[id].is_some(),
             Column::Shape(v) => v[id].is_some(),
             Column::OnClick(v) => v[id].is_some(),
+            Column::Hold(v) => v[id].is_some(),
         }
     }
 }
@@ -951,6 +956,19 @@ impl World {
         }
     }
 
+    pub fn hold(&self, id: u32, prop: PropertyId) -> Option<&[String]> {
+        match &self.columns[prop as usize] {
+            Column::Hold(v) => v[id as usize].as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn set_hold(&mut self, id: u32, prop: PropertyId, value: Vec<String>) {
+        if let Column::Hold(v) = &mut self.columns[prop as usize] {
+            v[id as usize] = Some(value);
+        }
+    }
+
     pub fn rotation(&self, id: u32, prop: PropertyId) -> Option<Rotation> {
         match &self.columns[prop as usize] {
             Column::Rotation(v) => v[id as usize],
@@ -1043,6 +1061,7 @@ impl World {
             Value::Rotation(r) => self.set_rotation(id, prop, *r),
             Value::FollowMouse(a) => self.set_follow_mouse(id, prop, *a),
             Value::Shape(s) => self.set_shape(id, prop, *s),
+            Value::Hold(items) => self.set_hold(id, prop, items.clone()),
         }
     }
 
@@ -1066,6 +1085,7 @@ impl World {
             PropKind::Rotation => self.rotation(id, prop).map(Value::Rotation),
             PropKind::FollowMouse => self.follow_mouse(id, prop).map(Value::FollowMouse),
             PropKind::Shape => self.shape(id, prop).map(Value::Shape),
+            PropKind::Hold => self.hold(id, prop).map(|items| Value::Hold(items.to_vec())),
             PropKind::Grid | PropKind::Keys | PropKind::OnClick => None,
         }
     }

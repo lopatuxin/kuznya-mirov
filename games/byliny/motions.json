@@ -1,4 +1,10 @@
 {
+  "покой_нового_героя": {
+    "model": "hero_base",
+    "clip": "Покой",
+    "hold": ["palitsa", "shield_teardrop"],
+    "loop": true
+  },
   "ходьба_нового_героя": {
     "model": "hero_base",
     "clip": "Ходьба",

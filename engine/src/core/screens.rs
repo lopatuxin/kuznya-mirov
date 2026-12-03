@@ -372,7 +372,8 @@ pub(crate) fn format_property(
         | PropKind::Image
         | PropKind::ImageList
         | PropKind::FollowMouse
-        | PropKind::OnClick => String::new(),
+        | PropKind::OnClick
+        | PropKind::Hold => String::new(),
     }
 }
 

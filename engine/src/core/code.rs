@@ -581,6 +581,11 @@ fn read_property(
                     .collect(),
             )
         })),
+        PropKind::Hold => Ok(match world.hold(id, prop) {
+            None | Some([]) => PropValue::Nil,
+            Some([single]) => PropValue::Str(single.clone()),
+            Some(many) => PropValue::List(many.to_vec()),
+        }),
         PropKind::Vec2 => {
             if world.vec2(id, prop).is_none() {
                 return Ok(PropValue::Nil);
@@ -630,6 +635,11 @@ fn write_property(
     let value = match value {
         AnyValue::Nil => {
             check_road_kept(world, id, prop)?;
+            if prop == property::MODEL
+                && let Some(items) = world.hold(id, property::HOLD)
+            {
+                properties.models().check_hold_holder(None, items)?;
+            }
             world.clear_property(id, prop);
             return Ok(());
         }
@@ -640,7 +650,9 @@ fn write_property(
                 .filter(|_| matches!(prop, property::POSITION | property::WALK_TO));
             AnyValue::Vec2 { x, y, z }
         }
-        AnyValue::NotPair(message) if kind != PropKind::ImageList => return Err(message),
+        AnyValue::NotPair(message) if !matches!(kind, PropKind::ImageList | PropKind::Hold) => {
+            return Err(message);
+        }
         other => other,
     };
     check_shape_rules(world, properties, id, prop, &value)?;
@@ -706,9 +718,7 @@ fn write_property(
             Ok(())
         }
         (PropKind::Layer, _) => Err("ожидалось целое число".to_string()),
-        (PropKind::Text, AnyValue::Str(name))
-            if matches!(prop, property::MODEL | property::HOLD) =>
-        {
+        (PropKind::Text, AnyValue::Str(name)) if prop == property::MODEL => {
             let models = properties.models();
             if models.index_of(&name).is_none() {
                 let declared = models
@@ -776,6 +786,25 @@ fn write_property(
             Ok(())
         }
         (PropKind::ImageList, _) => Err(CLOUD_LIST_EXPECTED.to_string()),
+        (PropKind::Hold, AnyValue::Str(name)) => {
+            let items = vec![name];
+            properties.models().check_hold_items(&items)?;
+            properties
+                .models()
+                .check_hold_holder(world.text(id, property::MODEL), &items)?;
+            world.set_hold(id, prop, items);
+            Ok(())
+        }
+        (PropKind::Hold, AnyValue::List(items)) => {
+            let names = hold_item_names(items)?;
+            properties.models().check_hold_items(&names)?;
+            properties
+                .models()
+                .check_hold_holder(world.text(id, property::MODEL), &names)?;
+            world.set_hold(id, prop, names);
+            Ok(())
+        }
+        (PropKind::Hold, _) => Err(HOLD_ITEMS_EXPECTED.to_string()),
         (PropKind::Vec2, AnyValue::Vec2 { x, y, z }) => {
             match z {
                 None => world.set_vec2(id, prop, [x, y]),
@@ -802,6 +831,14 @@ fn write_property(
 }
 
 const CLOUD_LIST_EXPECTED: &str = "ожидался список имён картинок облаков";
+const HOLD_ITEMS_EXPECTED: &str = "ожидалось имя модели предмета или список из 1–2 имён";
+
+fn hold_item_names(items: Vec<Option<String>>) -> Result<Vec<String>, String> {
+    items
+        .into_iter()
+        .map(|item| item.ok_or_else(|| HOLD_ITEMS_EXPECTED.to_string()))
+        .collect()
+}
 
 /// «Облака», требование 25: каждый элемент — имя объявленной картинки, которая годится облакам.
 fn cloud_image_list(
@@ -885,36 +922,9 @@ fn check_model_animation(
     if let Some(name) = world.text(id, property::ANIMATION) {
         animation_in_model(model, name)?;
     }
-    match world.text(id, property::HOLD) {
-        Some(hold) => model_can_hold(model, hold),
+    match world.hold(id, property::HOLD) {
+        Some(items) => models.check_hold_holder(Some(model_name), items),
         None => Ok(()),
-    }
-}
-
-fn check_hold(world: &World, id: u32, value: &AnyValue) -> Result<(), String> {
-    let AnyValue::Str(hold) = value else {
-        return Ok(());
-    };
-    let Some(model) = world.model_of(id) else {
-        return Err(format!(
-            "hold \"{hold}\" есть только у объекта с моделью, у которой объявлены hands"
-        ));
-    };
-    model_can_hold(model, hold)
-}
-
-fn model_can_hold(model: &Model, hold: &str) -> Result<(), String> {
-    if model
-        .skeleton
-        .as_ref()
-        .is_some_and(|skeleton| skeleton.hands.is_some())
-    {
-        Ok(())
-    } else {
-        Err(format!(
-            "у модели \"{}\" нет hands: она не может держать \"{hold}\"",
-            model.name
-        ))
     }
 }
 
@@ -959,7 +969,7 @@ fn check_shape_rules(
             ))
         }
         property::ANIMATION => check_animation(world, id, value),
-        property::HOLD => check_hold(world, id, value),
+        property::HOLD => Ok(()),
         property::SHAPE | property::DECK | property::ROAD if !properties.three_d() => {
             Err(format!("{name} есть только в трёхмерной сцене"))
         }

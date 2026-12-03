@@ -75,6 +75,10 @@ pub fn value_to_json(value: &Value, images: &[ImageDecl]) -> Json {
         Value::Rotation(r) => rotation_to_json(r.angle()),
         Value::Shape(shape) => Json::String(shape.as_str().to_string()),
         Value::FollowMouse(a) => Json::String(a.as_str().to_string()),
+        Value::Hold(items) => match items.as_slice() {
+            [single] => Json::String(single.clone()),
+            many => Json::Array(many.iter().cloned().map(Json::String).collect()),
+        },
     }
 }
 
@@ -192,9 +196,38 @@ pub fn set_property(
     if prop == property::BEND && !world.flag(id, property::ROAD) {
         return Err("свойство \"bend\" есть только у дороги: у объекта нет road".to_string());
     }
+    check_hold_holder(world, properties, id, prop, &value)?;
     check_particles_shape(world, properties, id, prop, present_after)?;
     world.set_value(id, prop, &value);
     Ok(())
+}
+
+fn check_hold_holder(
+    world: &World,
+    properties: &PropertyTable,
+    id: u32,
+    prop: PropertyId,
+    value: &Value,
+) -> Result<(), String> {
+    let (model_name, items) = match prop {
+        property::HOLD => {
+            let Value::Hold(items) = value else {
+                return Ok(());
+            };
+            (world.text(id, property::MODEL), items.as_slice())
+        }
+        property::MODEL => {
+            let Value::Text(name) = value else {
+                return Ok(());
+            };
+            let Some(items) = world.hold(id, property::HOLD) else {
+                return Ok(());
+            };
+            (Some(name.as_str()), items)
+        }
+        _ => return Ok(()),
+    };
+    properties.models().check_hold_holder(model_name, items)
 }
 
 /// «Ветер и частицы» → «Проверка перед запуском»: правка не должна оставить объект со свойствами
@@ -253,6 +286,11 @@ pub fn remove_property(
     let prop = properties
         .resolve(prop_name)
         .ok_or_else(|| format!("неизвестное свойство \"{prop_name}\""))?;
+    if prop == property::MODEL
+        && let Some(items) = world.hold(id, property::HOLD)
+    {
+        properties.models().check_hold_holder(None, items)?;
+    }
     check_particles_shape(world, properties, id, prop, false)?;
     world.clear_property(id, prop);
     Ok(())
@@ -295,6 +333,13 @@ pub fn add_object(
     }
     if limit_reached && !properties.exempt_from_object_limit(&values) {
         return Err("Достигнут предел объектов".to_string());
+    }
+    if let Some((_, Value::Hold(items))) = values.iter().find(|(prop, _)| *prop == property::HOLD) {
+        let model_name = values.iter().find_map(|(prop, value)| match value {
+            Value::Text(name) if *prop == property::MODEL => Some(name.as_str()),
+            _ => None,
+        });
+        properties.models().check_hold_holder(model_name, items)?;
     }
     let id = world.create();
     for (prop, value) in crate::core::game::placed_last(&values) {

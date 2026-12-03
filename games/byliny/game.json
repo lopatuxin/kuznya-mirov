@@ -33,14 +33,9 @@
       "Русло": "stamps/onny.json"
     },
     "models": {
-      "hero": {
-        "path": "models/dobrynya.glb",
-        "feet": ["mixamorig:LeftFoot", "mixamorig:RightFoot"],
-        "spine": "mixamorig:Spine",
-        "hands": ["mixamorig:LeftHand", "mixamorig:RightHand"]
-      },
       "hero_base": {
         "path": "models/dobrynya_base.glb",
+        "idle": "покой_нового_героя",
         "walk": "ходьба_нового_героя",
         "run": "бег_нового_героя",
         "feet": ["mixamorig:LeftFoot", "mixamorig:RightFoot"],

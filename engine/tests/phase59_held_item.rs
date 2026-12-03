@@ -297,7 +297,10 @@ fn lua_can_replace_the_held_model_without_changing_the_motion() {
     game.step(StepInput::empty());
     assert!(game.code_error().is_none(), "{:?}", game.code_error());
     let id = game.world.ids().next().expect("герой");
-    assert_eq!(game.world.text(id, property::HOLD), Some("other"));
+    assert_eq!(
+        game.world.hold(id, property::HOLD),
+        Some(&["other".to_string()][..])
+    );
     let models = game.world.models();
     let draws = model_draws(&game);
     assert_eq!(
@@ -396,4 +399,202 @@ fn stand_shows_held_items_in_both_hands_and_rejects_conflicts() {
     .err()
     .expect("двуручный предмет с парой — ошибка");
     assert!(err.iter().any(|line| line.contains("support")), "{err:?}");
+}
+
+#[test]
+fn scene_and_lua_support_holding_two_items_in_left_and_right_hands() {
+    use engine::data::edit;
+
+    let mut dual = Setup::new();
+    dual.rifle = r#"{"path":"models/rifle.glb","hand":"right"}"#.to_string();
+    dual.other = r#"{"path":"models/other.glb","hand":"left"}"#.to_string();
+    dual.scene = actor(r#","hold":["rifle","other"]"#);
+    let game = dual.game();
+    let models = game.world.models();
+    let rifle = models.index_of("rifle").expect("rifle");
+    let other = models.index_of("other").expect("other");
+    let draws = model_draws(&game);
+    assert_eq!(draws.instances[rifle].len(), 1);
+    assert_eq!(draws.instances[other].len(), 1);
+    assert_ne!(
+        draws.instances[rifle][0].placement[0], draws.instances[other][0].placement[0],
+        "оружие и щит должны крепиться к разным рукам"
+    );
+
+    let mut reversed = Setup::new();
+    reversed.rifle = dual.rifle.clone();
+    reversed.other = dual.other.clone();
+    reversed.scene = actor(r#","hold":["other","rifle"]"#);
+    let rev_game = reversed.game();
+    let rev_draws = model_draws(&rev_game);
+    assert!(close(
+        rev_draws.instances[rifle][0].placement[0],
+        draws.instances[rifle][0].placement[0]
+    ));
+    assert!(close(
+        rev_draws.instances[other][0].placement[0],
+        draws.instances[other][0].placement[0]
+    ));
+
+    let mut lua_setup = Setup::new();
+    lua_setup.rifle = dual.rifle.clone();
+    lua_setup.other = dual.other.clone();
+    lua_setup.scene = actor("");
+    lua_setup.code = Some(
+        r#"
+function step_hold(actor)
+  if actor.hold == nil then
+    actor.hold = {"rifle", "other"}
+  elseif type(actor.hold) == "table" and #actor.hold == 2 then
+    actor.hold = "rifle"
+  elseif actor.hold == "rifle" then
+    actor.hold = nil
+  end
+end
+"#
+        .to_string(),
+    );
+    lua_setup.rules =
+        r#"{"rules":[{"kind":"check","for":{"has":["actor"]},"do":[["run","step_hold"]]}]}"#
+            .to_string();
+    let mut lua_game = lua_setup.game();
+    let id = lua_game.world.ids().next().expect("герой");
+    lua_game.step(StepInput::empty());
+    assert!(
+        lua_game.code_error().is_none(),
+        "{:?}",
+        lua_game.code_error()
+    );
+    assert_eq!(
+        lua_game.world.hold(id, property::HOLD),
+        Some(&["rifle".to_string(), "other".to_string()][..])
+    );
+    let draws = model_draws(&lua_game);
+    assert_eq!(draws.instances[rifle].len(), 1);
+    assert_eq!(draws.instances[other].len(), 1);
+
+    let props_json = edit::object_properties_json(&lua_game.world, &lua_game.properties, &[], id)
+        .expect("свойства героя");
+    assert_eq!(
+        props_json.get("hold"),
+        Some(&serde_json::json!(["rifle", "other"]))
+    );
+
+    lua_game.step(StepInput::empty());
+    assert!(
+        lua_game.code_error().is_none(),
+        "{:?}",
+        lua_game.code_error()
+    );
+    assert_eq!(
+        lua_game.world.hold(id, property::HOLD),
+        Some(&["rifle".to_string()][..])
+    );
+    let props_json = edit::object_properties_json(&lua_game.world, &lua_game.properties, &[], id)
+        .expect("свойства героя");
+    assert_eq!(props_json.get("hold"), Some(&serde_json::json!("rifle")));
+
+    lua_game.step(StepInput::empty());
+    assert!(
+        lua_game.code_error().is_none(),
+        "{:?}",
+        lua_game.code_error()
+    );
+    assert_eq!(lua_game.world.hold(id, property::HOLD), None);
+    let draws = model_draws(&lua_game);
+    assert!(draws.instances[rifle].is_empty());
+    assert!(draws.instances[other].is_empty());
+
+    edit::set_property(
+        &mut lua_game.world,
+        &lua_game.properties,
+        &[],
+        id,
+        "hold",
+        &serde_json::json!(["rifle", "other"]),
+    )
+    .expect("правка hold в редакторе парой");
+    assert_eq!(
+        lua_game.world.hold(id, property::HOLD),
+        Some(&["rifle".to_string(), "other".to_string()][..])
+    );
+
+    let remove_err = edit::remove_property(&mut lua_game.world, &lua_game.properties, id, "model")
+        .expect_err("удалять model пока объект держит предметы нельзя");
+    assert!(remove_err.contains("hands"), "{remove_err}");
+}
+
+#[test]
+fn conflicting_or_broken_dual_hold_is_rejected_in_scene_and_lua() {
+    let mut same_hand = Setup::new();
+    same_hand.rifle = r#"{"path":"models/rifle.glb","hand":"right"}"#.to_string();
+    same_hand.other = r#"{"path":"models/other.glb","hand":"right"}"#.to_string();
+    same_hand.scene = actor(r#","hold":["rifle","other"]"#);
+    expect_error(&same_hand, &["одной руке"]);
+
+    let mut two_handed = Setup::new();
+    two_handed.other = r#"{"path":"models/other.glb","hand":"left"}"#.to_string();
+    two_handed.scene = actor(r#","hold":["rifle","other"]"#);
+    expect_error(&two_handed, &["support"]);
+
+    let mut empty = Setup::new();
+    empty.scene = actor(r#","hold":[]"#);
+    expect_error(&empty, &["1–2"]);
+
+    let mut too_many = Setup::new();
+    too_many.scene = actor(r#","hold":["rifle","other","rifle"]"#);
+    expect_error(&too_many, &["1–2"]);
+
+    let mut lua_same = Setup::new();
+    lua_same.rifle = r#"{"path":"models/rifle.glb","hand":"right"}"#.to_string();
+    lua_same.other = r#"{"path":"models/other.glb","hand":"right"}"#.to_string();
+    lua_same.scene = actor("");
+    lua_same.code = Some(r#"function bad(actor) actor.hold = {"rifle", "other"} end"#.to_string());
+    lua_same.rules =
+        r#"{"rules":[{"kind":"check","for":{"has":["actor"]},"do":[["run","bad"]]}]}"#.to_string();
+    let mut game = lua_same.game();
+    game.step(StepInput::empty());
+    let err = game
+        .code_error()
+        .expect("два предмета в одной руке — ошибка");
+    assert!(err.message.contains("одной руке"), "{err:?}");
+
+    let mut lua_empty = Setup::new();
+    lua_empty.code = Some(r#"function bad(actor) actor.hold = {} end"#.to_string());
+    lua_empty.rules =
+        r#"{"rules":[{"kind":"check","for":{"has":["actor"]},"do":[["run","bad"]]}]}"#.to_string();
+    let mut game = lua_empty.game();
+    game.step(StepInput::empty());
+    let err = game.code_error().expect("пустой список hold — ошибка");
+    assert!(err.message.contains("1–2"), "{err:?}");
+
+    let mut lua_two_handed = Setup::new();
+    lua_two_handed.other = r#"{"path":"models/other.glb","hand":"left"}"#.to_string();
+    lua_two_handed.code =
+        Some(r#"function bad(actor) actor.hold = {"rifle", "other"} end"#.to_string());
+    lua_two_handed.rules =
+        r#"{"rules":[{"kind":"check","for":{"has":["actor"]},"do":[["run","bad"]]}]}"#.to_string();
+    let mut game = lua_two_handed.game();
+    game.step(StepInput::empty());
+    let err = game
+        .code_error()
+        .expect("двуручный предмет с парой — ошибка");
+    assert!(err.message.contains("support"), "{err:?}");
+
+    let mut lua_clear_model = Setup::new();
+    lua_clear_model.code = Some(r#"function bad(actor) actor.model = nil end"#.to_string());
+    lua_clear_model.rules =
+        r#"{"rules":[{"kind":"check","for":{"has":["actor"]},"do":[["run","bad"]]}]}"#.to_string();
+    let mut game = lua_clear_model.game();
+    game.step(StepInput::empty());
+    let err = game
+        .code_error()
+        .expect("сброс model при заполненном hold — ошибка");
+    assert!(err.message.contains("hands"), "{err:?}");
+
+    let mut numeric_rule = Setup::new();
+    numeric_rule.rules =
+        r#"{"rules":[{"kind":"check","for":{"has":["actor"]},"when":["hold","=",1],"do":[]}]}"#
+            .to_string();
+    expect_error(&numeric_rule, &["hold", "числом"]);
 }

@@ -527,13 +527,12 @@ pub(crate) fn parse_scalar_value(
             let name = expect_string(value, file, path, errors)?;
             resolve_model(&name, properties, file, path, errors).map(Value::Text)
         }
-        PropKind::Text if prop == property::HOLD => {
+        PropKind::Hold => {
             if !properties.three_d() {
                 errors.push(file, path, HOLD_IN_FLAT_SCENE);
                 return None;
             }
-            let name = expect_string(value, file, path, errors)?;
-            resolve_model(&name, properties, file, path, errors).map(Value::Text)
+            parse_hold_value(value, properties, file, path, errors).map(Value::Hold)
         }
         PropKind::Text if prop == property::ANIMATION => {
             if !properties.three_d() {
@@ -1069,6 +1068,59 @@ fn validate_animation_of_model(
     }
 }
 
+fn parse_hold_value(
+    value: &Json,
+    properties: &PropertyTable,
+    file: &str,
+    path: &str,
+    errors: &mut ErrorSink,
+) -> Option<Vec<String>> {
+    let items: Vec<String> = match value {
+        Json::String(name) => vec![name.clone()],
+        Json::Array(list) => {
+            if list.is_empty() || list.len() > 2 {
+                errors.push(
+                    file,
+                    path,
+                    format!(
+                        "hold — имя модели или список из 1–2 имён, получено {}",
+                        list.len()
+                    ),
+                );
+                return None;
+            }
+            let mut out = Vec::with_capacity(list.len());
+            let mut broken = false;
+            for (index, entry) in list.iter().enumerate() {
+                match expect_string(entry, file, &join(path, &format!("[{index}]")), errors) {
+                    Some(name) => out.push(name),
+                    None => broken = true,
+                }
+            }
+            if broken {
+                return None;
+            }
+            out
+        }
+        other => {
+            errors.push(
+                file,
+                path,
+                format!(
+                    "hold — имя модели или список из 1–2 имён, получено {}",
+                    kind_name(other)
+                ),
+            );
+            return None;
+        }
+    };
+    if let Err(message) = properties.models().check_hold_items(&items) {
+        errors.push(file, path, message);
+        return None;
+    }
+    Some(items)
+}
+
 fn validate_hold_of_model(
     hold: Option<&Value>,
     model: Option<&Value>,
@@ -1077,24 +1129,15 @@ fn validate_hold_of_model(
     path: &str,
     errors: &mut ErrorSink,
 ) {
-    let Some(Value::Text(hold)) = hold else {
+    let Some(Value::Hold(items)) = hold else {
         return;
     };
-    let hands = match model {
-        Some(Value::Text(name)) => properties
-            .models()
-            .index_of(name)
-            .and_then(|at| properties.models().get(at))
-            .and_then(|model| model.skeleton.as_ref())
-            .is_some_and(|skeleton| skeleton.hands.is_some()),
-        _ => false,
+    let model_name = match model {
+        Some(Value::Text(name)) => Some(name.as_str()),
+        _ => None,
     };
-    if !hands {
-        errors.push(
-            file,
-            path,
-            format!("hold \"{hold}\" есть только у объекта с моделью, у которой объявлены hands"),
-        );
+    if let Err(message) = properties.models().check_hold_holder(model_name, items) {
+        errors.push(file, path, message);
     }
 }
 
@@ -4598,6 +4641,14 @@ fn parse_condition(
                 file,
                 &join(path, "[0]"),
                 format!("свойство \"{name}\" вида text (строка): условия строки не сравнивают"),
+            );
+            return None;
+        }
+        if properties.kind(prop) == PropKind::Hold {
+            errors.push(
+                file,
+                &join(path, "[0]"),
+                format!("свойство \"{name}\" (предмет в руках) не сравнивается с числом"),
             );
             return None;
         }

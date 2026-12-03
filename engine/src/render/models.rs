@@ -326,12 +326,22 @@ fn held_items_of<'a>(
             (!item.parts.is_empty()).then_some((at, item))
         });
     }
-    let single = world.text(id, property::HOLD).and_then(|name| {
-        let at = models.index_of(name)?;
-        let item = models.get(at)?;
-        (!item.parts.is_empty()).then_some((at, item))
-    });
-    [single, None]
+    let Some(items) = world.hold(id, property::HOLD) else {
+        return [None, None];
+    };
+    let mut slots = [None, None];
+    for name in items {
+        if let Some(at) = models.index_of(name)
+            && let Some(item) = models.get(at).filter(|item| !item.parts.is_empty())
+        {
+            let slot = match item.held_hand {
+                crate::core::model::HeldHand::Left => 0,
+                crate::core::model::HeldHand::Right => 1,
+            };
+            slots[slot] = Some((at, item));
+        }
+    }
+    slots
 }
 
 fn held_instance(item: &Model, hand: &Mat4, stance: &Stance) -> ModelInstance {
