@@ -1,0 +1,7 @@
+{
+  "objects": [
+    { "name": "поляна", "position": [0, 0], "size": [32, 18], "image": "clearing_bg", "layer": 10 },
+    { "name": "пенёк", "position": [27.6, 8.45], "size": [2.2, 1.67], "image": "stump", "layer": 40 },
+    { "name": "опушка_справа", "position": [23.73, 5.6], "size": [8.27, 12.4], "image": "front_edge_right", "layer": 60 }
+  ]
+}

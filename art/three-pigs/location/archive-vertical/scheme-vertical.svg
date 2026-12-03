@@ -1,0 +1,285 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="1020" viewBox="0 0 880 1020" role="img">
+  <title>Пространственная схема стартовой локации — Три поросёнка</title>
+  <desc>Вертикальная боевая поляна 18 на 32 клетки (9:16), камера сверху под углом: соломенная хижина вверху по центру лицом вниз, запас неба сверху под рост дома, открытый зелёный луг по всей ширине экрана и полоса выхода волков из кустов снизу.</desc>
+  <defs>
+    <style>
+      .title { font: 700 18px "Segoe UI", Arial, sans-serif; fill: #23261F; }
+      .sub { font: 400 12.5px "Segoe UI", Arial, sans-serif; fill: #575E4E; }
+      .axis { font: 600 11px "Segoe UI", Arial, sans-serif; fill: #697060; }
+      .zone { font: 700 12.5px "Segoe UI", Arial, sans-serif; fill: #262A21; }
+      .zone-soft { font: 600 11.5px "Segoe UI", Arial, sans-serif; fill: #3E4636; }
+      .note-h { font: 700 12.5px "Segoe UI", Arial, sans-serif; fill: #23261F; }
+      .note-t { font: 400 11.5px "Segoe UI", Arial, sans-serif; fill: #4A5142; }
+      .dim { font: 700 11.5px "Segoe UI", Arial, sans-serif; fill: #2D4A22; }
+      .dim-red { font: 700 11.5px "Segoe UI", Arial, sans-serif; fill: #9E241B; }
+      .legend-h { font: 700 12px "Segoe UI", Arial, sans-serif; fill: #23261F; }
+      .legend-t { font: 400 11.5px "Segoe UI", Arial, sans-serif; fill: #3E4437; }
+    </style>
+    <marker id="arrow-wolf" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#8C3B2B"/>
+    </marker>
+    <marker id="arrow-dim" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 2 L 8 5 L 1 8 z" fill="#4E6E3A"/>
+    </marker>
+    <linearGradient id="sky-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#DCEFF8"/>
+      <stop offset="100%" stop-color="#FDF4D2"/>
+    </linearGradient>
+    <linearGradient id="meadow-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#BBE06B"/>
+      <stop offset="55%" stop-color="#A8D457"/>
+      <stop offset="100%" stop-color="#8EC043"/>
+    </linearGradient>
+    <clipPath id="field-clip">
+      <rect x="76" y="64" width="504" height="896" rx="4"/>
+    </clipPath>
+  </defs>
+
+  <!-- Canvas background -->
+  <rect width="880" height="1020" fill="#FAFBF7"/>
+
+  <!-- Header -->
+  <text class="title" x="76" y="30">Схема стартовой локации — «Три поросёнка» (вариант 2)</text>
+  <text class="sub" x="76" y="49">Поле 18 × 32 клетки (формат 9:16), вид сверху под углом 40–50°, без котла и ловушек</text>
+
+  <!-- Main playfield clipped container (X: 0..18 -> 76..580, Y: 0..32 -> 64..960, 1 cell = 28px) -->
+  <g clip-path="url(#field-clip)">
+    <!-- Sky background (Y: 0..10.5) -->
+    <rect x="76" y="64" width="504" height="300" fill="url(#sky-grad)"/>
+
+    <!-- Soft distant pines silhouette (Y: 3.4..10.2) -->
+    <path d="M76 350 L76 215 L100 170 L124 220 L150 178 L176 230 L204 158 L234 228 L260 184 L288 238 L320 196 L348 236 L378 186 L408 228 L436 164 L468 232 L498 180 L526 225 L554 168 L580 218 L580 350 Z" fill="#8DB18F" fill-opacity="0.48"/>
+
+    <!-- Upper corner birches (left X: 0..4.2, right X: 13.8..18, Y: 0..9.6) -->
+    <path d="M76 64 L194 64 C198 110, 181 148, 136 162 C101 170, 84 165, 76 154 Z" fill="#77A355" fill-opacity="0.5"/>
+    <path d="M580 64 L462 64 C458 110, 476 148, 520 162 C556 170, 572 165, 580 154 Z" fill="#77A355" fill-opacity="0.5"/>
+    <rect x="98" y="128" width="12" height="175" fill="#F0EEE6" stroke="#7A776C" stroke-width="1"/>
+    <rect x="128" y="142" width="10" height="162" fill="#F0EEE6" stroke="#7A776C" stroke-width="1"/>
+    <rect x="520" y="142" width="10" height="162" fill="#F0EEE6" stroke="#7A776C" stroke-width="1"/>
+    <rect x="546" y="128" width="12" height="175" fill="#F0EEE6" stroke="#7A776C" stroke-width="1"/>
+
+    <!-- Open sunlit green meadow (Y: ~9.8..32) -->
+    <path d="M76 350 Q328 316, 580 350 L580 960 L76 960 Z" fill="url(#meadow-grad)"/>
+
+    <!-- Upper corner horizon bushes (non-walkable) -->
+    <path d="M76 308 C106 292, 141 304, 158 325 C172 320, 186 330, 188 346 L76 352 Z" fill="#5D8B3A" fill-opacity="0.82" stroke="#3D5E24" stroke-width="1.2"/>
+    <path d="M580 308 C550 292, 515 304, 498 325 C484 320, 470 330, 468 346 L580 352 Z" fill="#5D8B3A" fill-opacity="0.82" stroke="#3D5E24" stroke-width="1.2"/>
+
+    <!-- Subtle 2-cell coordinate grid -->
+    <g stroke="#2F4A1E" stroke-opacity="0.14" stroke-width="1">
+      <line x1="132" y1="64" x2="132" y2="960"/>
+      <line x1="188" y1="64" x2="188" y2="960"/>
+      <line x1="244" y1="64" x2="244" y2="960"/>
+      <line x1="300" y1="64" x2="300" y2="960"/>
+      <line x1="356" y1="64" x2="356" y2="960"/>
+      <line x1="412" y1="64" x2="412" y2="960"/>
+      <line x1="468" y1="64" x2="468" y2="960"/>
+      <line x1="524" y1="64" x2="524" y2="960"/>
+      <line x1="76" y1="120" x2="580" y2="120"/>
+      <line x1="76" y1="176" x2="580" y2="176"/>
+      <line x1="76" y1="232" x2="580" y2="232"/>
+      <line x1="76" y1="288" x2="580" y2="288"/>
+      <line x1="76" y1="344" x2="580" y2="344"/>
+      <line x1="76" y1="400" x2="580" y2="400"/>
+      <line x1="76" y1="456" x2="580" y2="456"/>
+      <line x1="76" y1="512" x2="580" y2="512"/>
+      <line x1="76" y1="568" x2="580" y2="568"/>
+      <line x1="76" y1="624" x2="580" y2="624"/>
+      <line x1="76" y1="680" x2="580" y2="680"/>
+      <line x1="76" y1="736" x2="580" y2="736"/>
+      <line x1="76" y1="792" x2="580" y2="792"/>
+      <line x1="76" y1="848" x2="580" y2="848"/>
+      <line x1="76" y1="904" x2="580" y2="904"/>
+    </g>
+
+    <!-- Playable side margins (X: 0.6..17.4 -> 92.8..563.2) -->
+    <line x1="92.8" y1="348" x2="92.8" y2="948" stroke="#3B5C23" stroke-width="1.2" stroke-dasharray="4 4" stroke-opacity="0.55"/>
+    <line x1="563.2" y1="348" x2="563.2" y2="948" stroke="#3B5C23" stroke-width="1.2" stroke-dasharray="4 4" stroke-opacity="0.55"/>
+
+    <!-- Sky headroom reserve above hut (X: 4.5..13.5, Y: 0.6..4.6 -> x:202..454, y:81..193) -->
+    <rect x="202" y="81" width="252" height="112" rx="6" fill="#FFFFFF" fill-opacity="0.48" stroke="#4F7DA3" stroke-width="1.6" stroke-dasharray="6 4"/>
+    <text class="zone-soft" x="328" y="131" text-anchor="middle" fill="#2A5170">Запас неба под рост дома</text>
+    <text class="sub" x="328" y="149" text-anchor="middle" fill="#3C6585">(дерево → кирпич → крепость)</text>
+
+    <!-- Worn dirt doorstep in front of hut (X: 6.8..11.2, Y: 11.8..13.6 -> cx=328, cy=419, rx=66, ry=26) -->
+    <ellipse cx="328" cy="419" rx="66" ry="26" fill="#E8CA8C" fill-opacity="0.9" stroke="#A67C37" stroke-width="1.6" stroke-dasharray="5 3"/>
+
+    <!-- Decorative stump at upper left (X: 1.0..2.7, Y: 11.4..12.7 -> cx=128, cy=404) -->
+    <ellipse cx="128" cy="404" rx="22" ry="14" fill="#B5834B" stroke="#5A3C1C" stroke-width="1.5"/>
+    <ellipse cx="128" cy="399" rx="16" ry="9" fill="#D9AE73" stroke="#5A3C1C" stroke-width="1.2"/>
+    <text class="sub" x="128" y="432" text-anchor="middle" fill="#463721">пенёк</text>
+
+    <!-- Straw Hut (visual footprint X: 5.6..12.4 -> 232.8..423.2, Y: 4.8..11.8 -> 198.4..394.4) -->
+    <rect x="252.4" y="304.8" width="151.2" height="89.6" rx="4" fill="#F2C85B" stroke="#6B4717" stroke-width="2.2"/>
+    <rect x="302.8" y="321.6" width="50.4" height="72.8" rx="2" fill="#A96E38" stroke="#4D2F12" stroke-width="2"/>
+    <circle cx="343" cy="360" r="3.2" fill="#4D2F12"/>
+    <rect x="364.4" y="327.2" width="28" height="32" rx="2" fill="#8C592C" stroke="#4D2F12" stroke-width="1.8"/>
+    <line x1="378.4" y1="327.2" x2="378.4" y2="359.2" stroke="#4D2F12" stroke-width="1.5"/>
+    <line x1="364.4" y1="343.2" x2="392.4" y2="343.2" stroke="#4D2F12" stroke-width="1.5"/>
+    <polygon points="328,198.4 232.8,310.4 423.2,310.4" fill="#F5D36C" stroke="#6B4717" stroke-width="2.4" stroke-linejoin="round"/>
+    <text class="zone" x="328" y="269" text-anchor="middle" fill="#4E310B">Соломенная</text>
+    <text class="zone" x="328" y="284" text-anchor="middle" fill="#4E310B">хижина</text>
+    <text class="sub" x="328" y="301" text-anchor="middle" fill="#634217">6,8 × 7,0 кл.</text>
+
+    <!-- Front attack line (X: 6.1..11.9, Y: 11.8 -> 246.8..409.2, y=394.4) -->
+    <polyline points="246.8,372 246.8,394.4 409.2,394.4 409.2,372" fill="none" stroke="#D13B2E" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Scattered wolf approach paths (from full bottom width converging onto front attack line) -->
+    <g fill="none" stroke="#8C3B2B" stroke-width="2.1" stroke-dasharray="7 5" stroke-opacity="0.72" marker-end="url(#arrow-wolf)">
+      <path d="M 120 912 C 116 770, 134 600, 184 492 C 210 440, 230 415, 251 402"/>
+      <path d="M 182 914 C 190 780, 204 630, 238 510 C 252 462, 264 430, 276 403"/>
+      <path d="M 250 918 C 264 790, 272 645, 288 520 C 296 468, 300 432, 304 403"/>
+      <path d="M 328 920 C 320 785, 338 645, 328 525 C 324 470, 328 432, 328 403"/>
+      <path d="M 406 918 C 392 790, 384 645, 368 520 C 360 468, 356 432, 352 403"/>
+      <path d="M 474 914 C 466 780, 450 630, 418 510 C 404 462, 392 430, 380 403"/>
+      <path d="M 536 912 C 540 770, 520 600, 472 492 C 446 440, 426 415, 405 402"/>
+    </g>
+
+    <!-- Doorstep label on a clean cream pill so arrows never cut across letters -->
+    <rect x="275" y="410" width="106" height="19" rx="9" fill="#F2DCAA" fill-opacity="0.94" stroke="#B68B40" stroke-width="0.9"/>
+    <text class="sub" x="328" y="423.5" text-anchor="middle" fill="#5D4013">пятачок у двери</text>
+
+    <!-- Scattered wolf scale markers with subtle upward direction indicator -->
+    <g stroke="#22252A" stroke-width="1.8">
+      <!-- Upper-mid pack -->
+      <ellipse cx="154" cy="492" rx="18" ry="13" fill="#636973"/>
+      <ellipse cx="244" cy="532" rx="18" ry="13" fill="#636973"/>
+      <ellipse cx="414" cy="524" rx="18" ry="13" fill="#636973"/>
+      <ellipse cx="504" cy="488" rx="18" ry="13" fill="#636973"/>
+      <!-- Center pack -->
+      <ellipse cx="128" cy="616" rx="18" ry="13" fill="#636973"/>
+      <ellipse cx="274" cy="642" rx="18" ry="13" fill="#636973"/>
+      <ellipse cx="390" cy="656" rx="18" ry="13" fill="#636973"/>
+      <ellipse cx="526" cy="594" rx="18" ry="13" fill="#636973"/>
+      <!-- Lower pack + 1 larger brute wolf (rx=26, ry=19 -> ~1.9 cells) -->
+      <ellipse cx="170" cy="744" rx="18" ry="13" fill="#636973"/>
+      <ellipse cx="304" cy="798" rx="18" ry="13" fill="#636973"/>
+      <ellipse cx="502" cy="738" rx="26" ry="19" fill="#464C54"/>
+      <ellipse cx="210" cy="842" rx="18" ry="13" fill="#636973"/>
+      <ellipse cx="400" cy="836" rx="18" ry="13" fill="#636973"/>
+    </g>
+    <!-- Small white direction chevrons pointing toward hut -->
+    <g fill="none" stroke="#EAEFF5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="150,494 155,488 159,494" transform="rotate(24 154 492)"/>
+      <polyline points="240,534 244,528 248,534" transform="rotate(14 244 532)"/>
+      <polyline points="410,526 414,520 418,526" transform="rotate(-14 414 524)"/>
+      <polyline points="500,490 504,484 508,490" transform="rotate(-26 504 488)"/>
+      <polyline points="124,618 128,612 132,618" transform="rotate(20 128 616)"/>
+      <polyline points="270,644 274,638 278,644" transform="rotate(8 274 642)"/>
+      <polyline points="386,658 390,652 394,658" transform="rotate(-8 390 656)"/>
+      <polyline points="522,596 526,590 530,596" transform="rotate(-20 526 594)"/>
+      <polyline points="166,746 170,740 174,746" transform="rotate(15 170 744)"/>
+      <polyline points="300,800 304,794 308,800" transform="rotate(4 304 798)"/>
+      <polyline points="496,741 502,732 508,741" transform="rotate(-16 502 738)"/>
+      <polyline points="206,844 210,838 214,844" transform="rotate(10 210 842)"/>
+      <polyline points="396,838 400,832 404,838" transform="rotate(-8 400 836)"/>
+    </g>
+
+    <!-- Foreground bottom bushes layer (covers spawn band edge so wolves run OUT from foliage) -->
+    <path d="M76 806 C110 800, 134 824, 154 846 C180 838, 212 862, 230 892 C250 888, 272 908, 278 932 L378 932 C388 908, 410 888, 434 894 C452 862, 484 842, 510 850 C530 826, 554 812, 580 816 L580 960 L76 960 Z" fill="#4A7A2E" fill-opacity="0.72" stroke="#2D4D1A" stroke-width="1.6"/>
+
+    <!-- Spawn band across full width (X: 1..17 -> 104..552, Y: 30.2..31.8 -> 909.6..954.4) -->
+    <rect x="104" y="909.6" width="448" height="44.8" rx="5" fill="#D13B2E" fill-opacity="0.24" stroke="#B52B20" stroke-width="2" stroke-dasharray="6 4"/>
+    <rect x="150" y="919" width="356" height="25" rx="12" fill="#FFF6F4" fill-opacity="0.92" stroke="#D18A83" stroke-width="1"/>
+    <text class="dim-red" x="328" y="936" text-anchor="middle">Полоса выхода волков (X: 1..17 — по всей ширине)</text>
+  </g>
+
+  <!-- Playfield outer frame -->
+  <rect x="76" y="64" width="504" height="896" rx="4" fill="none" stroke="#2D3824" stroke-width="2"/>
+
+  <!-- Bottom X-axis ticks (0..18 cells) -->
+  <g class="axis" text-anchor="middle">
+    <text x="76" y="980">0</text>
+    <text x="132" y="980">2</text>
+    <text x="188" y="980">4</text>
+    <text x="244" y="980">6</text>
+    <text x="300" y="980">8</text>
+    <text x="328" y="998" fill="#23261F">X (клетки, ширина 18)</text>
+    <text x="356" y="980">10</text>
+    <text x="412" y="980">12</text>
+    <text x="468" y="980">14</text>
+    <text x="524" y="980">16</text>
+    <text x="580" y="980">18</text>
+  </g>
+
+  <!-- Left Y-axis ticks (0..32 cells) -->
+  <g class="axis" text-anchor="end">
+    <text x="66" y="68">0</text>
+    <text x="66" y="180">4</text>
+    <text x="66" y="292">8</text>
+    <text x="66" y="398">12</text>
+    <text x="66" y="516">16</text>
+    <text x="66" y="628">20</text>
+    <text x="66" y="740">24</text>
+    <text x="66" y="852">28</text>
+    <text x="66" y="964">32</text>
+  </g>
+
+  <!-- Vertical run distance indicator along far left with clean clearance from label -->
+  <line x1="34" y1="398" x2="34" y2="906" stroke="#4E6E3A" stroke-width="1.8" marker-start="url(#arrow-dim)" marker-end="url(#arrow-dim)"/>
+  <line x1="26" y1="394.4" x2="44" y2="394.4" stroke="#4E6E3A" stroke-width="1.4"/>
+  <line x1="26" y1="909.6" x2="44" y2="909.6" stroke="#4E6E3A" stroke-width="1.4"/>
+  <text class="dim" x="18" y="652" text-anchor="middle" transform="rotate(-90 18 652)">Пробег до стены ≈ 18,4 кл. (5–6 сек)</text>
+
+  <!-- Right-side structured annotations with clean leader lines -->
+  <g>
+    <!-- 1. Sky headroom -->
+    <line x1="454" y1="134" x2="600" y2="134" stroke="#4F7DA3" stroke-width="1.2" stroke-dasharray="3 3"/>
+    <text class="note-h" x="608" y="128">1. Запас неба (Y: 0..4,8)</text>
+    <text class="note-t" x="608" y="145">Чистое место над хижиной под</text>
+    <text class="note-t" x="608" y="160">будущий рост этажей крепости.</text>
+
+    <!-- 2. Straw hut -->
+    <line x1="394" y1="274" x2="600" y2="274" stroke="#6B4717" stroke-width="1.2" stroke-dasharray="3 3"/>
+    <text class="note-h" x="608" y="268">2. Соломенная хижина</text>
+    <text class="note-t" x="608" y="285">Центр X = 9, размер 6,8 × 7,0 кл.</text>
+    <text class="note-t" x="608" y="300">Дверь смотрит вниз на поляну.</text>
+
+    <!-- 3. Attack line -->
+    <line x1="410" y1="394.4" x2="600" y2="394.4" stroke="#D13B2E" stroke-width="1.4"/>
+    <text class="note-h" x="608" y="388" fill="#A63329">3. Линия атаки у стены (Y = 11,8)</text>
+    <text class="note-t" x="608" y="405">Ширина 5,8 кл. + боковые углы.</text>
+    <text class="note-t" x="608" y="420">Одновременно влезает 5–6 волков.</text>
+
+    <!-- 4. Dirt patch -->
+    <line x1="394" y1="428" x2="600" y2="472" stroke="#A67C37" stroke-width="1.2" stroke-dasharray="3 3"/>
+    <text class="note-h" x="608" y="476">4. Утоптанный пятачок</text>
+    <text class="note-t" x="608" y="493">4,4 × 1,8 кл. перед дверью.</text>
+    <text class="note-t" x="608" y="508">Сейчас пусто; позже — зона котла.</text>
+
+    <!-- 5. Open meadow & scattered movement -->
+    <line x1="580" y1="600" x2="600" y2="600" stroke="#3B5C23" stroke-width="1.2"/>
+    <text class="note-h" x="608" y="594">5. Открытая поляна</text>
+    <text class="note-t" x="608" y="611">Рабочая ширина 16,8 кл. (отступы</text>
+    <text class="note-t" x="608" y="626">по 0,6 кл., чтобы волки не резались).</text>
+    <text class="note-t" x="608" y="641">В ширину проходит 6–7 волков</text>
+    <text class="note-t" x="608" y="656">свободно или до 10–12 плотно.</text>
+
+    <!-- 6. Foreground bushes & spawn -->
+    <line x1="544" y1="864" x2="600" y2="836" stroke="#2D4D1A" stroke-width="1.2" stroke-dasharray="3 3"/>
+    <text class="note-h" x="608" y="836">6. Кусты и выход стаи</text>
+    <text class="note-t" x="608" y="853">Кусты рисуются поверх волков:</text>
+    <text class="note-t" x="608" y="868">волки выбегают из-за листвы</text>
+    <text class="note-t" x="608" y="883">случайно по X от 1 до 17.</text>
+    <text class="note-t" x="608" y="902">Нижняя кромка кустов оставляет</text>
+    <text class="note-t" x="608" y="917">удобный край под будущую кнопку.</text>
+  </g>
+
+  <!-- Legend box on right side -->
+  <rect x="606" y="684" width="254" height="126" rx="6" fill="#FFFFFF" stroke="#CFD6C7" stroke-width="1.2"/>
+  <text class="legend-h" x="620" y="704">Обозначения</text>
+
+  <ellipse cx="632" cy="724" rx="11" ry="8" fill="#636973" stroke="#22252A" stroke-width="1.4"/>
+  <polyline points="629,726 632,722 635,726" fill="none" stroke="#EAEFF5" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="legend-t" x="652" y="728">Обычный волк (тело Ø 1,3 кл.)</text>
+
+  <ellipse cx="632" cy="748" rx="14" ry="10" fill="#464C54" stroke="#22252A" stroke-width="1.4"/>
+  <polyline points="628,750 632,745 636,750" fill="none" stroke="#EAEFF5" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="legend-t" x="652" y="752">Крупный волк (тело Ø 1,9 кл.)</text>
+
+  <line x1="619" y1="772" x2="645" y2="772" stroke="#8C3B2B" stroke-width="2.2" stroke-dasharray="6 4"/>
+  <text class="legend-t" x="652" y="776">Пути стаи вразнобой</text>
+
+  <line x1="619" y1="794" x2="645" y2="794" stroke="#D13B2E" stroke-width="4" stroke-linecap="round"/>
+  <text class="legend-t" x="652" y="798">Линия удара по хижине</text>
+</svg>

@@ -1,0 +1,25 @@
+{
+  "name": "Три поросёнка",
+  "scene": {
+    "width": 32,
+    "height": 18,
+    "y_sort": true,
+    "background": "#273a1e",
+    "cell_pixels": 60
+  },
+  "random_seed": 20261203,
+  "max_objects": 256,
+  "start_screen": "game",
+  "files": {
+    "properties": "properties.json",
+    "scene": "scene.json",
+    "rules": "rules.json",
+    "screens": "screens.json",
+    "fonts": {},
+    "images": {
+      "clearing_bg": { "path": "images/clearing_bg.png", "smooth": true },
+      "stump": { "path": "images/stump.png", "smooth": true },
+      "front_edge_right": { "path": "images/front_edge_right.png", "smooth": true }
+    }
+  }
+}
