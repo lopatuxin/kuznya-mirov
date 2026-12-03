@@ -146,6 +146,7 @@ mod tests {
             hands: None,
             hand: None,
             support: None,
+            hide: Vec::new(),
         }
     }
 

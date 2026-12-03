@@ -57,7 +57,7 @@ use materials::{
 };
 pub use models::{ModelDecl, ModelFile};
 use models::{load_models, named_in_scene, parse_models_table, warn_unused_models};
-pub use motions::{END_GAP_LIMIT, rebuild_skeleton};
+pub use motions::{END_GAP_LIMIT, RebuiltSkeleton, rebuild_skeleton};
 use motions::{MotionSet, parse_motions, warn_unused_motions};
 pub use road_kinds::{JunctionArmDecl, JunctionDecl, RoadKindDecl};
 use road_kinds::{
@@ -534,6 +534,13 @@ pub(crate) fn parse_scalar_value(
             }
             parse_hold_value(value, properties, file, path, errors).map(Value::Hold)
         }
+        PropKind::Outfit => {
+            if !properties.three_d() {
+                errors.push(file, path, OUTFIT_IN_FLAT_SCENE);
+                return None;
+            }
+            parse_outfit_value(value, properties, file, path, errors).map(Value::Outfit)
+        }
         PropKind::Text if prop == property::ANIMATION => {
             if !properties.three_d() {
                 errors.push(file, path, ANIMATION_IN_FLAT_SCENE);
@@ -997,6 +1004,9 @@ const ANIMATION_IN_FLAT_SCENE: &str =
 const HOLD_IN_FLAT_SCENE: &str =
     "свойство \"hold\" есть только в трёхмерной сцене: у scene в game.json нет camera";
 
+const OUTFIT_IN_FLAT_SCENE: &str =
+    "свойство \"outfit\" есть только в трёхмерной сцене: у scene в game.json нет camera";
+
 /// Движение по имени: `animation` называет движение из файла какой-нибудь модели игры; пустое имя возвращает
 /// объект к `idle` и `walk`.
 fn resolve_animation(
@@ -1141,8 +1151,70 @@ fn validate_hold_of_model(
     }
 }
 
-/// Движение и предмет, которые клавиши и `on_click` объекта пишут константой, подходят его модели, если она
-/// задана в данных константой.
+fn parse_outfit_value(
+    value: &Json,
+    properties: &PropertyTable,
+    file: &str,
+    path: &str,
+    errors: &mut ErrorSink,
+) -> Option<Vec<String>> {
+    let items: Vec<String> = match value {
+        Json::String(name) => vec![name.clone()],
+        Json::Array(list) => {
+            let mut out = Vec::with_capacity(list.len());
+            let mut broken = false;
+            for (index, entry) in list.iter().enumerate() {
+                match expect_string(entry, file, &join(path, &format!("[{index}]")), errors) {
+                    Some(name) => out.push(name),
+                    None => broken = true,
+                }
+            }
+            if broken {
+                return None;
+            }
+            out
+        }
+        other => {
+            errors.push(
+                file,
+                path,
+                format!(
+                    "outfit — имя модели одежды или список имён, получено {}",
+                    kind_name(other)
+                ),
+            );
+            return None;
+        }
+    };
+    if let Err(message) = properties.models().check_outfit_items(&items) {
+        errors.push(file, path, message);
+        return None;
+    }
+    Some(items)
+}
+
+fn validate_outfit_of_model(
+    outfit: Option<&Value>,
+    model: Option<&Value>,
+    properties: &PropertyTable,
+    file: &str,
+    path: &str,
+    errors: &mut ErrorSink,
+) {
+    let Some(Value::Outfit(items)) = outfit else {
+        return;
+    };
+    let model_name = match model {
+        Some(Value::Text(name)) => Some(name.as_str()),
+        _ => None,
+    };
+    if let Err(message) = properties.models().check_outfit_wearer(model_name, items) {
+        errors.push(file, path, message);
+    }
+}
+
+/// Движение, предмет и одежда, которые клавиши и `on_click` объекта пишут константой, подходят его модели,
+/// если она задана в данных константой.
 fn validate_edited_animations(
     keys: Option<&KeyTable>,
     on_click: &[KeyEdit],
@@ -1153,10 +1225,12 @@ fn validate_edited_animations(
     errors: &mut ErrorSink,
 ) {
     let mut check = |edits: &[KeyEdit], at: String| {
-        for edit in edits
-            .iter()
-            .filter(|e| matches!(e.property, property::ANIMATION | property::HOLD))
-        {
+        for edit in edits.iter().filter(|e| {
+            matches!(
+                e.property,
+                property::ANIMATION | property::HOLD | property::OUTFIT
+            )
+        }) {
             if let EditValue::Const(value) = &edit.value {
                 match edit.property {
                     property::ANIMATION => validate_animation_of_model(
@@ -1170,7 +1244,10 @@ fn validate_edited_animations(
                     property::HOLD => {
                         validate_hold_of_model(Some(value), model, properties, file, &at, errors)
                     }
-                    _ => unreachable!("отобраны только animation и hold"),
+                    property::OUTFIT => {
+                        validate_outfit_of_model(Some(value), model, properties, file, &at, errors)
+                    }
+                    _ => unreachable!("отобраны только animation, hold и outfit"),
                 }
             }
         }
@@ -1229,13 +1306,21 @@ fn validate_spawned_animations(
             &at,
             errors,
         );
+        validate_outfit_of_model(
+            layered_const(layers, property::OUTFIT),
+            model,
+            properties,
+            file,
+            &at,
+            errors,
+        );
     };
     check(&[template], join(path, "template"));
     let names = |fields: &[(PropertyId, TemplateValue)]| {
         fields.iter().any(|(prop, _)| {
             matches!(
                 *prop,
-                property::MODEL | property::ANIMATION | property::HOLD
+                property::MODEL | property::ANIMATION | property::HOLD | property::OUTFIT
             )
         })
     };
@@ -2133,6 +2218,14 @@ fn parse_scene_object(
     );
     validate_hold_of_model(
         find_value(&values, property::HOLD),
+        find_value(&values, property::MODEL),
+        properties,
+        file,
+        &path,
+        errors,
+    );
+    validate_outfit_of_model(
+        find_value(&values, property::OUTFIT),
         find_value(&values, property::MODEL),
         properties,
         file,
@@ -4649,6 +4742,14 @@ fn parse_condition(
                 file,
                 &join(path, "[0]"),
                 format!("свойство \"{name}\" (предмет в руках) не сравнивается с числом"),
+            );
+            return None;
+        }
+        if properties.kind(prop) == PropKind::Outfit {
+            errors.push(
+                file,
+                &join(path, "[0]"),
+                format!("свойство \"{name}\" (одежда) не сравнивается с числом"),
             );
             return None;
         }
@@ -14848,6 +14949,7 @@ pub fn load_rest_with_motions(
         &motions,
         &mut errors,
     );
+    motions::validate_outfit(&motions, &models, &mut errors);
     properties.set_road_kinds(build_road_kinds(
         &config.road_kinds,
         &config.road_junctions,
@@ -15186,6 +15288,7 @@ pub fn load_rest_with_motions(
         warn_unused_stamps(&config.files.stamps, imprints, &mut errors);
         let mut named_models = named_in_scene(&scene_objects, property::MODEL);
         named_models.extend(named_in_scene(&scene_objects, property::HOLD));
+        named_models.extend(named_in_scene(&scene_objects, property::OUTFIT));
         named_models.extend(
             config
                 .road_kinds
@@ -15210,7 +15313,7 @@ pub fn load_rest_with_motions(
             motions
                 .decls
                 .iter()
-                .flat_map(|decl| decl.hold.iter().cloned()),
+                .flat_map(|decl| decl.hold.iter().chain(&decl.outfit).cloned()),
         );
         // «Таблицы данных»: таблицы читает код игры, и имя модели, картинки или вида дороги в таблице —
         // такое же упоминание, как в тексте кода. Без кода таблицы читать некому.

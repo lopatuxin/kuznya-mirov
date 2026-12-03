@@ -256,6 +256,10 @@ fn read_property_as_json(game: &Game, id: u32, prop: PropertyId) -> Option<Json>
             [single] => Json::String(single.clone()),
             many => Json::Array(many.iter().cloned().map(Json::String).collect()),
         }),
+        PropKind::Outfit => game
+            .world
+            .outfit(id, prop)
+            .map(|items| Json::Array(items.iter().cloned().map(Json::String).collect())),
         PropKind::Vec2 => game.world.vec2(id, prop).map(|v| {
             let mut numbers = vec![json_number(v[0]), json_number(v[1])];
             if prop == engine::core::property::POSITION && game.world.three_d() {

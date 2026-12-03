@@ -30,6 +30,8 @@ pub enum PropKind {
     OnClick,
     /// «Движения» → «Предмет в руках»: имя одного предмета или пара имён для левой и правой рук.
     Hold,
+    /// «Движения» → «Одежда и доспехи»: имя модели одежды или список имён моделей на скелете.
+    Outfit,
 }
 
 impl PropKind {
@@ -52,6 +54,7 @@ impl PropKind {
             PropKind::Shape => "фигура",
             PropKind::OnClick => "on_click",
             PropKind::Hold => "предмет в руках",
+            PropKind::Outfit => "одежда",
         }
     }
 }
@@ -204,6 +207,7 @@ pub enum Value {
     FollowMouse(FollowAxis),
     Shape(Shape),
     Hold(Vec<String>),
+    Outfit(Vec<String>),
 }
 
 impl Value {
@@ -223,6 +227,7 @@ impl Value {
             Value::FollowMouse(_) => PropKind::FollowMouse,
             Value::Shape(_) => PropKind::Shape,
             Value::Hold(_) => PropKind::Hold,
+            Value::Outfit(_) => PropKind::Outfit,
         }
     }
 

@@ -79,6 +79,7 @@ pub fn value_to_json(value: &Value, images: &[ImageDecl]) -> Json {
             [single] => Json::String(single.clone()),
             many => Json::Array(many.iter().cloned().map(Json::String).collect()),
         },
+        Value::Outfit(items) => Json::Array(items.iter().cloned().map(Json::String).collect()),
     }
 }
 
@@ -197,6 +198,7 @@ pub fn set_property(
         return Err("свойство \"bend\" есть только у дороги: у объекта нет road".to_string());
     }
     check_hold_holder(world, properties, id, prop, &value)?;
+    check_outfit_wearer(world, properties, id, prop, &value)?;
     check_particles_shape(world, properties, id, prop, present_after)?;
     world.set_value(id, prop, &value);
     Ok(())
@@ -228,6 +230,34 @@ fn check_hold_holder(
         _ => return Ok(()),
     };
     properties.models().check_hold_holder(model_name, items)
+}
+
+fn check_outfit_wearer(
+    world: &World,
+    properties: &PropertyTable,
+    id: u32,
+    prop: PropertyId,
+    value: &Value,
+) -> Result<(), String> {
+    let (model_name, items) = match prop {
+        property::OUTFIT => {
+            let Value::Outfit(items) = value else {
+                return Ok(());
+            };
+            (world.text(id, property::MODEL), items.as_slice())
+        }
+        property::MODEL => {
+            let Value::Text(name) = value else {
+                return Ok(());
+            };
+            let Some(items) = world.outfit(id, property::OUTFIT) else {
+                return Ok(());
+            };
+            (Some(name.as_str()), items)
+        }
+        _ => return Ok(()),
+    };
+    properties.models().check_outfit_wearer(model_name, items)
 }
 
 /// «Ветер и частицы» → «Проверка перед запуском»: правка не должна оставить объект со свойствами
@@ -286,10 +316,13 @@ pub fn remove_property(
     let prop = properties
         .resolve(prop_name)
         .ok_or_else(|| format!("неизвестное свойство \"{prop_name}\""))?;
-    if prop == property::MODEL
-        && let Some(items) = world.hold(id, property::HOLD)
-    {
-        properties.models().check_hold_holder(None, items)?;
+    if prop == property::MODEL {
+        if let Some(items) = world.hold(id, property::HOLD) {
+            properties.models().check_hold_holder(None, items)?;
+        }
+        if let Some(items) = world.outfit(id, property::OUTFIT) {
+            properties.models().check_outfit_wearer(None, items)?;
+        }
     }
     check_particles_shape(world, properties, id, prop, false)?;
     world.clear_property(id, prop);
@@ -334,12 +367,17 @@ pub fn add_object(
     if limit_reached && !properties.exempt_from_object_limit(&values) {
         return Err("Достигнут предел объектов".to_string());
     }
+    let model_name = values.iter().find_map(|(prop, value)| match value {
+        Value::Text(name) if *prop == property::MODEL => Some(name.as_str()),
+        _ => None,
+    });
     if let Some((_, Value::Hold(items))) = values.iter().find(|(prop, _)| *prop == property::HOLD) {
-        let model_name = values.iter().find_map(|(prop, value)| match value {
-            Value::Text(name) if *prop == property::MODEL => Some(name.as_str()),
-            _ => None,
-        });
         properties.models().check_hold_holder(model_name, items)?;
+    }
+    if let Some((_, Value::Outfit(items))) =
+        values.iter().find(|(prop, _)| *prop == property::OUTFIT)
+    {
+        properties.models().check_outfit_wearer(model_name, items)?;
     }
     let id = world.create();
     for (prop, value) in crate::core::game::placed_last(&values) {

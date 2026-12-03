@@ -73,6 +73,7 @@ pub const DEFAULT_ALPHA_CUTOFF: f32 = 0.5;
 /// Материал по стандарту glTF: цвет, мелкий рельеф, шероховатость и металл, затенение, прозрачность.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Material {
+    pub name: String,
     pub base_color: [f32; 4],
     pub base_texture: Option<Texture>,
     pub metallic: f32,
@@ -92,6 +93,7 @@ impl Material {
     /// Часть без материала — белая матовая сплошная.
     pub fn plain() -> Material {
         Material {
+            name: String::new(),
             base_color: [1.0; 4],
             base_texture: None,
             metallic: 0.0,
@@ -218,6 +220,8 @@ pub struct Model {
     pub held_hand: HeldHand,
     /// Точка `support` в осях модели: к ней тянется вторая кисть держащего.
     pub support: Option<[f32; 3]>,
+    /// Имена материалов базового тела, которые скрывает эта модель одежды.
+    pub hide: Vec<String>,
 }
 
 /// Допуск на нижнюю границу коробки `inside`: стоящий на полу — в коробке, что начинается с пола.
@@ -287,7 +291,24 @@ impl Model {
             building: Default::default(),
             held_hand: HeldHand::Right,
             support: None,
+            hide: Vec::new(),
         }
+    }
+
+    /// Побитовая маска скрытых частей этой модели (биты 0..32 по номеру материала), если имя материала
+    /// названо в `hide` хотя бы одной надетой модели.
+    pub fn hidden_parts_mask(&self, worn: &[&Model]) -> u32 {
+        let mut mask = 0u32;
+        for (index, material) in self.materials.iter().enumerate().take(32) {
+            if !material.name.is_empty()
+                && worn
+                    .iter()
+                    .any(|garment| garment.hide.iter().any(|name| name == &material.name))
+            {
+                mask |= 1u32 << index;
+            }
+        }
+        mask
     }
 
     /// Бросает ли модель тень: модель `picture` — только с `shadow: true`, иначе её тени нарисованы на картине.
@@ -441,6 +462,88 @@ impl ModelTable {
             )),
         }
     }
+
+    /// Проверяет набор моделей одежды для свойства `outfit`: уникальные объявленные модели со скелетом.
+    pub fn check_outfit_items(&self, items: &[String]) -> Result<(), String> {
+        for (index, name) in items.iter().enumerate() {
+            if items[..index].iter().any(|prev| prev == name) {
+                return Err(format!("модель \"{name}\" указана в outfit дважды"));
+            }
+            let Some(model) = self.index_of(name).and_then(|at| self.get(at)) else {
+                let declared = self
+                    .names()
+                    .map(|known| format!("\"{known}\""))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(if declared.is_empty() {
+                    format!("модели \"{name}\" нет; модели не объявлены")
+                } else {
+                    format!("модели \"{name}\" нет; объявлены {declared}")
+                });
+            };
+            if model.skeleton.is_none() {
+                return Err(format!(
+                    "у модели \"{name}\" нет скелета: её нельзя надеть (outfit)"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Проверяет, что модель `model_name` объявлена со скелетом, в котором есть все кости-суставы
+    /// каждой надетой модели `items` по точному имени.
+    pub fn check_outfit_wearer(
+        &self,
+        model_name: Option<&str>,
+        items: &[String],
+    ) -> Result<(), String> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let worn = items
+            .iter()
+            .map(|item| format!("\"{item}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let model = model_name
+            .and_then(|name| self.index_of(name))
+            .and_then(|at| self.get(at));
+        let Some(model) = model else {
+            return Err(format!(
+                "outfit {worn} есть только у объекта с моделью со скелетом"
+            ));
+        };
+        let Some(wearer_skeleton) = model.skeleton.as_ref() else {
+            return Err(format!(
+                "у модели \"{}\" нет скелета: она не может носить {worn} (outfit)",
+                model.name
+            ));
+        };
+        for garment_name in items {
+            let Some(garment_skeleton) = self
+                .index_of(garment_name)
+                .and_then(|at| self.get(at))
+                .and_then(|garment| garment.skeleton.as_ref())
+            else {
+                continue;
+            };
+            for &bone_idx in &garment_skeleton.joints {
+                let bone_name = &garment_skeleton.bones[bone_idx].name;
+                if bone_name.is_empty() {
+                    return Err(format!(
+                        "у одежды \"{garment_name}\" есть безымянная кость-сустав: перенос позы по имени невозможен (outfit)"
+                    ));
+                }
+                if wearer_skeleton.bone_named(bone_name).is_none() {
+                    return Err(format!(
+                        "у модели \"{}\" нет кости \"{bone_name}\", нужной одежде \"{garment_name}\" (outfit)",
+                        model.name
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -477,5 +580,33 @@ mod tests {
         assert_eq!(table.index_of("b"), Some(1));
         assert_eq!(table.index_of("c"), None);
         assert_eq!(table.names().collect::<Vec<_>>(), ["a", "b"]);
+    }
+
+    #[test]
+    fn hidden_parts_mask_handles_high_bit_empty_names_and_over_32_materials() {
+        let mut base = Model::placeholder("hero");
+        base.materials = (0..35)
+            .map(|i| Material {
+                name: if i == 0 {
+                    String::new()
+                } else {
+                    format!("mat_{i}")
+                },
+                ..Material::plain()
+            })
+            .collect();
+        let mut garment = Model::placeholder("armor");
+        garment.hide = vec![
+            String::new(),
+            "mat_1".to_string(),
+            "mat_31".to_string(),
+            "mat_32".to_string(),
+            "mat_34".to_string(),
+            "missing".to_string(),
+        ];
+        assert_eq!(
+            base.hidden_parts_mask(&[&garment]),
+            (1u32 << 1) | (1u32 << 31)
+        );
     }
 }

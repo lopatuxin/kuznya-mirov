@@ -497,6 +497,7 @@ impl<F: FnMut(FileImage<'_>) -> Result<ModelImage, String>> Builder<'_, F> {
             })
             .transpose()?;
         Ok(Material {
+            name: material.name().unwrap_or_default().to_string(),
             base_color: pbr.base_color_factor(),
             base_texture,
             metallic: pbr.metallic_factor(),
@@ -650,6 +651,7 @@ impl<F: FnMut(FileImage<'_>) -> Result<ModelImage, String>> Builder<'_, F> {
             },
             held_hand: Default::default(),
             support: self.support.map(|point| in_model_axes(point, shift)),
+            hide: Vec::new(),
         })
     }
 }

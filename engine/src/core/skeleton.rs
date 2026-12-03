@@ -715,6 +715,34 @@ impl Skeleton {
         );
     }
 
+    /// Матрицы суставов надетой модели `garment` по текущей позе этого скелета в `scratch`: для каждого
+    /// сустава одежды берётся мировая матрица одноимённой кости владельца и обратная матрица связывания
+    /// самой одежды.
+    pub fn worn_skin_matrices(
+        &self,
+        scratch: &PoseScratch,
+        garment: &Skeleton,
+        out: &mut Vec<Mat4>,
+    ) {
+        out.clear();
+        out.extend(
+            garment
+                .joints
+                .iter()
+                .zip(&garment.tails)
+                .map(|(&bone, tail)| {
+                    let name = &garment.bones[bone].name;
+                    if name.is_empty() {
+                        return IDENTITY;
+                    }
+                    match self.bone_named(name) {
+                        Some(wearer_bone) => mul(&scratch.globals[wearer_bone], tail),
+                        None => IDENTITY,
+                    }
+                }),
+        );
+    }
+
     /// Матрицы суставов в позе покоя файла.
     pub fn rest_matrices(&self) -> Vec<Mat4> {
         let mut scratch = PoseScratch::default();

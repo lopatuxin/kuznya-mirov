@@ -586,6 +586,10 @@ fn read_property(
             Some([single]) => PropValue::Str(single.clone()),
             Some(many) => PropValue::List(many.to_vec()),
         }),
+        PropKind::Outfit => Ok(match world.outfit(id, prop) {
+            None | Some([]) => PropValue::Nil,
+            Some(items) => PropValue::List(items.to_vec()),
+        }),
         PropKind::Vec2 => {
             if world.vec2(id, prop).is_none() {
                 return Ok(PropValue::Nil);
@@ -635,10 +639,13 @@ fn write_property(
     let value = match value {
         AnyValue::Nil => {
             check_road_kept(world, id, prop)?;
-            if prop == property::MODEL
-                && let Some(items) = world.hold(id, property::HOLD)
-            {
-                properties.models().check_hold_holder(None, items)?;
+            if prop == property::MODEL {
+                if let Some(items) = world.hold(id, property::HOLD) {
+                    properties.models().check_hold_holder(None, items)?;
+                }
+                if let Some(items) = world.outfit(id, property::OUTFIT) {
+                    properties.models().check_outfit_wearer(None, items)?;
+                }
             }
             world.clear_property(id, prop);
             return Ok(());
@@ -650,7 +657,12 @@ fn write_property(
                 .filter(|_| matches!(prop, property::POSITION | property::WALK_TO));
             AnyValue::Vec2 { x, y, z }
         }
-        AnyValue::NotPair(message) if !matches!(kind, PropKind::ImageList | PropKind::Hold) => {
+        AnyValue::NotPair(message)
+            if !matches!(
+                kind,
+                PropKind::ImageList | PropKind::Hold | PropKind::Outfit
+            ) =>
+        {
             return Err(message);
         }
         other => other,
@@ -805,6 +817,29 @@ fn write_property(
             Ok(())
         }
         (PropKind::Hold, _) => Err(HOLD_ITEMS_EXPECTED.to_string()),
+        (PropKind::Outfit, AnyValue::Str(name)) => {
+            let items = vec![name];
+            properties.models().check_outfit_items(&items)?;
+            properties
+                .models()
+                .check_outfit_wearer(world.text(id, property::MODEL), &items)?;
+            world.set_outfit(id, prop, items);
+            Ok(())
+        }
+        (PropKind::Outfit, AnyValue::List(items)) => {
+            let names = outfit_item_names(items)?;
+            if names.is_empty() {
+                world.clear_property(id, prop);
+                return Ok(());
+            }
+            properties.models().check_outfit_items(&names)?;
+            properties
+                .models()
+                .check_outfit_wearer(world.text(id, property::MODEL), &names)?;
+            world.set_outfit(id, prop, names);
+            Ok(())
+        }
+        (PropKind::Outfit, _) => Err(OUTFIT_ITEMS_EXPECTED.to_string()),
         (PropKind::Vec2, AnyValue::Vec2 { x, y, z }) => {
             match z {
                 None => world.set_vec2(id, prop, [x, y]),
@@ -832,11 +867,19 @@ fn write_property(
 
 const CLOUD_LIST_EXPECTED: &str = "ожидался список имён картинок облаков";
 const HOLD_ITEMS_EXPECTED: &str = "ожидалось имя модели предмета или список из 1–2 имён";
+const OUTFIT_ITEMS_EXPECTED: &str = "ожидалось имя модели одежды или список имён";
 
 fn hold_item_names(items: Vec<Option<String>>) -> Result<Vec<String>, String> {
     items
         .into_iter()
         .map(|item| item.ok_or_else(|| HOLD_ITEMS_EXPECTED.to_string()))
+        .collect()
+}
+
+fn outfit_item_names(items: Vec<Option<String>>) -> Result<Vec<String>, String> {
+    items
+        .into_iter()
+        .map(|item| item.ok_or_else(|| OUTFIT_ITEMS_EXPECTED.to_string()))
         .collect()
 }
 
@@ -922,10 +965,13 @@ fn check_model_animation(
     if let Some(name) = world.text(id, property::ANIMATION) {
         animation_in_model(model, name)?;
     }
-    match world.hold(id, property::HOLD) {
-        Some(items) => models.check_hold_holder(Some(model_name), items),
-        None => Ok(()),
+    if let Some(items) = world.hold(id, property::HOLD) {
+        models.check_hold_holder(Some(model_name), items)?;
     }
+    if let Some(items) = world.outfit(id, property::OUTFIT) {
+        models.check_outfit_wearer(Some(model_name), items)?;
+    }
+    Ok(())
 }
 
 fn animation_in_model(model: &Model, name: &str) -> Result<(), String> {
@@ -962,6 +1008,7 @@ fn check_shape_rules(
         | property::FACING
         | property::ANIMATION
         | property::HOLD
+        | property::OUTFIT
             if !properties.three_d() =>
         {
             Err(format!(
@@ -969,7 +1016,7 @@ fn check_shape_rules(
             ))
         }
         property::ANIMATION => check_animation(world, id, value),
-        property::HOLD => Ok(()),
+        property::HOLD | property::OUTFIT => Ok(()),
         property::SHAPE | property::DECK | property::ROAD if !properties.three_d() => {
             Err(format!("{name} есть только в трёхмерной сцене"))
         }

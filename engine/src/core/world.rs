@@ -55,6 +55,7 @@ enum Column {
     Shape(Vec<Option<Shape>>),
     OnClick(Vec<Option<Vec<KeyEdit>>>),
     Hold(Vec<Option<Vec<String>>>),
+    Outfit(Vec<Option<Vec<String>>>),
 }
 
 impl Column {
@@ -77,6 +78,7 @@ impl Column {
             PropKind::Shape => Column::Shape(Vec::new()),
             PropKind::OnClick => Column::OnClick(Vec::new()),
             PropKind::Hold => Column::Hold(Vec::new()),
+            PropKind::Outfit => Column::Outfit(Vec::new()),
         }
     }
 
@@ -99,6 +101,7 @@ impl Column {
             Column::Shape(v) => v.push(None),
             Column::OnClick(v) => v.push(None),
             Column::Hold(v) => v.push(None),
+            Column::Outfit(v) => v.push(None),
         }
     }
 
@@ -121,6 +124,7 @@ impl Column {
             Column::Shape(v) => v[id] = None,
             Column::OnClick(v) => v[id] = None,
             Column::Hold(v) => v[id] = None,
+            Column::Outfit(v) => v[id] = None,
         }
     }
 
@@ -143,6 +147,7 @@ impl Column {
             Column::Shape(v) => v[id].is_some(),
             Column::OnClick(v) => v[id].is_some(),
             Column::Hold(v) => v[id].is_some(),
+            Column::Outfit(v) => v[id].is_some(),
         }
     }
 }
@@ -194,6 +199,7 @@ pub struct World {
     /// «Трёхмерная сцена» → «Модели и движения»: какое движение играет у каждого объекта со скелетом.
     motion: Vec<MotionState>,
     held_models: Vec<[Option<usize>; 2]>,
+    worn_models: Vec<Vec<usize>>,
     /// «Трёхмерная сцена» → «Здания»: сколько шагов растворения прошёл срез каждого здания — от 0 (виден основной вид) до
     /// `building::DISSOLVE_STEPS` (виден срез).
     cutaway: Vec<u8>,
@@ -246,6 +252,7 @@ impl World {
             climb: Vec::new(),
             motion: Vec::new(),
             held_models: Vec::new(),
+            worn_models: Vec::new(),
             cutaway: Vec::new(),
             camera_follow_writes: 0,
             decks: Vec::new(),
@@ -539,6 +546,16 @@ impl World {
         }
     }
 
+    pub fn worn_models(&self, id: u32) -> &[usize] {
+        self.worn_models.get(id as usize).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn set_worn_models(&mut self, id: u32, items: Vec<usize>) {
+        if let Some(slot) = self.worn_models.get_mut(id as usize) {
+            *slot = items;
+        }
+    }
+
     pub fn climb_state(&self, id: u32) -> ClimbState {
         self.climb.get(id as usize).copied().unwrap_or_default()
     }
@@ -581,6 +598,7 @@ impl World {
             self.climb[id as usize] = ClimbState::default();
             self.motion[id as usize] = MotionState::default();
             self.held_models[id as usize] = [None, None];
+            self.worn_models[id as usize].clear();
             return id;
         }
         let id = self.alive.len() as u32;
@@ -595,6 +613,7 @@ impl World {
         self.climb.push(ClimbState::default());
         self.motion.push(MotionState::default());
         self.held_models.push([None, None]);
+        self.worn_models.push(Vec::new());
         self.cutaway.push(0);
         for column in &mut self.columns {
             column.push_empty();
@@ -647,6 +666,7 @@ impl World {
         self.climb[idx] = ClimbState::default();
         self.motion[idx] = MotionState::default();
         self.held_models[idx] = [None, None];
+        self.worn_models[idx].clear();
         self.cutaway[idx] = 0;
         self.free_list.push(id);
         if was_road {
@@ -969,6 +989,19 @@ impl World {
         }
     }
 
+    pub fn outfit(&self, id: u32, prop: PropertyId) -> Option<&[String]> {
+        match &self.columns[prop as usize] {
+            Column::Outfit(v) => v[id as usize].as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn set_outfit(&mut self, id: u32, prop: PropertyId, value: Vec<String>) {
+        if let Column::Outfit(v) = &mut self.columns[prop as usize] {
+            v[id as usize] = (!value.is_empty()).then_some(value);
+        }
+    }
+
     pub fn rotation(&self, id: u32, prop: PropertyId) -> Option<Rotation> {
         match &self.columns[prop as usize] {
             Column::Rotation(v) => v[id as usize],
@@ -1062,6 +1095,7 @@ impl World {
             Value::FollowMouse(a) => self.set_follow_mouse(id, prop, *a),
             Value::Shape(s) => self.set_shape(id, prop, *s),
             Value::Hold(items) => self.set_hold(id, prop, items.clone()),
+            Value::Outfit(items) => self.set_outfit(id, prop, items.clone()),
         }
     }
 
@@ -1086,6 +1120,9 @@ impl World {
             PropKind::FollowMouse => self.follow_mouse(id, prop).map(Value::FollowMouse),
             PropKind::Shape => self.shape(id, prop).map(Value::Shape),
             PropKind::Hold => self.hold(id, prop).map(|items| Value::Hold(items.to_vec())),
+            PropKind::Outfit => self
+                .outfit(id, prop)
+                .map(|items| Value::Outfit(items.to_vec())),
             PropKind::Grid | PropKind::Keys | PropKind::OnClick => None,
         }
     }

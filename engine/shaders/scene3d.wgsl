@@ -939,6 +939,8 @@ struct ModelMaterial {
     // x — `alphaMode`: 0 — `OPAQUE`, 1 — `MASK`, 2 — `BLEND`; y — `alphaCutoff`; z — единица у модели с `look`
     // `picture`; w — единица у картины с `shadow: true`.
     alpha: vec4<f32>,
+    // x — номер материала части в модели (для побитовой маски скрытия одежды).
+    part: vec4<f32>,
 };
 
 @group(1) @binding(0)
@@ -977,12 +979,19 @@ struct ModelInstance {
     // растянута вдоль своей оси +Y (у кусков дороги; у остальных 1), w — угол наклона вдоль оси +Y в радианах:
     // при положительном конец +Y выше (у машины на подъёме; у остальных 0).
     @location(6) base: vec4<f32>,
-    // «Здания», срез: 0 — модель рисуется целиком; положительное число — доля точек экрана, отданных модели среза, они
-    // здесь не рисуются; отрицательное — экземпляр модели среза: рисуются только эти точки, а тени он не бросает.
-    @location(9) fade: f32,
+    // x — «Здания», срез (`fade`: 0 — целиком, > 0 — доля точек срезу, < 0 — срез без тени);
+    // y, z — младшие и старшие 16 бит маски скрытых частей базового тела.
+    @location(9) extra: vec4<f32>,
     // Кватернион дополнительного поворота предмета вместе с кистью; у обычного объекта (0, 0, 0, 1).
     @location(10) attachment: vec4<f32>,
 };
+
+fn part_hidden(instance: ModelInstance) -> bool {
+    let index = u32(model_material.part.x);
+    let mask = u32(instance.extra.y) | (u32(instance.extra.z) << 16u);
+    let bit = select(0u, 1u << (index & 31u), index < 32u);
+    return (mask & bit) != 0u;
+}
 
 // Наклон вдоль локальной оси +Y: конец +Y поднимается при положительном угле.
 fn model_tilt(v: vec3<f32>, instance: ModelInstance) -> vec3<f32> {
@@ -1079,7 +1088,7 @@ fn skinned_vertex(vertex: ModelVertex, skin: SkinVertex, row: u32) -> ModelVerte
 
 @vertex
 fn vs_shadow_model(vertex: ModelVertex, instance: ModelInstance) -> @builtin(position) vec4<f32> {
-    if (instance.fade < 0.0) {
+    if (instance.extra.x < 0.0) {
         return vec4<f32>(0.0, 0.0, 2.0, 1.0);
     }
     return globals.light_view_proj * vec4<f32>(model_world(vertex, instance), 1.0);
@@ -1093,6 +1102,9 @@ fn vs_shadow_model_skinned(
     skin: SkinVertex,
     @builtin(instance_index) row: u32,
 ) -> @builtin(position) vec4<f32> {
+    if (part_hidden(instance)) {
+        return vec4<f32>(0.0, 0.0, 2.0, 1.0);
+    }
     return globals.light_view_proj * vec4<f32>(model_world(skinned_vertex(vertex, skin, row), instance), 1.0);
 }
 
@@ -1109,7 +1121,7 @@ fn shadow_mask_point(vertex: ModelVertex, instance: ModelInstance) -> ShadowMask
     var out: ShadowMaskOutput;
     out.clip_position = globals.light_view_proj * vec4<f32>(model_world(vertex, instance), 1.0);
     out.light = out.clip_position.xyz / out.clip_position.w;
-    if (instance.fade < 0.0) {
+    if (instance.extra.x < 0.0) {
         out.clip_position = vec4<f32>(0.0, 0.0, 2.0, 1.0);
     }
     out.uv = vertex.uv;
@@ -1129,7 +1141,11 @@ fn vs_shadow_model_mask_skinned(
     skin: SkinVertex,
     @builtin(instance_index) row: u32,
 ) -> ShadowMaskOutput {
-    return shadow_mask_point(skinned_vertex(vertex, skin, row), instance);
+    var out = shadow_mask_point(skinned_vertex(vertex, skin, row), instance);
+    if (part_hidden(instance)) {
+        out.clip_position = vec4<f32>(0.0, 0.0, 2.0, 1.0);
+    }
+    return out;
 }
 
 @fragment
@@ -1211,6 +1227,9 @@ fn model_point_out(vertex: ModelVertex, instance: ModelInstance) -> ModelOutput 
     let world = model_world(vertex, instance);
     var out: ModelOutput;
     out.clip_position = globals.view_proj * vec4<f32>(world, 1.0);
+    if (part_hidden(instance)) {
+        out.clip_position = vec4<f32>(0.0, 0.0, 2.0, 1.0);
+    }
     out.world = world;
     // При растяжении вдоль +Y нормаль идёт через обратное растяжение, касательная — через само.
     let stretch = vec3<f32>(1.0, instance.base.z, 1.0);
@@ -1218,7 +1237,7 @@ fn model_point_out(vertex: ModelVertex, instance: ModelInstance) -> ModelOutput 
     out.uv = vertex.uv;
     out.tangent = vec4<f32>(model_direction(normalize(vertex.tangent.xyz * stretch), instance), vertex.tangent.w);
     out.color = vertex.color;
-    out.fade = instance.fade;
+    out.fade = instance.extra.x;
     return out;
 }
 

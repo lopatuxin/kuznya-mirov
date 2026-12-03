@@ -934,3 +934,138 @@ fn new_hero_idle_builds_cleanly_on_stand_and_rests_palitsa_on_shoulder() {
         "шов цикла покоя: left={seam_l:.2}° right={seam_r:.2}°"
     );
 }
+
+#[test]
+fn hero_wears_starter_outfit_and_hides_covered_body_regions() {
+    let mut game = start();
+    game.step(StepInput::default());
+
+    let hero = game
+        .world
+        .ids()
+        .find(|&id| game.world.text(id, property::NAME) == Some("hero"))
+        .expect("герой в сцене");
+    assert_eq!(
+        game.world.outfit(hero, property::OUTFIT),
+        Some(
+            &[
+                String::from("kosovorotka"),
+                String::from("portki"),
+                String::from("lapti"),
+            ][..]
+        )
+    );
+
+    let draws = model_draws(&game);
+    let models = game.world.models();
+    let base_idx = models.index_of("hero_base").expect("hero_base");
+    let base_model = models.get(base_idx).expect("модель hero_base");
+    assert_eq!(draws.instances[base_idx].len(), 1);
+
+    let hidden_mask = draws.instances[base_idx][0].hidden_parts;
+    for (mat_idx, mat) in base_model.materials.iter().enumerate() {
+        let is_hidden = (hidden_mask & (1u32 << mat_idx)) != 0;
+        let should_hide = !matches!(mat.name.as_str(), "body_head" | "body_hands");
+        assert_eq!(
+            is_hidden, should_hide,
+            "область базового тела {} (индекс {mat_idx}): hidden={is_hidden}, ожидалось {should_hide}",
+            mat.name
+        );
+    }
+
+    for garment in ["kosovorotka", "portki", "lapti"] {
+        let idx = models.index_of(garment).expect(garment);
+        let model = models.get(idx).expect(garment);
+        let joints = model.skeleton.as_ref().expect("скелет одежды").joints.len();
+        assert_eq!(
+            draws.instances[idx].len(),
+            1,
+            "вещь {garment} должна рисоваться на герое"
+        );
+        assert_eq!(
+            draws.bones[idx].len(),
+            joints * 16,
+            "матрицы суставов вещи {garment} должны заполняться по скелету героя"
+        );
+    }
+
+    let koso_idx = models.index_of("kosovorotka").expect("kosovorotka");
+    let koso_model = models.get(koso_idx).expect("модель косоворотки");
+    let koso_skel = koso_model.skeleton.as_ref().expect("скелет косоворотки");
+    let forbidden_collar_joints: Vec<usize> = koso_skel
+        .joints
+        .iter()
+        .enumerate()
+        .filter(|(_, bone)| {
+            matches!(
+                koso_skel.bones[**bone].name.as_str(),
+                "mixamorig:Head" | "mixamorig:HeadTop_End" | "mixamorig:Neck"
+            )
+        })
+        .map(|(j, _)| j)
+        .collect();
+    for part_skin in &koso_model.skin {
+        for sv in part_skin {
+            for (&joint, &weight) in sv.joints.iter().zip(&sv.weights) {
+                if weight > 1e-4 {
+                    assert!(
+                        !forbidden_collar_joints.contains(&usize::from(joint)),
+                        "воротник косоворотки не должен привязываться к костям головы/шеи (сустав {joint}, вес {weight})"
+                    );
+                }
+            }
+        }
+    }
+
+    let lapti_idx = models.index_of("lapti").expect("lapti");
+    let lapti_model = models.get(lapti_idx).expect("модель лаптей");
+    let lapti_skel = lapti_model.skeleton.as_ref().expect("скелет лаптей");
+    let leg_joints: Vec<usize> = lapti_skel
+        .joints
+        .iter()
+        .enumerate()
+        .filter(|(_, bone)| {
+            matches!(
+                lapti_skel.bones[**bone].name.as_str(),
+                "mixamorig:LeftLeg" | "mixamorig:RightLeg"
+            )
+        })
+        .map(|(j, _)| j)
+        .collect();
+    for (part, part_skin) in lapti_model.parts.iter().zip(&lapti_model.skin) {
+        for (v, sv) in part.vertices.iter().zip(part_skin) {
+            if v.position[2] <= 0.066 {
+                for (&joint, &weight) in sv.joints.iter().zip(&sv.weights) {
+                    if weight > 1e-4 {
+                        assert!(
+                            !leg_joints.contains(&usize::from(joint)),
+                            "пятка и нижняя часть онучей внутри лаптя (z={}) не должны тянуться костью голени (сустав {joint}, вес {weight})",
+                            v.position[2]
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    let motions_text = read("motions.json");
+    for motion in [
+        "покой_нового_героя",
+        "ходьба_нового_героя",
+        "бег_нового_героя",
+    ] {
+        let stand = Stand::build(
+            &game,
+            &motions_text,
+            motion,
+            StandView::Front,
+            [800.0, 600.0],
+        )
+        .unwrap_or_else(|e| panic!("стенд для {motion}: {e:?}"));
+        assert_eq!(
+            stand.worn().len(),
+            3,
+            "стенд {motion} должен показывать все 3 стартовые вещи"
+        );
+    }
+}

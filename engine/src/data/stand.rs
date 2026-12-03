@@ -15,7 +15,7 @@ use crate::core::scene::{ObjectSpec, Projection};
 use crate::core::skeleton::{Blend, Playing, PoseScratch, Skeleton};
 use crate::core::value::Value;
 
-use super::load::{END_GAP_LIMIT, rebuild_skeleton};
+use super::load::{END_GAP_LIMIT, RebuiltSkeleton, rebuild_skeleton};
 
 /// Высота модели в клетках мира просмотра: рост человека в игре.
 const HEIGHT: f64 = 1.8;
@@ -135,6 +135,7 @@ pub struct Stand {
     game: Game,
     model: usize,
     held: [Option<usize>; 2],
+    worn: Vec<usize>,
     object: u32,
     clip: usize,
     center: [f64; 2],
@@ -175,7 +176,11 @@ impl Stand {
                 "стенд анимации есть только в трёхмерной сцене".to_string(),
             ]);
         }
-        let (mut skeleton, held) = source_model.skeleton.as_ref().map_or_else(
+        let RebuiltSkeleton {
+            mut skeleton,
+            held,
+            worn,
+        } = source_model.skeleton.as_ref().map_or_else(
             || Err(vec![format!("у модели \"{motion_model}\" нет скелета")]),
             |skeleton| rebuild_skeleton(skeleton, &motion_model, models, motions_text, name),
         )?;
@@ -195,7 +200,7 @@ impl Stand {
                         skeleton: Some(skeleton.clone()),
                         ..entry.clone()
                     }
-                } else if held.contains(&Some(at)) {
+                } else if held.contains(&Some(at)) || worn.contains(&at) {
                     entry.clone()
                 } else {
                     Model::placeholder(&entry.name)
@@ -212,7 +217,7 @@ impl Stand {
                 parent: bone.parent,
             })
             .collect();
-        let mut stand = Stand::world(source, table, &motion_model, model, held)?;
+        let mut stand = Stand::world(source, table, &motion_model, model, held, worn)?;
         stand.clip = clip;
         stand.looped = looped;
         stand.bones = bones;
@@ -230,6 +235,7 @@ impl Stand {
         model_name: &str,
         model: usize,
         held: [Option<usize>; 2],
+        worn: Vec<usize>,
     ) -> Result<Stand, Vec<String>> {
         let mut properties = PropertyTable::new();
         properties.set_three_d(true);
@@ -277,6 +283,7 @@ impl Stand {
             return Err(vec!["мир просмотра остался без модели".to_string()]);
         };
         game.world.set_held_models(object, held);
+        game.world.set_worn_models(object, worn.clone());
         let size = game
             .world
             .models()
@@ -286,6 +293,7 @@ impl Stand {
             game,
             model,
             held,
+            worn,
             object,
             clip: 0,
             center,
@@ -319,6 +327,10 @@ impl Stand {
 
     pub fn held(&self) -> [Option<usize>; 2] {
         self.held
+    }
+
+    pub fn worn(&self) -> &[usize] {
+        &self.worn
     }
 
     /// Камера, которой мир просмотра виден в окне `viewport`.

@@ -101,6 +101,8 @@ pub const CLIMBING: PropertyId = 63;
 pub const CLIMB_SPEED: PropertyId = 64;
 /// «Движения» → «Предмет в руках»: имя модели предмета, который держит объект.
 pub const HOLD: PropertyId = 65;
+/// «Движения» → «Одежда и доспехи»: имена моделей одежды и доспехов на скелете объекта.
+pub const OUTFIT: PropertyId = 66;
 
 /// Наибольшая скорость времени.
 pub const MAX_TIME_SCALE: f64 = 16.0;
@@ -196,6 +198,7 @@ const BUILTINS: &[(&str, PropKind)] = &[
     ("climbing", PropKind::Flag),
     ("climb_speed", PropKind::Number),
     ("hold", PropKind::Hold),
+    ("outfit", PropKind::Outfit),
 ];
 
 #[derive(Debug, Clone)]
@@ -469,6 +472,7 @@ mod tests {
             ("climbing", CLIMBING, PropKind::Flag),
             ("climb_speed", CLIMB_SPEED, PropKind::Number),
             ("hold", HOLD, PropKind::Hold),
+            ("outfit", OUTFIT, PropKind::Outfit),
         ] {
             assert_eq!(table.resolve(name), Some(id), "{name}");
             assert_eq!(table.kind(id), kind, "{name}");

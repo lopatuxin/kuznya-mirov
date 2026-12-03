@@ -31,6 +31,7 @@ pub struct MotionDecl {
     pub name: String,
     pub model: String,
     pub hold: Vec<String>,
+    pub outfit: Vec<String>,
     clip: String,
     speed: f32,
     looped: Option<bool>,
@@ -106,6 +107,7 @@ fn parse_decl(
         "arms_out",
         "bones",
         "hold",
+        "outfit",
         "reference",
     ];
     reject_unknown_keys(obj, &known, file, name, errors);
@@ -163,6 +165,10 @@ fn parse_decl(
         None => Some(Vec::new()),
         Some(value) => parse_hold(value, models, file, &join(name, "hold"), errors),
     };
+    let outfit = match obj.get("outfit") {
+        None => Some(Vec::new()),
+        Some(value) => parse_outfit(value, models, file, &join(name, "outfit"), errors),
+    };
     let model = model?;
     if !models.iter().any(|decl| decl.name == model) {
         let known: Vec<String> = models
@@ -187,6 +193,7 @@ fn parse_decl(
         name: name.to_string(),
         model,
         hold: hold?,
+        outfit: outfit?,
         clip: clip?,
         speed: speed?,
         looped: looped?,
@@ -291,6 +298,94 @@ fn parse_hold(
         }
     }
     Some(items)
+}
+
+fn parse_outfit(
+    value: &Json,
+    models: &[ModelDecl],
+    file: &str,
+    path: &str,
+    errors: &mut ErrorSink,
+) -> Option<Vec<String>> {
+    let items: Vec<String> = match value {
+        Json::String(name) => vec![name.clone()],
+        Json::Array(list) => {
+            let mut out = Vec::with_capacity(list.len());
+            let mut broken = false;
+            for (index, entry) in list.iter().enumerate() {
+                match expect_string(entry, file, &format!("{path}[{index}]"), errors) {
+                    Some(name) => out.push(name),
+                    None => broken = true,
+                }
+            }
+            if broken {
+                return None;
+            }
+            out
+        }
+        other => {
+            errors.push(
+                file,
+                path,
+                format!(
+                    "outfit — имя модели одежды или список имён, получено {}",
+                    kind_name(other)
+                ),
+            );
+            return None;
+        }
+    };
+    let mut broken = false;
+    for (index, item) in items.iter().enumerate() {
+        if items[..index].iter().any(|prev| prev == item) {
+            errors.push(
+                file,
+                path,
+                format!("модель \"{item}\" указана в outfit дважды"),
+            );
+            broken = true;
+            continue;
+        }
+        if !models.iter().any(|decl| decl.name == *item) {
+            errors.push(
+                file,
+                path,
+                format!("модель одежды \"{item}\" не объявлена в game.json → files → models"),
+            );
+            broken = true;
+        }
+    }
+    (!broken).then_some(items)
+}
+
+/// Проверяет совместимость скелетов `outfit` в `motions.json` после загрузки всех моделей игры.
+pub(super) fn validate_outfit(set: &MotionSet, models: &ModelTable, errors: &mut ErrorSink) {
+    for decl in &set.decls {
+        if decl.outfit.is_empty() {
+            continue;
+        }
+        let all_loaded = models
+            .index_of(&decl.model)
+            .and_then(|at| models.get(at))
+            .is_some_and(|entry| !entry.parts.is_empty())
+            && decl.outfit.iter().all(|name| {
+                models
+                    .index_of(name)
+                    .and_then(|at| models.get(at))
+                    .is_some_and(|entry| !entry.parts.is_empty())
+            });
+        if !all_loaded {
+            continue;
+        }
+        let path = join(&decl.name, "outfit");
+        if let Err(message) = models.check_outfit_items(&decl.outfit) {
+            errors.push(&set.file, &path, message);
+            continue;
+        }
+        if let Err(message) = models.check_outfit_wearer(Some(&decl.model), &decl.outfit) {
+            errors.push(&set.file, &path, message);
+        }
+    }
 }
 
 fn parse_bones(
@@ -695,16 +790,24 @@ fn warn_end_gaps(
     }
 }
 
+/// Результат пересборки скелета для стенда анимации: скелет с движениями из `motions.json`,
+/// предметы `hold` в порядке `[левая, правая]` и номера надетых моделей `outfit`.
+pub struct RebuiltSkeleton {
+    pub skeleton: Skeleton,
+    pub held: [Option<usize>; 2],
+    pub worn: Vec<usize>,
+}
+
 /// Для стенда анимации: скелет модели `model` без движений прежнего `motions.json`, с движениями из `text` — тот
-/// же разбор и те же проверки, что при загрузке игры — и предметы `hold` выбранного движения `motion_name` в
-/// каноническом порядке `[левая, правая]`. Ошибки — по одной строке на каждую.
+/// же разбор и те же проверки, что при загрузке игры — предметы `hold` выбранного движения `motion_name` в
+/// каноническом порядке `[левая, правая]` и номера надетых моделей `outfit`. Ошибки — по одной строке на каждую.
 pub fn rebuild_skeleton(
     skeleton: &Skeleton,
     model: &str,
     models: &ModelTable,
     text: &str,
     motion_name: &str,
-) -> Result<(Skeleton, [Option<usize>; 2]), Vec<String>> {
+) -> Result<RebuiltSkeleton, Vec<String>> {
     let declared: Vec<ModelDecl> = models
         .iter()
         .map(|entry| ModelDecl {
@@ -724,6 +827,7 @@ pub fn rebuild_skeleton(
             hands: None,
             hand: Some(entry.held_hand),
             support: entry.support.map(|_| String::new()),
+            hide: entry.hide.clone(),
         })
         .collect();
     let mut errors = ErrorSink::new();
@@ -743,6 +847,7 @@ pub fn rebuild_skeleton(
         attach(&mut rebuilt, target, &set, &mut errors);
     }
     let mut held = [None, None];
+    let mut worn = Vec::new();
     if let Some(decl) = set.decls.iter().find(|decl| decl.name == motion_name) {
         for item_name in &decl.hold {
             if let Some(index) = models.index_of(item_name) {
@@ -762,10 +867,41 @@ pub fn rebuild_skeleton(
                 }
             }
         }
+        let mut all_worn_loaded = true;
+        for item_name in &decl.outfit {
+            if let Some(index) = models.index_of(item_name) {
+                match models.get(index).filter(|entry| !entry.parts.is_empty()) {
+                    Some(_) => worn.push(index),
+                    None => {
+                        all_worn_loaded = false;
+                        errors.push(
+                            "motions.json",
+                            &join(motion_name, "outfit"),
+                            format!("модель одежды \"{item_name}\" не загружена"),
+                        );
+                    }
+                }
+            } else {
+                all_worn_loaded = false;
+            }
+        }
+        if all_worn_loaded && !decl.outfit.is_empty() {
+            let path = join(motion_name, "outfit");
+            if let Err(message) = models.check_outfit_items(&decl.outfit) {
+                errors.push("motions.json", &path, message);
+            } else if let Err(message) = models.check_outfit_wearer(Some(&decl.model), &decl.outfit)
+            {
+                errors.push("motions.json", &path, message);
+            }
+        }
     }
     let (found, _) = errors.into_parts();
     if found.is_empty() {
-        return Ok((rebuilt, held));
+        return Ok(RebuiltSkeleton {
+            skeleton: rebuilt,
+            held,
+            worn,
+        });
     }
     Err(found
         .iter()

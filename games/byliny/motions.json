@@ -3,12 +3,14 @@
     "model": "hero_base",
     "clip": "Покой",
     "hold": ["palitsa", "shield_teardrop"],
+    "outfit": ["kosovorotka", "portki", "lapti"],
     "loop": true
   },
   "ходьба_нового_героя": {
     "model": "hero_base",
     "clip": "Ходьба",
     "hold": ["palitsa", "shield_teardrop"],
+    "outfit": ["kosovorotka", "portki", "lapti"],
     "loop": true,
     "speed": 1.111,
     "bones": {
@@ -408,6 +410,7 @@
     "model": "hero_base",
     "clip": "Бег",
     "hold": ["palitsa", "shield_teardrop"],
+    "outfit": ["kosovorotka", "portki", "lapti"],
     "loop": true,
     "speed": 1.296,
     "bones": {

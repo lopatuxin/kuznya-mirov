@@ -99,6 +99,18 @@
       "shield_teardrop": {
         "path": "models/shield_teardrop.glb",
         "hand": "left"
+      },
+      "kosovorotka": {
+        "path": "models/kosovorotka.glb",
+        "hide": ["body_torso", "body_upper_arms", "body_forearms"]
+      },
+      "portki": {
+        "path": "models/portki.glb",
+        "hide": ["body_pelvis", "body_thighs"]
+      },
+      "lapti": {
+        "path": "models/lapti.glb",
+        "hide": ["body_calves", "body_feet"]
       }
     },
     "motions": "motions.json"

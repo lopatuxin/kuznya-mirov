@@ -25,7 +25,7 @@ use super::models::{
 pub const VERTEX_STRIDE: u64 = 64;
 
 /// Байт на объект: `ModelInstance`.
-pub const INSTANCE_STRIDE: u64 = 52;
+pub const INSTANCE_STRIDE: u64 = 64;
 
 /// Вершина части, как её читает `scene3d.wgsl`.
 pub const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] = [
@@ -85,13 +85,13 @@ pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 4] = [
         shader_location: 6,
     },
     wgpu::VertexAttribute {
-        format: wgpu::VertexFormat::Float32,
+        format: wgpu::VertexFormat::Float32x4,
         offset: 32,
         shader_location: 9,
     },
     wgpu::VertexAttribute {
         format: wgpu::VertexFormat::Float32x4,
-        offset: 36,
+        offset: 48,
         shader_location: 10,
     },
 ];
@@ -308,7 +308,7 @@ fn texture_entry(binding: u32) -> [wgpu::BindGroupLayoutEntry; 2] {
 fn material_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let mut entries = vec![wgpu::BindGroupLayoutEntry {
         binding: 0,
-        visibility: wgpu::ShaderStages::FRAGMENT,
+        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset: false,
@@ -458,7 +458,8 @@ impl<'a> ModelBuilder<'a> {
         let materials: Vec<wgpu::BindGroup> = model
             .materials
             .iter()
-            .map(|material| self.material(model, material))
+            .enumerate()
+            .map(|(index, material)| self.material(model, material, index))
             .collect();
         let parts = model
             .parts
@@ -557,7 +558,7 @@ impl<'a> ModelBuilder<'a> {
     }
 
     /// Привязка материала: числа и четыре карты с их выборками.
-    fn material(&mut self, model: &'a Model, material: &Material) -> wgpu::BindGroup {
+    fn material(&mut self, model: &'a Model, material: &Material, index: usize) -> wgpu::BindGroup {
         let (white, flat_normal) = (self.maps.white, self.maps.flat_normal);
         let (normal_texture, normal_scale) = match &material.normal_texture {
             Some((texture, scale)) => (Some(texture), *scale),
@@ -593,6 +594,10 @@ impl<'a> ModelBuilder<'a> {
                     material.alpha_cutoff,
                     if look == Look::Picture { 1.0 } else { 0.0 },
                     if model.picture_shadow { 1.0 } else { 0.0 },
+                    index as f32,
+                    0.0,
+                    0.0,
+                    0.0,
                 ]),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
@@ -710,11 +715,17 @@ impl ModelsGpu {
                 spans.push((next, list.len() as u32));
                 next += list.len() as u32;
                 for instance in list {
+                    let extra = [
+                        instance.fade,
+                        (instance.hidden_parts & 0xFFFF) as f32,
+                        (instance.hidden_parts >> 16) as f32,
+                        0.0,
+                    ];
                     for value in instance
                         .placement
                         .into_iter()
                         .chain(instance.base)
-                        .chain([instance.fade])
+                        .chain(extra)
                         .chain(instance.attachment)
                     {
                         self.scratch.extend(value.to_le_bytes());

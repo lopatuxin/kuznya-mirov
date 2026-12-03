@@ -46,6 +46,7 @@ pub struct ModelDecl {
     pub hands: Option<[String; 2]>,
     pub hand: Option<HeldHand>,
     pub support: Option<String>,
+    pub hide: Vec<String>,
 }
 
 /// Ответ страницы по файлу одной модели: его байты, если файл нашёлся, и по каждой картинке внутри него —
@@ -103,7 +104,7 @@ fn parse_model_decl(
     let obj = expect_object(value, file, path, errors)?;
     let known = [
         "path", "look", "shadow", "solid", "walkable", "cutaway", "idle", "walk", "run", "climb",
-        "feet", "spine", "hands", "hand", "support",
+        "feet", "spine", "hands", "hand", "support", "hide",
     ];
     reject_unknown_keys(obj, &known, file, path, errors);
     if !obj.keys().all(|key| known.contains(&key.as_str())) {
@@ -193,6 +194,10 @@ fn parse_model_decl(
         },
     };
     let support = motion("support", errors);
+    let hide = match obj.get("hide") {
+        None => Some(Vec::new()),
+        Some(value) => parse_hide(value, file, &join(path, "hide"), errors),
+    };
     let field = join(path, "path");
     let model_path = expect_string(
         require_field(obj, "path", file, path, errors)?,
@@ -227,7 +232,40 @@ fn parse_model_decl(
         hands: hands?,
         hand: hand?,
         support: support?,
+        hide: hide?,
     })
+}
+
+fn parse_hide(value: &Json, file: &str, path: &str, errors: &mut ErrorSink) -> Option<Vec<String>> {
+    let Some(items) = value.as_array() else {
+        errors.push(
+            file,
+            path,
+            format!(
+                "hide должен быть списком имён материалов, получено {}",
+                kind_name(value)
+            ),
+        );
+        return None;
+    };
+    let mut out = Vec::with_capacity(items.len());
+    let mut broken = false;
+    for (index, item) in items.iter().enumerate() {
+        let item_path = join(path, &format!("[{index}]"));
+        match expect_string(item, file, &item_path, errors) {
+            Some(name) if name.is_empty() => {
+                errors.push(
+                    file,
+                    &item_path,
+                    "hide — имя материала не может быть пустым",
+                );
+                broken = true;
+            }
+            Some(name) => out.push(name),
+            None => broken = true,
+        }
+    }
+    (!broken).then_some(out)
 }
 
 /// «Свет и материалы» → «Рисованный свет и картины»: `look` — `lit` или `picture`; нет ключа — `lit`.
@@ -474,6 +512,7 @@ pub(super) fn load_models(
         .collect();
     for (model, decl) in models.iter_mut().zip(decls) {
         model.held_hand = decl.hand.unwrap_or_default();
+        model.hide = decl.hide.clone();
         model.building.cutaway = decl
             .cutaway
             .as_ref()
@@ -717,7 +756,7 @@ pub(super) fn named_in_scene(objects: &[ParsedObject], prop: PropertyId) -> Hash
         Value::Text(name) => {
             named.insert(name.clone());
         }
-        Value::Hold(items) => {
+        Value::Hold(items) | Value::Outfit(items) => {
             named.extend(items.iter().cloned());
         }
         _ => {}

@@ -39,6 +39,8 @@ pub struct ModelInstance {
     pub fade: f32,
     /// Дополнительный поворот предмета вместе с кистью; у обычных объектов единичный кватернион.
     pub attachment: [f32; 4],
+    /// «Движения» → «Одежда и доспехи»: побитовая маска скрытых частей базовой модели (биты 0..32 по номеру материала).
+    pub hidden_parts: u32,
 }
 
 /// Объект с частью `BLEND`: номер модели и номер объекта в её списке кадра.
@@ -128,6 +130,7 @@ pub fn road_draws(game: &Game) -> RoadDraws {
             ],
             fade: 0.0,
             attachment: [0.0, 0.0, 0.0, 1.0],
+            hidden_parts: 0,
         });
     }
     RoadDraws {
@@ -234,6 +237,8 @@ pub fn model_draws(game: &Game) -> ModelDraws {
         return draws;
     }
     let mut posing = Posing::default();
+    let mut worn: Vec<(usize, &Model)> = Vec::new();
+    let mut worn_refs: Vec<&Model> = Vec::new();
     for id in world.ids() {
         let Some(name) = world.text(id, property::MODEL) else {
             continue;
@@ -267,6 +272,19 @@ pub fn model_draws(game: &Game) -> ModelDraws {
         };
         let held = held_items_of(world, models, id);
         let held_refs = held.map(|entry| entry.map(|(_, item)| item));
+        let hidden_parts = if model.skeleton.is_some() {
+            worn_items_of(world, models, id, &mut worn);
+            worn_refs.clear();
+            worn_refs.extend(
+                worn.iter()
+                    .filter(|(_, garment)| garment.skeleton.is_some())
+                    .map(|&(_, garment)| garment),
+            );
+            model.hidden_parts_mask(&worn_refs)
+        } else {
+            worn.clear();
+            0
+        };
         let hands = model
             .skeleton
             .as_ref()
@@ -287,9 +305,34 @@ pub fn model_draws(game: &Game) -> ModelDraws {
             base: [base as f32, scale as f32, 1.0, world.tilt(id) as f32],
             fade: cutaway.map_or(0.0, |(_, _, share)| share),
             attachment: [0.0, 0.0, 0.0, 1.0],
+            hidden_parts,
         };
         let reach = [middle[0], middle[1], base + model.size[2] * scale / 2.0];
         draws.add(index, model, instance, reach);
+        if let Some(wearer_skeleton) = model.skeleton.as_ref() {
+            for &(w_idx, garment) in &worn {
+                let Some(garment_skeleton) = garment.skeleton.as_ref() else {
+                    continue;
+                };
+                wearer_skeleton.worn_skin_matrices(
+                    &posing.scratch,
+                    garment_skeleton,
+                    &mut posing.matrices,
+                );
+                draws.bones[w_idx].extend(posing.matrices.iter().flatten().flatten());
+                if garment.casts_shadow() {
+                    let top = (f64::from(garment.building.shift[2] - model.building.shift[2])
+                        + garment.size[2])
+                        .max(0.0);
+                    draws.top = draws.top.max(base + top * scale);
+                }
+                let worn_instance = ModelInstance {
+                    hidden_parts: 0,
+                    ..instance
+                };
+                draws.add(w_idx, garment, worn_instance, reach);
+            }
+        }
         if let Some((at, cut, share)) = cutaway {
             push_cutaway(&mut draws, (at, cut, share), model, instance, (sin, cos));
         }
@@ -344,6 +387,34 @@ fn held_items_of<'a>(
     slots
 }
 
+fn worn_items_of<'a>(
+    world: &World,
+    models: &'a ModelTable,
+    id: u32,
+    out: &mut Vec<(usize, &'a Model)>,
+) {
+    out.clear();
+    let explicit = world.worn_models(id);
+    if !explicit.is_empty() {
+        for &at in explicit {
+            if let Some(garment) = models.get(at).filter(|g| !g.parts.is_empty()) {
+                out.push((at, garment));
+            }
+        }
+        return;
+    }
+    let Some(items) = world.outfit(id, property::OUTFIT) else {
+        return;
+    };
+    for name in items {
+        if let Some(at) = models.index_of(name)
+            && let Some(garment) = models.get(at).filter(|g| !g.parts.is_empty())
+        {
+            out.push((at, garment));
+        }
+    }
+}
+
 fn held_instance(item: &Model, hand: &Mat4, stance: &Stance) -> ModelInstance {
     let shifted: [f32; 3] = std::array::from_fn(|row| {
         (0..3)
@@ -367,6 +438,7 @@ fn held_instance(item: &Model, hand: &Mat4, stance: &Stance) -> ModelInstance {
         ],
         fade: 0.0,
         attachment: rotation_quaternion(hand),
+        hidden_parts: 0,
     }
 }
 
@@ -457,6 +529,7 @@ fn push_cutaway(
         base: [base as f32, instance.base[1], 1.0, 0.0],
         fade: -share,
         attachment: [0.0, 0.0, 0.0, 1.0],
+        hidden_parts: 0,
     };
     draws.add(at, cut, cutaway, reach);
 }
