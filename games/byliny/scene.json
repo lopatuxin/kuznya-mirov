@@ -5,6 +5,8 @@
     {"name":"Левый край","position":[0,0],"size":[1.5,260],"obstacle":true},
     {"name":"Правый край","position":[218.5,0],"size":[1.5,260],"obstacle":true},
     {"name":"Северный край","position":[0,0],"size":[220,1.5],"obstacle":true},
-    {"name":"Южный край","position":[0,258.5],"size":[220,1.5],"obstacle":true}
+    {"name":"Южный край","position":[0,258.5],"size":[220,1.5],"obstacle":true},
+    {"name":"Брод","position":[52,113,-0.36],"size":[14,15],"height":0.02,"deck":true},
+    {"name":"Мост (настил)","position":[115,118,0.22],"size":[10,16],"shape":"box","height":0.14,"color":"#6d553d","deck":true}
   ]
 }

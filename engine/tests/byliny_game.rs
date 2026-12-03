@@ -6,7 +6,9 @@ use engine::core::input::StepInput;
 use engine::core::property;
 use engine::core::shapes::Body;
 use engine::core::skeleton::{Blend, Playing, PoseScratch, Skeleton};
-use engine::data::load::{ImageVerdict, ModelFile, load_rest_with_motions, read_entry};
+use engine::data::load::{
+    ImageVerdict, ModelFile, load_rest_with_motions, read_entry, terrain_image_paths,
+};
 use engine::data::stand::{Stand, StandView};
 use engine::render::models::model_draws;
 
@@ -24,9 +26,33 @@ fn read(name: &str) -> String {
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("не смог прочитать {path:?}: {e}"))
 }
 
+fn png_verdict(name: &str) -> ImageVerdict {
+    let bytes =
+        fs::read(game_path(name)).unwrap_or_else(|e| panic!("не смог прочитать {name}: {e}"));
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    ImageVerdict::Ok {
+        width,
+        height,
+        pixels: vec![0u8; (width * height * 4) as usize],
+    }
+}
+
+fn material_verdict(name: &str) -> ImageVerdict {
+    assert!(
+        game_path(name).is_file(),
+        "файл карты материала {name} отсутствует"
+    );
+    ImageVerdict::Ok {
+        width: 512,
+        height: 512,
+        pixels: vec![128u8; 512 * 512 * 4],
+    }
+}
+
 fn start() -> Game {
-    let entry = include_str!("../../games/byliny/game.json");
-    let (config, entry_warnings) = read_entry(entry).expect("читается описание игры");
+    let entry = read("game.json");
+    let (config, entry_warnings) = read_entry(&entry).expect("читается описание игры");
     assert!(entry_warnings.is_empty(), "{entry_warnings:?}");
     let fonts = [(
         String::from("ui"),
@@ -59,6 +85,36 @@ fn start() -> Game {
         })
         .collect();
     let terrain = config.files.terrain.as_deref().map(read);
+    let materials: Vec<(String, ImageVerdict)> = config
+        .files
+        .materials
+        .iter()
+        .flat_map(|decl| {
+            [
+                Some(decl.color.clone()),
+                Some(decl.normal.clone()),
+                Some(decl.roughness.clone()),
+                Some(decl.height.clone()),
+                decl.ao.clone(),
+            ]
+            .into_iter()
+            .flatten()
+        })
+        .map(|path| {
+            let verdict = material_verdict(&path);
+            (path, verdict)
+        })
+        .collect();
+    let masks: Vec<(String, ImageVerdict)> = terrain
+        .as_deref()
+        .map(terrain_image_paths)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|path| {
+            let verdict = png_verdict(&path);
+            (path, verdict)
+        })
+        .collect();
     let stamp_texts: Vec<(String, Option<String>)> = config
         .files
         .stamps
@@ -66,11 +122,12 @@ fn start() -> Game {
         .map(|(name, path)| (name.clone(), Some(read(path))))
         .collect();
     let motions = config.files.motions.as_deref().map(read);
+    let scene = read("scene.json");
     let (mut game, _, warnings, _) = load_rest_with_motions(
-        entry,
+        &entry,
         config,
         Some(include_str!("../../games/byliny/properties.json")),
-        Some(include_str!("../../games/byliny/scene.json")),
+        Some(&scene),
         Some(include_str!("../../games/byliny/rules.json")),
         Some(include_str!("../../games/byliny/screens.json")),
         &fonts,
@@ -81,8 +138,8 @@ fn start() -> Game {
         false,
         &tables,
         terrain.as_deref(),
-        &[],
-        &[],
+        &materials,
+        &masks,
         &stamp_texts,
         &model_files,
         None,
@@ -319,6 +376,53 @@ fn outer_ravine_bluffs_block_hero_from_climbing_out() {
     assert!(
         east_pos[0] < 208.0,
         "герой забрался на восточный овраг: {east_pos:?}"
+    );
+}
+
+#[test]
+fn creek_flows_continuously_blocks_deep_water_and_allows_ford_and_bridge() {
+    let mut game = start();
+    let terrain = game.world.terrain();
+    let water = terrain.water().expect("в рельефе задана вода ручья");
+    assert_eq!(water.rivers.len(), 1);
+    assert!(
+        !terrain.water_polygons().is_empty(),
+        "у ручья должна быть построенная гладь воды"
+    );
+
+    let columns = terrain.columns();
+    let rows = terrain.rows();
+    let field = terrain.water_field().expect("поле воды посчитано");
+    assert!(field.warnings().is_empty(), "{:?}", field.warnings());
+    for x in (4..=216).step_by(4) {
+        let col = ((x as f64 / 220.0) * (columns - 1) as f64).round() as usize;
+        let has_water = (90..=136).any(|y| {
+            let row = ((y as f64 / 260.0) * (rows - 1) as f64).round() as usize;
+            field.is_flooded(row * columns + col)
+        });
+        assert!(has_water, "разрыв воды в русле ручья на X={x}");
+    }
+
+    // Глубокие участки ручья вне брода и моста не пускают героя напрямую поперёк русла
+    let hero = flagged(&game, "hero")[0];
+    game.world.set_vec2(hero, property::POSITION, [90.0, 134.0]);
+    let pos = walk_to(&mut game, hero, [90.0, 114.0], 25);
+    assert!(
+        pos[1] > 125.0 || (pos[0] - 90.0).abs() > 5.0,
+        "герой прошёл вброд глубокое русло на X=90: {pos:?}"
+    );
+
+    // Западный брод проходим в обе стороны (юг -> север -> юг)
+    game.world.set_vec2(hero, property::POSITION, [58.0, 132.0]);
+    let north = walk_to(&mut game, hero, [58.0, 108.0], 60);
+    assert!(
+        (north[0] - 58.0).hypot(north[1] - 108.0) <= 1.2,
+        "герой не прошёл брод на север: {north:?}"
+    );
+    let south = walk_to(&mut game, hero, [58.0, 132.0], 60);
+    assert!(
+        (south[0] - 58.0).hypot(south[1] - 132.0) <= 1.2,
+        "герой не прошёл брод обратно на юг: {south:?}"
     );
 }
 

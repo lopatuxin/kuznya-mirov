@@ -32,6 +32,48 @@
       "Ложбина": "stamps/carding.json",
       "Русло": "stamps/onny.json"
     },
+    "materials": {
+      "grass": {
+        "size": 7,
+        "color": "materials/grass/color.jpg",
+        "normal": "materials/grass/normal.png",
+        "roughness": "materials/grass/roughness.jpg",
+        "height": "materials/grass/height.png",
+        "ao": "materials/grass/ao.jpg"
+      },
+      "road": {
+        "size": 6,
+        "color": "materials/road/color.jpg",
+        "normal": "materials/road/normal.png",
+        "roughness": "materials/road/roughness.jpg",
+        "height": "materials/road/height.png",
+        "ao": "materials/road/ao.jpg"
+      },
+      "pebble": {
+        "size": 4,
+        "color": "materials/pebble/color.jpg",
+        "normal": "materials/pebble/normal.png",
+        "roughness": "materials/pebble/roughness.jpg",
+        "height": "materials/pebble/height.png",
+        "ao": "materials/pebble/ao.jpg"
+      },
+      "river_sand": {
+        "size": 4.5,
+        "color": "materials/river_sand/color.jpg",
+        "normal": "materials/river_sand/normal.png",
+        "roughness": "materials/river_sand/roughness.jpg",
+        "height": "materials/river_sand/height.png",
+        "ao": "materials/river_sand/ao.jpg"
+      },
+      "river_clay": {
+        "size": 3.2,
+        "color": "materials/river_clay/color.jpg",
+        "normal": "materials/river_clay/normal.png",
+        "roughness": "materials/river_clay/roughness.jpg",
+        "height": "materials/river_clay/height.png",
+        "ao": "materials/river_clay/ao.jpg"
+      }
+    },
     "models": {
       "hero_base": {
         "path": "models/dobrynya_base.glb",
