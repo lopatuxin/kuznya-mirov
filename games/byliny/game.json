@@ -5,7 +5,10 @@
     "height": 260,
     "view_height": 18,
     "background": "#83886c",
-    "camera": { "pitch": 55, "projection": "orthographic" },
+    "camera": {
+      "pitch": 55,
+      "projection": "orthographic"
+    },
     "light": {
       "sun_from": 68,
       "sun_height": 34,
@@ -24,8 +27,12 @@
     "rules": "rules.json",
     "screens": "screens.json",
     "code": "code.lua",
-    "fonts": { "ui": "fonts/Rubik.ttf" },
-    "tables": { "encounters": "encounters.json" },
+    "fonts": {
+      "ui": "fonts/Rubik.ttf"
+    },
+    "tables": {
+      "encounters": "encounters.json"
+    },
     "stamps": {
       "Холм-отрог": "stamps/mynd.json",
       "Пологие холмы": "stamps/wenlock.json",
@@ -88,9 +95,15 @@
         "idle": "покой_нового_героя",
         "walk": "ходьба_нового_героя",
         "run": "бег_нового_героя",
-        "feet": ["mixamorig:LeftFoot", "mixamorig:RightFoot"],
+        "feet": [
+          "mixamorig:LeftFoot",
+          "mixamorig:RightFoot"
+        ],
         "spine": "mixamorig:Spine",
-        "hands": ["mixamorig:LeftHand", "mixamorig:RightHand"]
+        "hands": [
+          "mixamorig:LeftHand",
+          "mixamorig:RightHand"
+        ]
       },
       "palitsa": {
         "path": "models/palitsa.glb",
@@ -102,15 +115,55 @@
       },
       "kosovorotka": {
         "path": "models/kosovorotka.glb",
-        "hide": ["body_torso", "body_upper_arms", "body_forearms"]
+        "hide": [
+          "body_torso",
+          "body_upper_arms",
+          "body_forearms"
+        ]
       },
       "portki": {
         "path": "models/portki.glb",
-        "hide": ["body_pelvis", "body_thighs"]
+        "hide": [
+          "body_pelvis",
+          "body_thighs"
+        ]
       },
       "lapti": {
         "path": "models/lapti.glb",
-        "hide": ["body_calves", "body_feet"]
+        "hide": [
+          "body_calves",
+          "body_feet"
+        ]
+      },
+      "cliff_corner_01": {
+        "path": "models/cliff_corner_01.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "cliff_wall_wide_01": {
+        "path": "models/cliff_wall_wide_01.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "cliff_crag_tall_01": {
+        "path": "models/cliff_crag_tall_01.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "cliff_outcrop_slope_01": {
+        "path": "models/cliff_outcrop_slope_01.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "cliff_ledge_mid_01": {
+        "path": "models/cliff_ledge_mid_01.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "boulder_cluster_01": {
+        "path": "models/boulder_cluster_01.glb",
+        "solid": true,
+        "walkable": false
       }
     },
     "motions": "motions.json"

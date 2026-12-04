@@ -1,0 +1,118 @@
+{
+  "cliff_corner_01": {
+    "asset": "cliff_corner_01",
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\cliff_corner_01.glb",
+    "gate_warn": [],
+    "tris": 36344,
+    "size_blender": [
+      13.1618,
+      7.9678,
+      6.5834
+    ],
+    "lowest_gltf_y": 0.0,
+    "images": 8,
+    "extensions": [],
+    "tuft_clusters": 69,
+    "renders": {
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\cliffs\\work\\kit\\cliff_corner_01\\beauty_game.png",
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\cliffs\\work\\kit\\cliff_corner_01\\beauty_3q.png"
+    }
+  },
+  "cliff_wall_wide_01": {
+    "asset": "cliff_wall_wide_01",
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\cliff_wall_wide_01.glb",
+    "gate_warn": [
+      "1 coplanar overlap candidates (z-fighting)"
+    ],
+    "tris": 33328,
+    "size_blender": [
+      17.2413,
+      8.128,
+      6.8541
+    ],
+    "lowest_gltf_y": 0.0,
+    "images": 8,
+    "extensions": [],
+    "tuft_clusters": 46,
+    "renders": {
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\cliffs\\work\\kit\\cliff_wall_wide_01\\beauty_game.png",
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\cliffs\\work\\kit\\cliff_wall_wide_01\\beauty_3q.png"
+    }
+  },
+  "cliff_crag_tall_01": {
+    "asset": "cliff_crag_tall_01",
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\cliff_crag_tall_01.glb",
+    "gate_warn": [],
+    "tris": 27900,
+    "size_blender": [
+      11.3539,
+      9.1754,
+      7.8974
+    ],
+    "lowest_gltf_y": 0.0,
+    "images": 8,
+    "extensions": [],
+    "tuft_clusters": 27,
+    "renders": {
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\cliffs\\work\\kit\\cliff_crag_tall_01\\beauty_game.png",
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\cliffs\\work\\kit\\cliff_crag_tall_01\\beauty_3q.png"
+    }
+  },
+  "cliff_outcrop_slope_01": {
+    "asset": "cliff_outcrop_slope_01",
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\cliff_outcrop_slope_01.glb",
+    "gate_warn": [],
+    "tris": 16756,
+    "size_blender": [
+      11.8363,
+      6.7161,
+      4.7443
+    ],
+    "lowest_gltf_y": 0.0,
+    "images": 8,
+    "extensions": [],
+    "tuft_clusters": 32,
+    "renders": {
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\cliffs\\work\\kit\\cliff_outcrop_slope_01\\beauty_game.png",
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\cliffs\\work\\kit\\cliff_outcrop_slope_01\\beauty_3q.png"
+    }
+  },
+  "cliff_ledge_mid_01": {
+    "asset": "cliff_ledge_mid_01",
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\cliff_ledge_mid_01.glb",
+    "gate_warn": [],
+    "tris": 14456,
+    "size_blender": [
+      10.8932,
+      6.3029,
+      4.0326
+    ],
+    "lowest_gltf_y": 0.0,
+    "images": 8,
+    "extensions": [],
+    "tuft_clusters": 21,
+    "renders": {
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\cliffs\\work\\kit\\cliff_ledge_mid_01\\beauty_game.png",
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\cliffs\\work\\kit\\cliff_ledge_mid_01\\beauty_3q.png"
+    }
+  },
+  "boulder_cluster_01": {
+    "asset": "boulder_cluster_01",
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\boulder_cluster_01.glb",
+    "gate_warn": [],
+    "tris": 3970,
+    "size_blender": [
+      5.2422,
+      3.8413,
+      2.2259
+    ],
+    "lowest_gltf_y": 0.0,
+    "images": 6,
+    "extensions": [],
+    "tuft_clusters": 7,
+    "renders": {
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\cliffs\\work\\kit\\boulder_cluster_01\\beauty_game.png",
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\cliffs\\work\\kit\\boulder_cluster_01\\beauty_3q.png"
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -689,96 +689,63 @@ function sculptRiverBluffs(terrain, lift, dig) {
 }
 
 function sculptMountainCliffs(terrain, lift, dig) {
-  // Break up the uniform straight brush-stroke edges of the outer west/east mountain ridges and
-  // southern flanking hills into organic rocky spurs, buttresses, recessed gullies and stepped crag
-  // benches (C1-smooth, strictly clear of the river channel, walkable routes, farm terrace & chapel top).
+  // Reshape outer west, east, and SW/SE corner mountain slopes into calm, natural forested
+  // plateaus tucked cleanly behind the 3D modular cliff walls (preserving all river channels,
+  // bluffs, walkable routes, farm terrace, chapel hill, and outer elevation checks >= 3.5 m).
   const rows = terrain.heights.length;
   const cols = terrain.heights[0].length;
-
-  const snapBase = terrain.heights.map((row) => Float64Array.from(row));
-  const sampleBase = (x, y) => {
-    const gx = clamp(x * GRID_DENSITY, 0, cols - 1.001);
-    const gy = clamp(y * GRID_DENSITY, 0, rows - 1.001);
-    const ix = Math.floor(gx);
-    const iy = Math.floor(gy);
-    const fx = gx - ix;
-    const fy = gy - iy;
-    return (
-      (snapBase[iy][ix] * (1 - fx) + snapBase[iy][ix + 1] * fx) * (1 - fy) +
-      (snapBase[iy + 1][ix] * (1 - fx) + snapBase[iy + 1][ix + 1] * fx) * fy
-    );
-  };
 
   for (let r = 0; r < rows; r++) {
     const wy = r / GRID_DENSITY;
     for (let c = 0; c < cols; c++) {
       const wx = c / GRID_DENSITY;
+      const idx = r * cols + c;
+      const curFinal = terrain.heights[r][c] + lift[idx] - dig[idx];
 
-      // Only touch outer west & east mountain zones and southern corner flanks
-      const westZone = 1 - smoothstep(23, 33, wx);
-      const eastZone = smoothstep(187, 197, wx);
-      const swFlank = smoothstep(224, 240, wy) * (1 - smoothstep(68, 86, wx));
-      const seFlank = smoothstep(224, 240, wy) * smoothstep(134, 152, wx);
-      const sideWall = Math.max(westZone, eastZone);
-      const mountainMask = Math.max(sideWall, swFlank * 0.7, seFlank * 0.7);
-      if (mountainMask <= 0.001) continue;
-
-      // Stay well clear of the river channel & banks so water flow and river bluffs stay untouched
+      // Stay well clear of the river channel & clay river bluffs
       const cy = approxCreekCenterY(wx);
-      const riverClear = smoothstep(10.5, 19.5, Math.abs(wy - cy));
+      const riverClear = smoothstep(10.5, 22.0, Math.abs(wy - cy));
       if (riverClear <= 0.001) continue;
 
-      // Stay clear of chapel hill plateau (X 172..194, Y 132..152) and test points (30,165) & (190,165)
-      const chapelDist = Math.hypot((wx - 183) / 15, (wy - 142) / 13);
-      const chapelClear = smoothstep(0.85, 1.35, chapelDist);
+      // Stay well clear of chapel hill (183, 142) and farm terrace (52, 165)
+      const chapelDist = Math.hypot((wx - 183) / 16, (wy - 142) / 14);
+      const chapelClear = smoothstep(0.90, 1.45, chapelDist);
 
-      const effect = mountainMask * riverClear * chapelClear;
-      if (effect <= 0.001) continue;
+      // Organic contour undulation so the plateau rim follows natural canyon bays & spurs
+      const rimWave =
+        (fbm2d(wx * 0.045, wy * 0.045, 3109, 3) - 0.5) * 4.5 +
+        (fbm2d(wx * 0.11, wy * 0.11, 3203, 2) - 0.5) * 1.8;
 
-      // 1) Organic horizontal domain warp of the straight base cliff rim (protruding spurs & recessed gullies)
-      //    Keep warp bounded inward so ridges never block routes or open holes at test coords (8,50)/(8,180)/(212,50)/(212,180)
-      const rimBand = sideWall * smoothstep(4, 10, Math.min(wx, MAP_W - wx));
-      const warpX =
-        ((fbm2d(wx * 0.055, wy * 0.065, 3109, 3) - 0.5) * 6.8 +
-          (fbm2d(wx * 0.14, wy * 0.15, 3203, 2) - 0.5) * 2.4) *
-        rimBand *
-        riverClear;
-      const warpY =
-        ((fbm2d(wx * 0.06, wy * 0.06, 3313, 3) - 0.5) * 5.0) *
-        rimBand *
-        riverClear;
+      // West & East outer forest plateaus (calm ~4.6..5.2 m behind the 3D cliff faces)
+      const westPlateau = 1 - smoothstep(12.5, 22.5, wx + rimWave * 0.65);
+      const eastPlateau = smoothstep(197.5, 207.5, wx + rimWave * 0.65);
 
-      const origBase = snapBase[r][c];
-      const warpedBase = sampleBase(wx + warpX, wy + warpY);
-      // Light 5-tap blur on the warped ridge removes leftover sharp brush-edge creases
-      const blurW =
-        (warpedBase * 4 +
-          sampleBase(wx + warpX - 1.5, wy + warpY) +
-          sampleBase(wx + warpX + 1.5, wy + warpY) +
-          sampleBase(wx + warpX, wy + warpY - 1.5) +
-          sampleBase(wx + warpX, wy + warpY + 1.5)) /
-        8;
-      const smoothWarp = warpedBase * 0.45 + blurW * 0.55;
-      const blendedBase = origBase + (smoothWarp - origBase) * (0.84 * effect);
+      // SW & SE foreground corner backing terraces (stay clear of central road clearing X=78..142)
+      const swCorner = smoothstep(228, 245, wy + rimWave * 0.5) * (1 - smoothstep(48, 72, wx + rimWave * 0.5));
+      const seCorner = smoothstep(228, 245, wy + rimWave * 0.5) * smoothstep(148, 172, wx + rimWave * 0.5);
 
-      // 2) Add rocky crag ribs, terraced rock steps & irregular crest peaks on elevated rock mass
-      const idx = r * cols + c;
-      const curFinal = blendedBase + lift[idx] - dig[idx];
-      const highFactor = smoothstep(0.55, 2.6, curFinal);
+      // Pull down any leftover lumpy heightmap foothills spilling into the valley just in front of cliffs
+      const westZone = 1 - smoothstep(20, 32, wx);
+      const eastZone = smoothstep(188, 200, wx);
+      const southZone = smoothstep(222, 238, wy) * (1 - smoothstep(74, 86, wx) * (1 - smoothstep(134, 146, wx)));
+      const zoneMask = clamp(Math.max(westZone, eastZone, southZone), 0, 1) * riverClear * chapelClear;
+      if (zoneMask <= 0.001) continue;
 
-      // Stepped natural rock terraces (subtle sinusoidal shelf modulation by height)
-      const strataStep = Math.sin(curFinal * 2.0 + fbm2d(wx * 0.09, wy * 0.09, 3407, 2) * 3.2) * 0.16;
-      // Jagged rocky buttress ridges running down the cliff faces
-      const ridgeA = (fbm2d(wx * 0.08, wy * 0.065, 3511, 3) - 0.44) * 1.30;
-      const ridgeB = (fbm2d(wx * 0.20, wy * 0.20, 3607, 2) - 0.5) * 0.42;
-      const cragAdd = (strataStep + ridgeA + ridgeB) * highFactor * effect;
+      const plateauAmt = clamp(Math.max(westPlateau, eastPlateau, swCorner * 0.85, seCorner * 0.85), 0, 1);
+      const gentleRoll =
+        (fbm2d(wx * 0.04, wy * 0.04, 3407, 3) - 0.5) * 0.65 +
+        (fbm2d(wx * 0.12, wy * 0.12, 3511, 2) - 0.5) * 0.22;
 
-      // Never dig negative hollows on the mountains; preserve strong outer crest height
-      const nextBase = Math.max(origBase - 0.90 * effect, blendedBase + cragAdd);
-      const nextFinal = nextBase + lift[idx] - dig[idx];
-      if (nextFinal >= -0.25) {
-        terrain.heights[r][c] = Math.round(nextBase * 100) / 100;
-      }
+      // Valley edge floor right at the foot of the cliffs (~0.25..0.95 m depending on northness)
+      const northBase = smoothstep(210, 35, wy) * 0.65 + 0.18;
+      const targetPlateauH = 4.85 + gentleRoll;
+      const targetFinal = northBase * (1 - plateauAmt) + targetPlateauH * plateauAmt;
+
+      // Blend cleanly in the outer cliff corridor without disturbing inner valley slopes
+      const nextFinal = curFinal * (1 - zoneMask) + targetFinal * zoneMask;
+      const clampedFinal = Math.max(-0.25, nextFinal);
+      const newBase = clampedFinal - lift[idx] + dig[idx];
+      terrain.heights[r][c] = Math.round(newBase * 100) / 100;
     }
   }
 }
@@ -1003,6 +970,11 @@ async function buildTerrainAndMasks() {
     { cx: 110, cy: 52, rx: 8.5, ry: 5.0, strength: 0.80 },
   ];
 
+  const cliffFpPath = join(REPO, "art/byliny/environment/cliffs/cliff_footprints.json");
+  const cliffFootprints = existsSync(cliffFpPath)
+    ? JSON.parse(readFileSync(cliffFpPath, "utf8"))
+    : [];
+
   const roadMask = Buffer.alloc(MASK_W * MASK_H);
   const sandMask = Buffer.alloc(MASK_W * MASK_H);
   const pebbleMask = Buffer.alloc(MASK_W * MASK_H);
@@ -1159,46 +1131,10 @@ async function buildTerrainAndMasks() {
       pebbleMask[idx] = Math.round(clamp(pebbleVal, 0, 1) * 255);
       clayMask[idx] = Math.round(clamp(clayVal, 0, 1) * 255);
 
-      // --- Mountain cliff rock mask: solid monolithic bedrock strictly on steep mountain walls
-      //     (clean rim & foot transitions, zero speckled gravel rash on flat grass or gentle hills) ---
-      let rockVal = 0;
-      {
-        const rimWave = (fbm2d(wx * 0.06, wy * 0.06, 4111, 3) - 0.5) * 6.5
-          + (fbm2d(wx * 0.14, wy * 0.14, 4217, 2) - 0.5) * 2.5;
-
-        // Outer mountain walls (west & east ridges + steep SW/SE valley-mouth shoulders)
-        const westMt = 1 - smoothstep(26, 38, wx);
-        const eastMt = smoothstep(182, 194, wx);
-        const southShoulder = smoothstep(224, 240, wy) * (1 - smoothstep(82, 98, wx) * (1 - smoothstep(122, 138, wx)));
-        const outerMt = clamp(Math.max(westMt, eastMt, southShoulder), 0, 1);
-
-        if (outerMt > 0.01) {
-          // Clean solid cliff rock on genuinely steep mountain faces, tight break at rim and toe
-          const steepFace = smoothstep(16.0, 23.0, slopeDeg + rimWave);
-          // Keep flat grassy saddles/plateaus on mountain crests cleanly grassy
-          const flatTopTurf = smoothstep(3.2, 4.6, z)
-            * (1 - smoothstep(6.5, 13.5, slopeDeg + rimWave * 0.5));
-          // Keep low flat meadow foot cleanly grassy right up to the cliff base
-          const cliffRise = smoothstep(0.55, 1.35, z);
-          const outerRock = steepFace * cliffRise * (1 - flatTopTurf * 0.92);
-          rockVal = clamp(outerRock * outerMt, 0, 1);
-        }
-
-        // Keep clay river bluffs and river shoreline completely clean
-        if (clayVal > 0.06) {
-          rockVal *= 1 - smoothstep(0.06, 0.30, clayVal);
-        }
-        if (river.dist < 13.5) {
-          const riverDrop = 1 - smoothstep(6.5, 13.5, river.dist);
-          const lowBank = 1 - smoothstep(0.95, 2.3, z);
-          rockVal *= 1 - riverDrop * lowBank;
-        }
-        // Never cover dirt roads / footpaths with cliff rock
-        if (roadVal > 0.10) {
-          rockVal *= 1 - smoothstep(0.10, 0.45, roadVal);
-        }
-      }
-      rockMask[idx] = Math.round(clamp(rockVal, 0, 1) * 255);
+      // --- Mountain cliff rock mask: 0 now that real 3D Blender cliff models replace stretched
+      //     heightmap rock wallpaper — outer terrain stays clean mossy forest grass! ---
+      const rockVal = 0;
+      rockMask[idx] = 0;
 
       // --- Macro tint map (128 = 1.0 neutral) ---
       const northness = smoothstep(235, 30, wy);
@@ -1270,7 +1206,28 @@ async function buildTerrainAndMasks() {
       tg *= 1 - scorch * 0.22;
       tb *= 1 - scorch * 0.21;
 
-      const skyOcc = clamp(1 - creekShade * 0.10 - clayVal * 0.07 - woodDarken * 0.20 - rockVal * (1 - smoothstep(0.6, 2.6, z)) * 0.04, 0.62, 1);
+      // Soft contact shadow darkening along the foot of placed 3D cliff walls & boulders
+      let cliffContact = 0;
+      for (let k = 0; k < cliffFootprints.length; k++) {
+        const fp = cliffFootprints[k];
+        const dx = wx - fp.cx;
+        const dy = wy - fp.cy;
+        if (Math.abs(dx) > fp.padR || Math.abs(dy) > fp.padR) continue;
+        const lx = dx * fp.cos + dy * fp.sin;
+        const ly = -dx * fp.sin + dy * fp.cos;
+        const ex = Math.max(0, Math.abs(lx) - fp.hx);
+        const ey = Math.max(0, Math.abs(ly) - fp.hy);
+        const d = Math.hypot(ex, ey);
+        const s = (1 - smoothstep(0.0, fp.skirt, d)) * fp.strength;
+        if (s > cliffContact) cliffContact = s;
+      }
+      if (cliffContact > 0.005) {
+        tr *= 1 - cliffContact * 0.24;
+        tg *= 1 - cliffContact * 0.22;
+        tb *= 1 - cliffContact * 0.18;
+      }
+
+      const skyOcc = clamp(1 - creekShade * 0.10 - clayVal * 0.07 - woodDarken * 0.20 - cliffContact * 0.22, 0.56, 1);
 
       tintBuf[idx * 4] = clamp(Math.round(tr * 128), 64, 176);
       tintBuf[idx * 4 + 1] = clamp(Math.round(tg * 128), 64, 176);
