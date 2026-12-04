@@ -13,6 +13,7 @@
       "hut": true,
       "hp": 100,
       "max_hp": 100,
+      "hp_high": true,
       "spawn_timer": 0.25,
       "next_id": 1,
       "shake_time": 0,

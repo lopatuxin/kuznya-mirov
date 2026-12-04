@@ -3,27 +3,131 @@
   "world_elements": [
     {
       "kind": "bar",
-      "for": { "has": ["hut"] },
-      "anchor": "top",
-      "offset": [-1.4, 0.75],
-      "size": [3.2, 0.24],
-      "value": "hp",
-      "max": "max_hp",
-      "color": "#6ac445",
-      "back_color": "#2b1c12cc",
-      "trail_color": "#f3c14b"
-    },
-    {
-      "kind": "bar",
       "for": { "has": ["wolf", "show_bar"] },
       "anchor": "top",
       "offset": [0, -1.65],
-      "size": [1.35, 0.16],
+      "size": [1.5, 0.25],
       "value": "hp",
       "max": "max_hp",
-      "color": "#e04836",
-      "back_color": "#221818cc",
-      "trail_color": "#f5b041"
+      "image": "wolf_bar_fill",
+      "back_image": "wolf_bar_back",
+      "trail_image": "wolf_bar_trail"
+    },
+    {
+      "kind": "bar",
+      "for": { "has": ["hut", "hp_high"] },
+      "anchor": "top",
+      "offset": [-0.934, -0.222],
+      "size": [3.694, 0.597],
+      "value": "hp",
+      "max": "max_hp",
+      "image": "hut_bar_green",
+      "back_image": "hut_bar_back",
+      "trail_image": "hut_bar_trail"
+    },
+    {
+      "kind": "bar",
+      "for": { "has": ["hut", "hp_mid"] },
+      "anchor": "top",
+      "offset": [-0.934, -0.222],
+      "size": [3.694, 0.597],
+      "value": "hp",
+      "max": "max_hp",
+      "image": "hut_bar_amber",
+      "back_image": "hut_bar_back",
+      "trail_image": "hut_bar_trail"
+    },
+    {
+      "kind": "bar",
+      "for": { "has": ["hut", "hp_low"] },
+      "anchor": "top",
+      "offset": [-0.934, -0.222],
+      "size": [3.694, 0.597],
+      "value": "hp",
+      "max": "max_hp",
+      "image": "hut_bar_red",
+      "back_image": "hut_bar_back",
+      "trail_image": "hut_bar_trail"
+    },
+    {
+      "kind": "image",
+      "for": { "has": ["hut"] },
+      "anchor": "top",
+      "offset": [-1.4, -0.22],
+      "size": [5.1, 1.567],
+      "image": "hut_bar_frame"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["hut"] },
+      "anchor": "top",
+      "offset": [-0.938, -0.246],
+      "size": [3.4, 0.52],
+      "text": "{hp} / {max_hp}",
+      "font": "ui",
+      "font_size": 0.34,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["hut"] },
+      "anchor": "top",
+      "offset": [-0.886, -0.246],
+      "size": [3.4, 0.52],
+      "text": "{hp} / {max_hp}",
+      "font": "ui",
+      "font_size": 0.34,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["hut"] },
+      "anchor": "top",
+      "offset": [-0.938, -0.198],
+      "size": [3.4, 0.52],
+      "text": "{hp} / {max_hp}",
+      "font": "ui",
+      "font_size": 0.34,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["hut"] },
+      "anchor": "top",
+      "offset": [-0.886, -0.198],
+      "size": [3.4, 0.52],
+      "text": "{hp} / {max_hp}",
+      "font": "ui",
+      "font_size": 0.34,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["hut"] },
+      "anchor": "top",
+      "offset": [-0.912, -0.186],
+      "size": [3.4, 0.52],
+      "text": "{hp} / {max_hp}",
+      "font": "ui",
+      "font_size": 0.34,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["hut"] },
+      "anchor": "top",
+      "offset": [-0.912, -0.222],
+      "size": [3.4, 0.52],
+      "text": "{hp} / {max_hp}",
+      "font": "ui",
+      "font_size": 0.34,
+      "color": "#fff8e8",
+      "align": "center"
     }
   ],
   "screens": [

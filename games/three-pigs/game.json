@@ -16,7 +16,13 @@
     "rules": "rules.json",
     "screens": "screens.json",
     "code": "code.lua",
-    "fonts": {},
+    "fonts": {
+      "ui": {
+        "path": "fonts/Rubik.ttf",
+        "weight": 800,
+        "features": ["tnum"]
+      }
+    },
     "images": {
       "clearing_bg": { "path": "images/clearing_bg.png", "smooth": true },
       "doorstep": { "path": "images/doorstep.png", "smooth": true },
@@ -27,6 +33,15 @@
       "cauldron": { "path": "images/cauldron.png", "smooth": true },
       "stump": { "path": "images/stump.png", "smooth": true },
       "front_edge_right": { "path": "images/front_edge_right.png", "smooth": true },
+      "hut_bar_frame": { "path": "images/ui/hut_bar_frame.png", "smooth": true },
+      "hut_bar_back": { "path": "images/ui/hut_bar_back.png", "smooth": true },
+      "hut_bar_green": { "path": "images/ui/hut_bar_green.png", "slice": [1, 1, 2, 1], "smooth": true },
+      "hut_bar_amber": { "path": "images/ui/hut_bar_amber.png", "slice": [1, 1, 2, 1], "smooth": true },
+      "hut_bar_red": { "path": "images/ui/hut_bar_red.png", "slice": [1, 1, 2, 1], "smooth": true },
+      "hut_bar_trail": { "path": "images/ui/hut_bar_trail.png", "slice": [1, 1, 2, 1], "smooth": true },
+      "wolf_bar_back": { "path": "images/ui/wolf_bar_back.png", "slice": [7, 7, 7, 7], "smooth": true },
+      "wolf_bar_fill": { "path": "images/ui/wolf_bar_fill.png", "slice": [7, 7, 7, 7], "smooth": true },
+      "wolf_bar_trail": { "path": "images/ui/wolf_bar_trail.png", "slice": [7, 7, 7, 7], "smooth": true },
       "pig_shoot": {
         "path": "images/pig_shoot.png",
         "smooth": true,

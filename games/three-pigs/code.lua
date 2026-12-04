@@ -25,6 +25,13 @@ local function find_hut()
   return list[1]
 end
 
+local function sync_hut_hp_band(hut)
+  local ratio = hut.max_hp > 0 and (hut.hp / hut.max_hp) or 0
+  hut.hp_high = ratio > 0.55
+  hut.hp_mid = ratio > 0.25 and ratio <= 0.55
+  hut.hp_low = ratio <= 0.25
+end
+
 local function find_wolf_by_id(id)
   if id == nil or id <= 0 then
     return nil
@@ -119,6 +126,7 @@ function tick_hut(hut)
   if hut.hp <= 0 then
     hut.hp = hut.max_hp
   end
+  sync_hut_hp_band(hut)
 
   hut.spawn_timer = hut.spawn_timer - DT
   if hut.spawn_timer <= 0 then
@@ -185,6 +193,7 @@ function tick_wolf(wolf)
       if hut ~= nil then
         hut.hp = math.max(0, hut.hp - WOLF_DAMAGE)
         hut.shake_time = 0.16
+        sync_hut_hp_band(hut)
       end
     end
   end
