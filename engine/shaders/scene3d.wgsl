@@ -36,6 +36,8 @@ struct Globals3d {
     sky_light: vec4<f32>,
     // Вода: x — на какой глубине в клетках дна уже не видно, y — длина ряби в клетках, z — часы воды в секундах.
     water: vec4<f32>,
+    // Карта воды: xy — границы высоты глади, zw — обратный размер сцены.
+    water_bounds: vec4<f32>,
 };
 
 struct Covers {
@@ -60,20 +62,20 @@ const SLOPE_BAND: f32 = 5.0;
 
 // Вода: числа вида, их подбирают на глаз.
 // Толща пропускает `exp(−WATER_ABSORPTION × глубина / clarity)` света дна.
-const WATER_ABSORPTION: f32 = 3.0;
+const WATER_ABSORPTION: f32 = 2.6;
 // Отсвет неба по Шлику при взгляде по нормали и шероховатость блика солнца.
-const WATER_SKY_F0: f32 = 0.02;
-const WATER_ROUGHNESS: f32 = 0.08;
+const WATER_SKY_F0: f32 = 0.025;
+const WATER_ROUGHNESS: f32 = 0.17;
 // Небо в отсвете: у горизонта светлее своего цвета, к зениту гуще; доля ряби в свете толщи.
-const WATER_SKY_HORIZON: f32 = 1.5;
+const WATER_SKY_HORIZON: f32 = 1.45;
 const WATER_SKY_ZENITH: f32 = 0.8;
-const WATER_BODY_RIPPLE: f32 = 0.5;
+const WATER_BODY_RIPPLE: f32 = 0.36;
 // Мелкий слой ряби короче крупного в стольких раз; рябь гаснет, когда точка экрана больше этой доли её длины.
 const RIPPLE_FINE: f32 = 0.43;
 const RIPPLE_FADE_FROM: f32 = 0.25;
 const RIPPLE_FADE_TO: f32 = 0.5;
 // Уклон поверхности на единицу шума и секунд на цикл фазы течения (карта течения Valve).
-const RIPPLE_SLOPE: f32 = 0.3;
+const RIPPLE_SLOPE: f32 = 0.17;
 const FLOW_CYCLE: f32 = 1.6;
 // Рябь стоячей воды гонит ветер: куда и как быстро, в длинах слоя в секунду; слои идут накрест, чтобы узор не
 // повторялся. Скорость течения, ниже которой вода стоячая.
@@ -91,37 +93,40 @@ const STREAM_GAIN: f32 = 1.29;
 // То же для значения шума — по нему рисуется пена: соседние выборки по значению похожи сильнее, чем по уклону.
 const STREAM_VALUE_GAIN: f32 = 1.14;
 // На сколько длин шума в обе стороны по течению разнесены выборки ряби и пены на реке: так узор вытянут вдоль течения.
-const FLOW_STRETCH: f32 = 0.3;
+const FLOW_STRETCH: f32 = 0.52;
 // Пена: полоса у кромки глубиной долю `clarity`, пятно в долях длины ряби, дыхание в радианах в секунду, цвет.
-const FOAM_EDGE_DEPTH: f32 = 0.05;
-const FOAM_SCALE: f32 = 0.6;
+const FOAM_EDGE_DEPTH: f32 = 0.08;
+const FOAM_SCALE: f32 = 0.65;
 const FOAM_BREATH: f32 = 0.9;
 // Толщина нитей пены течения: насколько далеко от середины шума нить ещё светлая.
-const FOAM_LACE: f32 = 0.06;
+const FOAM_LACE: f32 = 0.055;
 // Узор пены гаснет, когда точка экрана — от первой до второй доли длины пятна; вдали пена ровная, густотой
 // `FOAM_FAR_BASE + FOAM_FAR_PER_FOAM × сила пены` — так в среднем густ узор вблизи.
 const FOAM_FADE_FROM: f32 = 0.1;
 const FOAM_FADE_TO: f32 = 0.3;
-const FOAM_FAR_BASE: f32 = 0.05;
-const FOAM_FAR_PER_FOAM: f32 = 0.25;
-const FOAM_COLOR: vec3<f32> = vec3<f32>(0.92, 0.95, 0.96);
+const FOAM_FAR_BASE: f32 = 0.04;
+const FOAM_FAR_PER_FOAM: f32 = 0.18;
+// Линейный цвет воздушной пены: мягкий прохладный серебристо-белый без неонового свечения поверх воды.
+const FOAM_COLOR: vec3<f32> = vec3<f32>(0.38, 0.43, 0.46);
 // Наибольшая плотность пены у кромки и пены течения.
-const FOAM_EDGE_STRENGTH: f32 = 0.35;
-const FOAM_FLOW_STRENGTH: f32 = 0.8;
+const FOAM_EDGE_STRENGTH: f32 = 0.24;
+const FOAM_FLOW_STRENGTH: f32 = 0.56;
 // Падающая вода между струями — такая доля пены.
-const FALL_FOAM_BASE: f32 = 0.75;
+const FALL_FOAM_BASE: f32 = 0.58;
 // Падающая вода тоньше такой доли `clarity` сходит на нет: тонкий край, облепивший скалу, не белеет.
 const FALL_EDGE: f32 = 0.08;
-// Падающая вода: от этого уклона глади вода начинает падать, на столько круче — падает целиком (середина — 45°);
-// полос на клетку поперёк и вдоль.
+// Падающая вода: от этого уклона глади вода начинает падать, на столько круче — падает целиком;
+// поперечный шаг пенных струй в клетках.
 const FALL_SLOPE: f32 = 0.6;
 const FALL_BAND: f32 = 0.8;
-const FALL_STREAKS_ACROSS: f32 = 4.0;
-const FALL_STREAKS_ALONG: f32 = 0.7;
+const FALL_STREAK_LENGTH: f32 = 0.28;
 // Мокрый берег: высота полосы над кромкой в долях `clarity`, во сколько раз темнее и во сколько раз глаже у кромки.
-const WET_BAND: f32 = 0.12;
-const WET_DARKEN: f32 = 0.6;
-const WET_ROUGHNESS: f32 = 0.5;
+const WET_BAND: f32 = 0.24;
+const WET_DARKEN: f32 = 0.50;
+const WET_ROUGHNESS: f32 = 0.42;
+const MODEL_WET_BAND: f32 = 0.28;
+const MODEL_WET_DARKEN: f32 = 0.46;
+const MODEL_WET_ROUGHNESS: f32 = 0.38;
 
 @group(0) @binding(0)
 var<uniform> globals: Globals3d;
@@ -152,6 +157,9 @@ var picture_depth: texture_depth_2d;
 // Глубина от солнца картин с `shadow: true`.
 @group(0) @binding(11)
 var picture_casters: texture_depth_2d;
+// Карта воды: r — высота глади, g — близость воды, b — воротник пены у камней, a — пенный шлейф по течению.
+@group(0) @binding(12)
+var water_map: texture_2d<f32>;
 
 // --- Цвет и кривая яркости ------------------------------------------------------------------
 
@@ -724,6 +732,20 @@ fn foam_noise(world: vec2<f32>, flow: vec2<f32>) -> f32 {
     return 0.5 + (mix(still, stream_noise(world, flow, foam_length, 5.0).x, moving) - 0.5) * blend_gain(moving);
 }
 
+// Длинные струи пены вдоль `along` без поворота координат вокруг начала сцены и без накопления сдвига фазы со
+// временем: четыре выборки `flowing_noise` вдоль течения вытягивают шум в ленты.
+fn streak_noise(world: vec2<f32>, flow: vec2<f32>, along: vec2<f32>, length_cells: f32, seed: f32) -> f32 {
+    let st = world / length_cells;
+    let drift = flow / length_cells;
+    let step_v = along * 0.65;
+    let s0 = flowing_noise(st - step_v * 1.5, drift, seed).x;
+    let s1 = flowing_noise(st - step_v * 0.5, drift, seed).x;
+    let s2 = flowing_noise(st + step_v * 0.5, drift, seed).x;
+    let s3 = flowing_noise(st + step_v * 1.5, drift, seed).x;
+    let mean = 0.25 * (s0 + s1 + s2 + s3);
+    return clamp(0.5 + (mean - 0.5) * 1.55, 0.0, 1.0);
+}
+
 // Вода: сквозь неё видно дно на долю `exp(−WATER_ABSORPTION × глубина / clarity)`, остальное — цвет толщи,
 // освещённый как матовая поверхность, с тенью. Поверх — отсвет неба по Шлику и блик солнца по нормали с рябью,
 // пена у кромки, на перекатах и в падающей воде. Выход — цвет, уже умноженный на свою долю
@@ -757,37 +779,80 @@ fn fs_water(in: WaterOutput) -> @location(0) vec4<f32> {
     let lit = finish(body);
     let specular = max(finish(body + sky_reflection + glint) - lit, vec3<f32>(0.0));
 
-    let pattern = foam_noise(in.world.xy, flow);
-    // Вдали узор пены мельче точки экрана и мерцал бы: нити и пятна сменяются ровной пеной той же густоты.
+    var contact = 0.0;
+    var wake = 0.0;
+    if (globals.water_bounds.y > globals.water_bounds.x) {
+        let wm = textureSampleLevel(
+            water_map,
+            atlas_sampler_linear,
+            in.world.xy * globals.water_bounds.zw,
+            0.0,
+        );
+        contact = wm.b;
+        wake = wm.a;
+    }
+
+    let speed = length(flow);
+    let moving = smoothstep(0.08, 0.35, speed);
     let foam_length = globals.water.y * FOAM_SCALE;
     let foam_far = smoothstep(FOAM_FADE_FROM * foam_length, FOAM_FADE_TO * foam_length, footprint);
+    var warped = in.world.xy;
+    var mod_pat = 0.0;
+    var streak_wisp = 0.0;
+    if (moving > 0.0) {
+        let warp_sample = stream_noise(in.world.xy, flow * 0.65, foam_length * 2.4, 17.0);
+        warped = in.world.xy + warp_sample.yz * (foam_length * 0.18) * moving;
+        mod_pat = stream_noise(in.world.xy * 0.55, flow * 0.45, foam_length * 2.6, 23.0).x;
+
+        // Вытянутые вдоль течения тонкие пенные струйки без поворота координат и накопления сдвига фазы.
+        let dir = flow / max(speed, 0.00001);
+        let streak_raw = streak_noise(warped, flow * 0.90, dir, foam_length * 0.78, 29.0);
+        streak_wisp = smoothstep(0.54, 0.86, streak_raw) * moving;
+    }
+    let pattern = foam_noise(warped, flow);
+    let fine_length = foam_length * 0.56;
+    let fine_still = value_noise((warped + vec2<f32>(3.1, -1.7)) / fine_length - WIND_FINE * globals.water.z).x;
+    var fine_pat = fine_still;
+    if (moving > 0.0) {
+        let fine_stream = stream_noise(warped + vec2<f32>(3.1, -1.7), flow * 1.12, fine_length, 11.0).x;
+        fine_pat = 0.5 + (mix(fine_still, fine_stream, moving) - 0.5) * blend_gain(moving);
+    }
+
     let breath = 0.5 + 0.5 * sin(globals.water.z * FOAM_BREATH + pattern * 6.2831853);
-    let edge = 1.0 - smoothstep(0.0, FOAM_EDGE_DEPTH * clarity, depth);
-    // На самой падающей воде пену рисуют струи; полоса у кромки и пятна течения — только у её подножия и на перекатах.
-    let edge_foam = FOAM_EDGE_STRENGTH * edge * (1.0 - fall) * (0.5 + 0.5 * mix(smoothstep(0.3, 0.85, pattern * 0.6 + breath * 0.5), 0.5, foam_far));
-    // Пена течения — тонкие нити по линиям шума, как кружево на перекате; сплошные пятна — только где её больше всего.
-    let lace = 1.0 - smoothstep(0.0, FOAM_LACE * (0.5 + in.data.w), abs(pattern - 0.5));
-    let patches = smoothstep(0.62, 0.85, pattern) * in.data.w;
-    // Вдали — средняя густота узора при этой силе пены, чтобы бахрома ниже переката издали не светлела.
-    let woven = mix(max(lace, patches), FOAM_FAR_BASE + FOAM_FAR_PER_FOAM * in.data.w, foam_far);
-    let flow_foam = FOAM_FLOW_STRENGTH * in.data.w * (1.0 - fall) * woven;
-    // Струи — по течению: оно плавно меняется от точки к точке, а наклон глади скачет на каждом треугольнике уступа.
-    let fall_speed = length(flow);
-    let down = select(normalize(base_normal.xy + vec2<f32>(0.00001, 0.0)), flow / max(fall_speed, 0.00001), fall_speed > 0.01);
-    let across = vec2<f32>(-down.y, down.x);
-    let streak = value_noise(vec2<f32>(
-        dot(in.world.xy, across) * FALL_STREAKS_ACROSS,
-        (dot(in.world.xy, down) - length(flow) * globals.water.z) * FALL_STREAKS_ALONG,
-    )).x;
-    let fall_foam = fall * smoothstep(0.0, FALL_EDGE * clarity, depth) * mix(FALL_FOAM_BASE, 1.0, smoothstep(0.4, 0.8, streak));
-    let foam = clamp(max(edge_foam, max(flow_foam, fall_foam)), 0.0, 1.0);
+    let edge_hi = max(FOAM_EDGE_DEPTH * clarity, 0.002);
+    let edge = smoothstep(0.0, edge_hi * 0.38, depth) * (1.0 - smoothstep(edge_hi * 0.30, edge_hi, depth));
+    let edge_strength = mix(FOAM_EDGE_STRENGTH * 0.75, FOAM_EDGE_STRENGTH * 1.05, moving);
+    let edge_foam = edge_strength * edge * (1.0 - fall) * (0.35 + 0.65 * mix(smoothstep(0.36, 0.86, fine_pat * 0.65 + breath * 0.45), 0.45, foam_far));
+
+    let curr_mask = moving * (1.0 - fall) * smoothstep(0.05, 0.20, depth) * smoothstep(0.32, 0.76, mod_pat);
+    let current_foam = 0.20 * curr_mask * mix(streak_wisp * (0.55 + 0.45 * fine_pat), 0.05, foam_far);
+
+    let turbulence = clamp(in.data.w * 0.85 + wake * 0.70 + contact * 0.48, 0.0, 1.0);
+    let soft_mist = smoothstep(0.42 - 0.16 * turbulence, 0.86 - 0.12 * turbulence, pattern * 0.50 + fine_pat * 0.35 + streak_wisp * 0.25);
+    let wispy_lace = (1.0 - smoothstep(0.0, FOAM_LACE * (0.65 + 0.85 * turbulence), abs(pattern - 0.5))) * (0.35 + 0.65 * streak_wisp) * 0.62;
+    let rock_rim = contact * smoothstep(0.40, 0.82, fine_pat * 0.70 + pattern * 0.35);
+    let woven = mix(max(max(soft_mist * (0.55 + 0.45 * turbulence), wispy_lace), rock_rim), FOAM_FAR_BASE + FOAM_FAR_PER_FOAM * turbulence, foam_far);
+    let flow_foam = FOAM_FLOW_STRENGTH * max(turbulence, contact * 0.68) * (1.0 - fall) * woven;
+
+    var fall_foam = 0.0;
+    if (fall > 0.0) {
+        let down = select(normalize(base_normal.xy + vec2<f32>(0.00001, 0.0)), flow / max(speed, 0.00001), speed > 0.01);
+        let fall_flow = select(down * max(speed, 0.4), flow, speed > 0.01);
+        let streak_a = streak_noise(in.world.xy, fall_flow, down, FALL_STREAK_LENGTH, 37.0);
+        let streak_b = streak_noise(in.world.xy, fall_flow * 1.25, down, FALL_STREAK_LENGTH * 0.55, 43.0);
+        let streak = mix(smoothstep(0.32, 0.78, streak_a * 0.65 + streak_b * 0.35), 0.5, foam_far);
+        fall_foam = fall * smoothstep(0.0, FALL_EDGE * clarity, depth) * mix(FALL_FOAM_BASE, 0.94, streak);
+    }
+    let river_foam = min(max(max(edge_foam, current_foam), flow_foam), 0.78);
+    let foam = clamp(max(river_foam, fall_foam), 0.0, 0.94);
 
     // Пена падающей воды освещена как ровная: иначе каждый треугольник уступа светится по-своему.
     let foam_normal = normalize(mix(base_normal, vec3<f32>(0.0, 0.0, 1.0), fall));
     let foam_color = finish(shade_matte(FOAM_COLOR, in.world, foam_normal, visible));
-    // На падающей воде отсвета и блика нет: их грани уступа дробят на осколки.
-    let rgb = lit * ((1.0 - clear) * (1.0 - foam)) + foam_color * foam + specular * (1.0 - fall);
-    return vec4<f32>(rgb, 1.0 - clear * (1.0 - foam));
+    // На падающей воде и поверх матовой пены блика и отражения воды нет — иначе пена «светится» белым.
+    let shore_alpha = smoothstep(0.0, 0.028, depth);
+    let rgb = lit * ((1.0 - clear) * (1.0 - foam)) + foam_color * foam + specular * (1.0 - fall) * (1.0 - foam);
+    return vec4<f32>(rgb * shore_alpha, (1.0 - clear * (1.0 - foam)) * shore_alpha);
 }
 
 // --- Фигуры ---------------------------------------------------------------------------------
@@ -1315,7 +1380,24 @@ fn model_point(in: ModelOutput) -> vec4<f32> {
     if (model_material.alpha.z > 0.5) {
         return vec4<f32>(picture_color(albedo, visible), alpha);
     }
-    return vec4<f32>(finish(shade_pbr(albedo, metallic, roughness, ao, in.world, normal, visible)), alpha);
+    var final_albedo = albedo;
+    var final_roughness = roughness;
+    if (globals.water_bounds.y > globals.water_bounds.x) {
+        let wm = textureSampleLevel(
+            water_map,
+            atlas_sampler_linear,
+            in.world.xy * globals.water_bounds.zw,
+            0.0,
+        );
+        if (wm.g > 0.02) {
+            let water_z = mix(globals.water_bounds.x, globals.water_bounds.y, wm.r);
+            let wobble = (value_noise(in.world.xy * 2.4).x - 0.5) * 0.09;
+            let wet = wm.g * clamp(1.0 - (in.world.z - (water_z + wobble)) / (MODEL_WET_BAND * globals.water.x), 0.0, 1.0);
+            final_albedo *= mix(1.0, MODEL_WET_DARKEN, wet);
+            final_roughness = mix(final_roughness, min(final_roughness, max(0.22, final_roughness * MODEL_WET_ROUGHNESS)), wet);
+        }
+    }
+    return vec4<f32>(finish(shade_pbr(final_albedo, metallic, final_roughness, ao, in.world, normal, visible)), alpha);
 }
 
 // «Здания», срез: у точки экрана свой шум от 0 до 1, одинаковый у обеих моделей. Основная модель отдаёт срезу точки, где

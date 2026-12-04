@@ -18,6 +18,7 @@ use super::gpu_models::{self, ModelsFrame, ModelsGpu};
 use super::materials::{self, COVER_TABLE_LEN, Relief};
 use super::relief::TerrainMesh;
 use super::scene3d::SHADOW_MAP_SIZE;
+use super::water_map::WaterMap;
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
@@ -38,6 +39,8 @@ pub struct Globals3d {
     pub sky_light: [f32; 4],
     /// x — на какой глубине в клетках дна уже не видно, y — длина ряби в клетках, z — часы воды в секундах.
     pub water: [f32; 4],
+    /// Границы высоты глади `[z_min, z_max, 1/width, 1/height]` для карты воды.
+    pub water_bounds: [f32; 4],
 }
 
 /// Одна фигура кадра: `placement` — середина на земле и косинус с синусом поворота, `dims` —
@@ -67,7 +70,7 @@ pub struct GroundVertex {
 }
 
 // Раскладки, которые читает `scene3d.wgsl`: уникальный размер в байтах и смещения атрибутов ниже.
-const _: () = assert!(std::mem::size_of::<Globals3d>() == 240);
+const _: () = assert!(std::mem::size_of::<Globals3d>() == 256);
 const _: () = assert!(std::mem::size_of::<ShapeInstance>() == 48);
 const _: () = assert!(std::mem::size_of::<GroundVertex>() == 76);
 
@@ -77,6 +80,7 @@ const _: () = assert!(std::mem::size_of::<GroundVertex>() == 76);
 pub struct Scene3dFrame<'a> {
     pub globals: Globals3d,
     pub terrain: Option<&'a TerrainMesh>,
+    pub water_map: Option<&'a WaterMap>,
     pub ground: &'a [GroundVertex],
     pub shapes: [&'a [ShapeInstance]; 4],
     /// Объекты моделей игры, куски дорог и перекрёстки, порядок объектов с частью `BLEND`.
@@ -95,11 +99,17 @@ pub struct Scene3d {
     picture_shadow_view: wgpu::TextureView,
     /// Глубина от солнца картин с `shadow: true`: их тени ложатся на всё, кроме таких же картин.
     picture_caster_view: wgpu::TextureView,
+    shadow_sampler: wgpu::Sampler,
     depth_view: wgpu::TextureView,
     depth_size: [u32; 2],
+    water_map_texture: wgpu::Texture,
+    water_map_view: wgpu::TextureView,
+    water_map_size: [u32; 2],
+    water_map_key: Option<u64>,
     globals_buffer: wgpu::Buffer,
     shadow_bind_group: wgpu::BindGroup,
     picture_shadow_bind_group: wgpu::BindGroup,
+    main_layout: wgpu::BindGroupLayout,
     main_bind_group: wgpu::BindGroup,
     shadow_pipeline: wgpu::RenderPipeline,
     picture_shadow_pipeline: wgpu::RenderPipeline,
@@ -390,6 +400,99 @@ struct TerrainBuffer {
     total: u32,
 }
 
+fn water_map_texture(device: &wgpu::Device, size: [u32; 2]) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("water_map"),
+        size: wgpu::Extent3d {
+            width: size[0].max(1),
+            height: size[1].max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    (texture, view)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_main_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    globals_buffer: &wgpu::Buffer,
+    atlas_view: &wgpu::TextureView,
+    atlas_sampler: &wgpu::Sampler,
+    shadow_view: &wgpu::TextureView,
+    shadow_sampler: &wgpu::Sampler,
+    materials: &MaterialGpu,
+    picture_shadow_view: &wgpu::TextureView,
+    picture_caster_view: &wgpu::TextureView,
+    water_map_view: &wgpu::TextureView,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("scene3d_bind_group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: globals_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(atlas_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(atlas_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(shadow_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(shadow_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: materials.covers.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::TextureView(&materials.colors),
+            },
+            wgpu::BindGroupEntry {
+                binding: 7,
+                resource: wgpu::BindingResource::TextureView(&materials.data),
+            },
+            wgpu::BindGroupEntry {
+                binding: 8,
+                resource: wgpu::BindingResource::TextureView(&materials.masks),
+            },
+            wgpu::BindGroupEntry {
+                binding: 9,
+                resource: wgpu::BindingResource::Sampler(&materials.sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 10,
+                resource: wgpu::BindingResource::TextureView(picture_shadow_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 11,
+                resource: wgpu::BindingResource::TextureView(picture_caster_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 12,
+                resource: wgpu::BindingResource::TextureView(water_map_view),
+            },
+        ],
+    })
+}
+
 fn depth_texture_view(
     device: &wgpu::Device,
     size: [u32; 2],
@@ -627,6 +730,8 @@ impl Scene3d {
         let picture_caster_view =
             depth_texture_view(device, [SHADOW_MAP_SIZE; 2], "picture_caster_map", true);
         let depth_view = depth_texture_view(device, surface_size, "scene_depth", false);
+        let water_map_size = [1, 1];
+        let (water_map_texture, water_map_view) = water_map_texture(device, water_map_size);
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("shadow_sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -744,6 +849,15 @@ impl Scene3d {
                         multisampled: false,
                     },
                 ),
+                layout_entry(
+                    12,
+                    wgpu::ShaderStages::FRAGMENT,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
             ],
         });
 
@@ -773,60 +887,19 @@ impl Scene3d {
                 },
             ],
         });
-        let main_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scene3d_bind_group"),
-            layout: &main_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: globals_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(atlas_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(atlas_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&shadow_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: materials.covers.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(&materials.colors),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::TextureView(&materials.data),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: wgpu::BindingResource::TextureView(&materials.masks),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 9,
-                    resource: wgpu::BindingResource::Sampler(&materials.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 10,
-                    resource: wgpu::BindingResource::TextureView(&picture_shadow_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 11,
-                    resource: wgpu::BindingResource::TextureView(&picture_caster_view),
-                },
-            ],
-        });
+        let main_bind_group = build_main_bind_group(
+            device,
+            &main_layout,
+            &globals_buffer,
+            atlas_view,
+            atlas_sampler,
+            &shadow_view,
+            &shadow_sampler,
+            materials,
+            &picture_shadow_view,
+            &picture_caster_view,
+            &water_map_view,
+        );
 
         let shadow_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1304,11 +1377,17 @@ impl Scene3d {
             shadow_view,
             picture_shadow_view,
             picture_caster_view,
+            shadow_sampler,
             depth_view,
             depth_size: surface_size,
+            water_map_texture,
+            water_map_view,
+            water_map_size,
+            water_map_key: None,
             globals_buffer,
             shadow_bind_group,
             picture_shadow_bind_group,
+            main_layout,
             main_bind_group,
             shadow_pipeline,
             picture_shadow_pipeline,
@@ -1359,11 +1438,15 @@ impl Scene3d {
     }
 
     /// Пишет данные кадра в буферы, при нужде увеличивая их.
+    #[allow(clippy::too_many_arguments)]
     pub fn upload(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         surface_size: [u32; 2],
+        atlas_view: &wgpu::TextureView,
+        atlas_sampler: &wgpu::Sampler,
+        materials: &MaterialGpu,
         frame: &Scene3dFrame<'_>,
     ) {
         self.fit_depth(device, surface_size);
@@ -1401,6 +1484,95 @@ impl Scene3d {
         }
 
         self.sync_terrain(device, queue, frame.terrain);
+        self.sync_water_map(
+            device,
+            queue,
+            atlas_view,
+            atlas_sampler,
+            materials,
+            frame.water_map,
+        );
+    }
+
+    fn resize_water_map(
+        &mut self,
+        device: &wgpu::Device,
+        target_size: [u32; 2],
+        atlas_view: &wgpu::TextureView,
+        atlas_sampler: &wgpu::Sampler,
+        materials: &MaterialGpu,
+    ) {
+        if self.water_map_size == target_size {
+            return;
+        }
+        let (texture, view) = water_map_texture(device, target_size);
+        self.water_map_texture = texture;
+        self.water_map_view = view;
+        self.water_map_size = target_size;
+        self.main_bind_group = build_main_bind_group(
+            device,
+            &self.main_layout,
+            &self.globals_buffer,
+            atlas_view,
+            atlas_sampler,
+            &self.shadow_view,
+            &self.shadow_sampler,
+            materials,
+            &self.picture_shadow_view,
+            &self.picture_caster_view,
+            &self.water_map_view,
+        );
+    }
+
+    fn sync_water_map(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        atlas_view: &wgpu::TextureView,
+        atlas_sampler: &wgpu::Sampler,
+        materials: &MaterialGpu,
+        water_map: Option<&WaterMap>,
+    ) {
+        let Some(map) = water_map else {
+            if self.water_map_key.take().is_some() {
+                self.resize_water_map(device, [1, 1], atlas_view, atlas_sampler, materials);
+                queue.write_texture(
+                    self.water_map_texture.as_image_copy(),
+                    &[0, 0, 0, 0],
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(4),
+                        rows_per_image: Some(1),
+                    },
+                    wgpu::Extent3d {
+                        width: 1,
+                        height: 1,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+            return;
+        };
+        let target_size = [map.width, map.height];
+        if self.water_map_key == Some(map.key) && self.water_map_size == target_size {
+            return;
+        }
+        self.resize_water_map(device, target_size, atlas_view, atlas_sampler, materials);
+        queue.write_texture(
+            self.water_map_texture.as_image_copy(),
+            &map.pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(map.width * 4),
+                rows_per_image: Some(map.height),
+            },
+            wgpu::Extent3d {
+                width: map.width,
+                height: map.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.water_map_key = Some(map.key);
     }
 
     /// Держит в буфере сетку `mesh`: пишет её заново, только когда сменился номер; при том же числе

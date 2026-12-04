@@ -1254,7 +1254,15 @@ impl Renderer {
                 size,
             )
         });
-        scene3d.upload(&self.device, &self.queue, size, frame);
+        scene3d.upload(
+            &self.device,
+            &self.queue,
+            size,
+            &atlas_view,
+            &self.linear_sampler,
+            &self.materials,
+            frame,
+        );
         self.models.upload(&self.device, &self.queue, &frame.models);
 
         let Some(surface_texture) = self.acquire_frame()? else {

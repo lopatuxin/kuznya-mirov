@@ -2,6 +2,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  buildDenseCenterline,
+  cascadeIntensityAtX,
+  meanderCenterY,
+  queryMeander,
+  riverSurfaceAtX,
+} from "./river_spline.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../../../..");
@@ -335,11 +342,19 @@ async function buildMaterial(rawPath, outDir, opts) {
 async function buildPebbleMaterial(rawPath, outDir, opts) {
   // Dome-based 3D height & normal builder for painted river pebbles so dark slate stones AND pale stones
   // both pop as convex rounded pebbles with deep crevices and crisp height-blending over river sand.
-  const seamless = await prepareSeamlessRgb(rawPath, opts);
+  // Classify stones vs crevices/sand on unscaled RGB, then apply opts.colorScale to the output albedo.
+  const seamlessUnscaled = await prepareSeamlessRgb(rawPath, {
+    ...opts,
+    colorScale: [1, 1, 1],
+  });
   const n = MAT_SIZE * MAT_SIZE;
   const sLum = new Float32Array(n);
   for (let i = 0; i < n; i++) {
-    sLum[i] = (0.299 * seamless[i * 3] + 0.587 * seamless[i * 3 + 1] + 0.114 * seamless[i * 3 + 2]) / 255;
+    sLum[i] =
+      (0.299 * seamlessUnscaled[i * 3] +
+        0.587 * seamlessUnscaled[i * 3 + 1] +
+        0.114 * seamlessUnscaled[i * 3 + 2]) /
+      255;
   }
   const medLum = boxBlurPeriodic(sLum, MAT_SIZE, 16);
   const wideLum = boxBlurPeriodic(sLum, MAT_SIZE, 48);
@@ -347,15 +362,23 @@ async function buildPebbleMaterial(rawPath, outDir, opts) {
   // Detect dark stone-edge crevices and flat damp sand background (keep mossy spots on stone tops convex)
   const isBackground = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    const r = seamless[i * 3] / 255;
-    const g = seamless[i * 3 + 1] / 255;
-    const b = seamless[i * 3 + 2] / 255;
+    const r = seamlessUnscaled[i * 3] / 255;
+    const g = seamlessUnscaled[i * 3 + 1] / 255;
+    const b = seamlessUnscaled[i * 3 + 2] / 255;
     const l = sLum[i];
     const isCrevice = l < 0.255 || l < medLum[i] - 0.062;
     const sandDist = Math.hypot(r - 0.375, g - 0.355, b - 0.312);
     const isSand = sandDist < 0.046 && l < 0.41 && Math.abs(l - medLum[i]) < 0.036;
     if (isCrevice || isSand) {
       isBackground[i] = 1;
+    }
+  }
+
+  const scale = opts.colorScale || [1, 1, 1];
+  const seamless = Buffer.alloc(seamlessUnscaled.length);
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < 3; c++) {
+      seamless[i * 3 + c] = clamp(Math.round(seamlessUnscaled[i * 3 + c] * scale[c]), 0, 255);
     }
   }
 
@@ -477,213 +500,165 @@ function sampleFlatGrid(grid, cols, rows, x, y) {
   return (h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy;
 }
 
-function riverSurfaceAtX(x) {
-  if (x <= 46) return -0.24 - 0.03 * (x / 46);
-  if (x <= 64) return -0.27 - 0.02 * ((x - 46) / 18);
-  if (x <= 66) return -0.29 - 0.01 * ((x - 64) / 2);
-  if (x <= 69) return -0.30 - 0.07 * ((x - 66) / 3);
-  if (x <= 74) return -0.37 - 0.015 * ((x - 69) / 5);
-  if (x <= 135) return -0.385 - 0.025 * ((x - 74) / 61);
-  return -0.41 - 0.04 * ((x - 135) / (MAP_W - 135));
-}
-
-function riverWidthAtX(x) {
-  // Wide enough that the sculpted terrain valley — never an artificial straight ribbon clip —
-  // defines 100% of the water's organic shoreline.
-  if (x >= 46 && x <= 72) return 20.0;
-  return 18.0;
-}
-
-function smoothFordSill(terrain, lift, dig) {
-  const rows = terrain.heights.length;
-  const cols = terrain.heights[0].length;
-  const fordCenterY = (x) => 115.0 + ((x - 45) / 25) * 8.5;
-
-  for (let r = 0; r < rows; r++) {
-    const wy = r / GRID_DENSITY;
-    if (wy < 110 || wy > 130) continue;
-    for (let c = 0; c < cols; c++) {
-      const wx = c / GRID_DENSITY;
-      if (wx < 45 || wx > 71) continue;
-
-      const idx = r * cols + c;
-      const curFinal = terrain.heights[r][c] + lift[idx] - dig[idx];
-      const cy = fordCenterY(wx);
-      const bankWobble = (fbm2d(wx * 0.16, wy * 0.16, 2441, 2) - 0.5) * 2.2;
-      const dy = Math.abs(wy - cy) + bankWobble * smoothstep(1.8, 4.0, Math.abs(wy - cy));
-
-      const bankFade = 1 - smoothstep(2.2, 5.8, dy);
-      if (bankFade <= 0) continue;
-
-      const xBlend = smoothstep(45, 48, wx) * (1 - smoothstep(68, 71, wx));
-      if (xBlend <= 0) continue;
-
-      const fordCore = smoothstep(52, 55, wx) * (1 - smoothstep(62, 65, wx));
-      const floorZ = -0.41 * (1 - fordCore) + -0.38 * fordCore;
-      const digAmount = Math.max(0, curFinal - floorZ) * bankFade * xBlend;
-      if (digAmount > 0.002) {
-        const blendedFinal = curFinal - digAmount;
-        const newBase = blendedFinal - lift[idx] + dig[idx];
-        terrain.heights[r][c] = Math.round(newBase * 100) / 100;
-      }
-    }
-  }
-}
-
 function approxCreekCenterY(x) {
-  const anchors = [
-    [0, 100.0],
-    [15, 102.5],
-    [30, 107.5],
-    [45, 115.0],
-    [60, 119.5],
-    [75, 123.5],
-    [95, 125.5],
-    [120, 125.5],
-    [140, 124.0],
-    [160, 120.0],
-    [180, 113.5],
-    [200, 105.0],
-    [220, 99.0],
-  ];
-  for (let i = 0; i < anchors.length - 1; i++) {
-    const [x0, y0] = anchors[i];
-    const [x1, y1] = anchors[i + 1];
-    if (x <= x1) {
-      const t = clamp((x - x0) / (x1 - x0), 0, 1);
-      return y0 + (y1 - y0) * t;
-    }
-  }
-  return 99.0;
+  return meanderCenterY(x);
 }
 
-function sculptRiverBluffs(terrain, lift, dig) {
-  // Sculpt organic meandering shorelines and naturally eroded, segmented undercut river bluffs:
-  // 1) Meandering bank undulation breaks ruler-straight channel edges into coves and sand spits.
-  // 2) Segmented bluffs (human-scale 1.0-1.5 m above water, broad 16-20 m terrace back-slopes,
-  //    eroded slumped notches and jagged protruding lips) replace artificial uniform dikes,
-  //    while keeping all routes, bridge ramps, ford floor, and test elevations intact.
+function sculptMeanderingRiver(terrain, lift, dig, dense) {
+  // Fully C1-smooth meandering forest-stream terrain builder (zero grid staircases):
+  // 1) Smoothly fills leftover hollows of the old straight trench outside the new winding channel
+  //    so no detached puddles or fat straight pools appear.
+  // 2) Carves the bold meandering rocky channel with organic varying half-width, stepped cascade
+  //    chutes, deep benchmark pools, gentle walkable gravel ford ramps (X=52..65), and clean bridge
+  //    clearance (X=114..126) so no bank earth pokes through the wooden bridge deck.
+  // 3) Raises rugged, irregular eroded earthy banks (0.75-1.30 m rise on outer bends) tapering
+  //    smoothly back into the meadow, preserving every elevation & route check in byliny_game.rs.
   const rows = terrain.heights.length;
   const cols = terrain.heights[0].length;
 
-  const bluffs = [
-    // 1. West ravine north bluff (facing camera directly)
-    { x0: 8, x1: 43, fadeIn: 6, fadeOut: 7, side: -1, edgeDist: 3.3, crestDist: 5.2, tailDist: 18.0, height: 1.15, notchX: 26, notchW: 4.5, notchDepth: 0.80 },
-    // 2. Central north clay bluff between ford and bridge (deep washout draw breaks it into two organic ledges)
-    { x0: 74, x1: 107, fadeIn: 5, fadeOut: 6, side: -1, edgeDist: 3.1, crestDist: 5.0, tailDist: 17.5, height: 0.96, notchX: 90, notchW: 4.5, notchDepth: 0.86 },
-    // 3. South undercut bluff below the chapel hill (east of bridge, blends into hill toe north of Y=135)
-    { x0: 144, x1: 180, fadeIn: 6, fadeOut: 7, side: 1, edgeDist: 3.2, crestDist: 5.1, tailDist: 14.5, height: 0.88, notchX: 163, notchW: 4.5, notchDepth: 0.78 },
-    // 4. Far east north bluff leading into the eastern ravine (facing camera directly)
-    { x0: 174, x1: 216, fadeIn: 7, fadeOut: 4, side: -1, edgeDist: 3.2, crestDist: 5.1, tailDist: 18.0, height: 1.25, notchX: 196, notchW: 5.0, notchDepth: 0.76 },
-  ];
-
-  // Pass 1: C1-smooth organic shoreline undulation (zero hard clamps or thresholds)
   for (let r = 0; r < rows; r++) {
     const wy = r / GRID_DENSITY;
-    if (wy < 92 || wy > 136) continue;
-    const safeY = smoothstep(92, 95, wy) * (1 - smoothstep(133, 136, wy));
+    if (wy < 88 || wy > 138) continue;
+    const safeY = smoothstep(90.5, 94.0, wy) * (1 - smoothstep(133.5, 137.0, wy));
     if (safeY <= 0.001) continue;
+
     for (let c = 0; c < cols; c++) {
       const wx = c / GRID_DENSITY;
-      if (wx < 8 || wx > 212) continue;
-
-      // Stay clear of ford floor (45..70) and bridge approaches (111..131)
-      const awayFord = 1 - smoothstep(43, 47, wx) * (1 - smoothstep(69, 73, wx));
-      const awayBridge = 1 - smoothstep(109, 113, wx) * (1 - smoothstep(128, 132, wx));
-      const safeX = awayFord * awayBridge * smoothstep(8, 12, wx) * (1 - smoothstep(208, 212, wx));
-      if (safeX <= 0.001) continue;
-
-      const cy = approxCreekCenterY(wx);
-      const absDy = Math.abs(wy - cy);
-      if (absDy < 3.1 || absDy > 9.8) continue;
-
-      const idx = r * cols + c;
-      const curFinal = terrain.heights[r][c] + lift[idx] - dig[idx];
-      const surf = riverSurfaceAtX(wx);
-      const above = curFinal - surf;
-      if (above < -0.35 || above > 0.58) continue;
-
-      // Starts smoothly at absDy = 3.1 and tapers out by 6.0 so shoreline curves gently without
-      // digging detached puddles back behind the bank
-      const shoreBand = smoothstep(3.1, 4.3, absDy) * (1 - smoothstep(4.8, 6.2, absDy));
-      const heightBand = smoothstep(-0.32, -0.04, above) * (1 - smoothstep(0.20, 0.48, above));
-      const wave =
-        (fbm2d(wx * 0.095, wy * 0.095, 2111, 3) - 0.5) * 0.34 +
-        (fbm2d(wx * 0.24, wy * 0.24, 2221, 2) - 0.5) * 0.12;
-      const delta = wave * shoreBand * heightBand * safeX * safeY;
-      if (Math.abs(delta) < 0.002) continue;
-
-      const nextFinal = curFinal + delta;
-      const newBase = nextFinal - lift[idx] + dig[idx];
-      terrain.heights[r][c] = Math.round(newBase * 100) / 100;
-    }
-  }
-
-  // Pass 2: C1-smooth additive segmented clay bluffs (tapers smoothly to 0 at toe & ends — zero grid steps)
-  for (let r = 0; r < rows; r++) {
-    const wy = r / GRID_DENSITY;
-    if (wy < 76 || wy > 137) continue;
-    const bluffSafeY = smoothstep(76, 80, wy) * (1 - smoothstep(134, 137, wy));
-    if (bluffSafeY <= 0.001) continue;
-    for (let c = 0; c < cols; c++) {
-      const wx = c / GRID_DENSITY;
-      const cy = approxCreekCenterY(wx);
-      const dy = wy - cy;
       const idx = r * cols + c;
       const curFinal = terrain.heights[r][c] + lift[idx] - dig[idx];
 
-      let bluffAdd = 0;
-      for (const b of bluffs) {
-        if (wx < b.x0 || wx > b.x1) continue;
-        const alongX = smoothstep(b.x0, b.x0 + b.fadeIn, wx) * (1 - smoothstep(b.x1 - b.fadeOut, b.x1, wx));
-        if (alongX <= 0) continue;
+      // Stay well clear of chapel hill (182, 138) and (188, 144)
+      const chapelDist = Math.hypot((wx - 183.0) / 14.0, (wy - 140.0) / 10.5);
+      const chapelSafe = smoothstep(0.78, 1.25, chapelDist);
 
-        // Slumped washout notch breaks the bluff into distinct natural eroded faces
-        const notch = Math.exp(-(((wx - b.notchX) / b.notchW) ** 2));
-        const notchRecess = notch * 1.35;
-        const notchScale = 1 - notch * b.notchDepth;
+      const q = queryMeander(dense, wx, wy);
+      const side = q.signed >= 0 ? 1 : -1;
 
-        // Multi-scale irregular lip jitter (protruding earthy noses + recessed hollows)
-        const bankJitter =
-          (fbm2d(wx * 0.11, wy * 0.11, 1201, 3) - 0.5) * 2.0 +
-          (fbm2d(wx * 0.28, wy * 0.28, 1259, 2) - 0.5) * 0.7 -
-          notchRecess;
-        const dist = dy * b.side + bankJitter;
-        if (dist < b.edgeDist || dist > b.tailDist) continue;
+      // Ford & bridge zones need smooth walkable profiles and strict elevation clearance
+      const fordMask = smoothstep(48.0, 52.5, q.cx) * (1 - smoothstep(63.5, 67.5, q.cx));
+      const bridgeMask = smoothstep(111.5, 115.0, q.cx) * (1 - smoothstep(125.0, 128.5, q.cx));
+      const roadClear = clamp(Math.max(fordMask, bridgeMask), 0, 1);
 
-        // Smooth cliff face from edgeDist -> crestDist (softer inside slumped notch),
-        // then broad gentle terrace slope back into the meadow
-        const localCrest = b.crestDist + notch * 1.4;
-        const rise = smoothstep(b.edgeDist, localCrest, dist);
-        const tail = 1 - smoothstep(localCrest + 0.8, b.tailDist, dist);
-        const crestNoise =
-          0.74 +
-          0.38 * fbm2d(wx * 0.085, wy * 0.085, 1307, 3) +
-          0.16 * (fbm2d(wx * 0.26, wy * 0.26, 1381, 2) - 0.5);
-        const lobeSkew = 0.86 + 0.28 * smoothstep(b.x0, b.x1, wx);
-        const add = b.height * alongX * notchScale * lobeSkew * rise * tail * crestNoise * bluffSafeY;
-        if (add > bluffAdd) bluffAdd = add;
+      // Bold asymmetric bank wobble creates organic rocky promontories, mossy tongues & irregular coves
+      const sideSeed = side > 0 ? 2111 : 2377;
+      const bankWobble =
+        ((fbm2d(wx * 0.085, wy * 0.085, sideSeed, 3) - 0.5) * 2.15 +
+          (fbm2d(wx * 0.22, wy * 0.22, sideSeed + 79, 2) - 0.5) * 0.85) *
+        (1 - roadClear * 0.80);
+
+      const localHW = clamp(q.hw + bankWobble, 1.95, 5.15);
+      const absD = q.dist;
+
+      // Pass A: Smoothly fill old straight-trench depressions that now sit OUTSIDE our new meander
+      let workingFinal = curFinal;
+      const outsideNew = smoothstep(localHW + 0.8, localHW + 3.4, absD);
+      const corridorFill = (1 - smoothstep(12.0, 19.0, absD)) * safeY * chapelSafe * (1 - bridgeMask * 0.9);
+      const minDryBank = q.surf + 0.44 + (fbm2d(wx * 0.08, wy * 0.08, 3011, 2) - 0.5) * 0.14;
+      if (outsideNew > 0.001 && corridorFill > 0.001 && workingFinal < minDryBank) {
+        const liftAmt = (minDryBank - workingFinal) * outsideNew * corridorFill;
+        workingFinal += liftAmt;
       }
 
-      if (bluffAdd > 0.002) {
-        // Reduce addition slightly on already high hillsides so bluffs blend naturally without over-lifting
-        const capFade = 1 - smoothstep(0.6, 2.0, curFinal);
-        const nextFinal = curFinal + bluffAdd * capFade;
+      // Pass B: Carve meandering channel & crisp eroded banks
+      // Keep gorge mouths tight against cliffs (X < 18 or X > 194) so cliff plateaus >= 3.5 m stay untouched
+      const gorgeTight = Math.max(1 - smoothstep(12, 22, wx), smoothstep(192, 204, wx));
+      const maxReach = 14.5 * (1 - gorgeTight * 0.42);
+      if (absD > maxReach) {
+        if (Math.abs(workingFinal - curFinal) > 0.002) {
+          const newBase = workingFinal - lift[idx] + dig[idx];
+          terrain.heights[r][c] = Math.round(newBase * 100) / 100;
+        }
+        continue;
+      }
+
+      // Bed micro-relief (subtle cobble bars, zeroed at benchmark points & ford)
+      const bedNoise =
+        (fbm2d(wx * 0.19, wy * 0.19, 2503, 3) - 0.5) * 0.09 * (1 - fordMask * 0.85);
+      const benchPin = Math.max(
+        Math.exp(-(((wx - 90) / 4.0) ** 2 + ((wy - 126) / 4.0) ** 2)),
+        Math.exp(-(((wx - 120) / 4.0) ** 2 + ((wy - 126) / 4.0) ** 2)),
+        Math.exp(-(((wx - 154) / 4.0) ** 2 + ((wy - 123) / 4.0) ** 2)),
+        Math.exp(-(((wx - 58) / 4.5) ** 2 + ((wy - 120.5) / 4.5) ** 2))
+      );
+      const targetBed = q.bed + bedNoise * (1 - benchPin);
+
+      // Outer meander bends (where river curves away from bank) get steeper, taller undercut earth bluffs!
+      // curv > 0 means river bends South (+Y), so North bank (side = -1) is the outer cut bank.
+      const outerBend = clamp(-q.curv * side * 14.0, 0, 1);
+      const notchNoise = fbm2d(wx * 0.075, wy * 0.075, side > 0 ? 2711 : 2833, 3);
+      const crestDetail =
+        (fbm2d(wx * 0.16, wy * 0.16, 2909, 2) - 0.5) * 0.24 +
+        (fbm2d(wx * 0.34, wy * 0.34, 2963, 2) - 0.5) * 0.10;
+
+      // Bank rim elevation: strong natural variation so mossy grassy inner bends dip gently toward
+      // the boulders while eroded outer bends rise into rugged 0.85..1.32 m undercut earth banks.
+      const baseBankRise = (0.64 + outerBend * 0.54 + (notchNoise - 0.45) * 0.48) * (1 - roadClear * 0.62);
+      const rimAboveWater = clamp(baseBankRise + crestDetail * (1 - roadClear * 0.8), 0.38, 1.34);
+
+      // Under the bridge deck (X=114..126, Y=118..134, deck Z=0.22): keep banks cleanly below deck!
+      const underBridgeDeck =
+        bridgeMask * smoothstep(116.5, 118.5, wy) * (1 - smoothstep(133.5, 135.5, wy));
+      const bridgeApproach =
+        bridgeMask * (smoothstep(112.0, 115.0, wy) * (1 - smoothstep(116.5, 118.5, wy)) +
+                      smoothstep(133.5, 135.5, wy) * (1 - smoothstep(137.0, 139.0, wy)));
+
+      const naturalAmbient = Math.max(workingFinal, q.surf + 0.52);
+      let bankRimZ = Math.max(naturalAmbient, q.surf + rimAboveWater);
+
+      // Gentle approachable banks on the western ford (Y=113..128) so Dobrynya walks smoothly in/out
+      if (fordMask > 0.01) {
+        const fordRim = q.surf + 0.42;
+        bankRimZ = bankRimZ * (1 - fordMask) + Math.min(bankRimZ, fordRim) * fordMask;
+      }
+      // Keep bridge approaches at natural road elevation (~0.34..0.40) and under-deck low
+      if (bridgeMask > 0.01) {
+        const safeBridgeBank = Math.min(workingFinal, 0.36);
+        bankRimZ = bankRimZ * (1 - bridgeMask) + safeBridgeBank * bridgeMask;
+      }
+
+      // Cross-section profile (all C1 smoothstep, zero hard clamps):
+      //   0 .. floorEnd: flat-ish pebbled riverbed
+      //   floorEnd .. bankTopDist: crisp steep eroded earth cut (wider gentle gravel ramp at ford)
+      //   bankTopDist .. tailDist: smooth terrace back-slope blending into valley meadow
+      const floorEnd = localHW * (0.64 + fordMask * 0.14);
+      const bankSlopeWidth = 2.05 + fordMask * 2.45 + (1 - outerBend) * 0.45 + bridgeMask * 0.8;
+      const bankTopDist = localHW + bankSlopeWidth * 0.72;
+      const tailDist = bankTopDist + 8.5 * (1 - gorgeTight * 0.48) * (1 - bridgeMask * 0.45);
+
+      const channelWeight = (1 - smoothstep(bankTopDist, tailDist, absD)) * safeY * chapelSafe;
+      if (channelWeight <= 0.001 && Math.abs(workingFinal - curFinal) <= 0.002) continue;
+
+      const bankClimb = smoothstep(floorEnd, bankTopDist, absD);
+      let profileZ = targetBed * (1 - bankClimb) + bankRimZ * bankClimb;
+
+      // Inside the bridge deck zone, gently keep carved shoulders below deck underside (z <= 0.12)
+      if (underBridgeDeck > 0.01) {
+        const maxUnder = 0.12;
+        if (profileZ > maxUnder) {
+          profileZ = profileZ * (1 - underBridgeDeck) + maxUnder * underBridgeDeck;
+        }
+      }
+
+      // Blend profile cleanly: 100% carved inside waterline + cut bank, tapering smoothly across back-slope
+      const carveStrength = Math.max(
+        1 - smoothstep(localHW + 0.3, bankTopDist + 0.8, absD),
+        channelWeight * 0.85
+      ) * safeY * chapelSafe * (1 - bridgeApproach * 0.85);
+
+      // In outer gorge mouths, only carve DOWN into the canyon floor (never lower high cliff walls >= 2.2 m)
+      const cliffWallProtect = gorgeTight * smoothstep(1.3, 2.8, workingFinal) * smoothstep(localHW + 0.4, localHW + 2.8, absD);
+      const finalWeight = clamp(carveStrength * (1 - cliffWallProtect), 0, 1);
+
+      let nextFinal = workingFinal * (1 - finalWeight) + profileZ * finalWeight;
+      // Never push high cliff plateaus down near river mouths
+      if (wy < 92 || wy > 136) {
+        nextFinal = Math.max(nextFinal, -0.32);
+      }
+
+      if (Math.abs(nextFinal - curFinal) > 0.002) {
         const newBase = nextFinal - lift[idx] + dig[idx];
         terrain.heights[r][c] = Math.round(newBase * 100) / 100;
       }
-    }
-  }
-
-  // Pass 3: Smoothly fill the shallow bank hollow west of the north bridge abutment (from the
-  // wide valley-floor stamp) so no detached puddle sits behind the sandy bank
-  for (let r = 228; r <= 252; r++) {
-    const wy = r / GRID_DENSITY;
-    for (let c = 200; c <= 232; c++) {
-      const wx = c / GRID_DENSITY;
-      const g = Math.exp(-(((wx - 108.5) / 4.2) ** 2) - (((wy - 120.8) / 2.2) ** 2));
-      if (g < 0.01) continue;
-      terrain.heights[r][c] = Math.round((terrain.heights[r][c] + 0.14 * g) * 100) / 100;
     }
   }
 }
@@ -750,51 +725,24 @@ function sculptMountainCliffs(terrain, lift, dig) {
   }
 }
 
-function buildRiverPoints(finalH, cols, rows) {
-  const rawY = [];
-  const xs = [];
-  for (let x = 0; x <= MAP_W; x += 2) {
-    xs.push(x);
-    let sumY = 0;
-    let sumW = 0;
-    let minZ = Infinity;
-    let minY = approxCreekCenterY(x);
-    const estY = approxCreekCenterY(x);
-    for (let y = estY - 12; y <= estY + 12; y += 0.5) {
-      const z = sampleFlatGrid(finalH, cols, rows, x, y);
-      if (z < minZ) {
-        minZ = z;
-        minY = y;
-      }
-      if (z < -0.32) {
-        const w = (-0.32 - z) ** 2;
-        sumY += y * w;
-        sumW += w;
-      }
-    }
-    rawY.push(sumW > 0 ? sumY / sumW : minY);
-  }
-
-  const smoothY = rawY.map((_, i) => {
-    const weights = [0.1, 0.22, 0.36, 0.22, 0.1];
-    let s = 0;
-    for (let k = -2; k <= 2; k++) {
-      const j = clamp(i + k, 0, rawY.length - 1);
-      s += rawY[j] * weights[k + 2];
-    }
-    return s;
-  });
-
+function buildRiverPoints() {
+  // Sample the exact Catmull-Rom meandering river centerline every 1.5 m with generous ribbon width (22 m)
+  // so the sculpted meandering banks always define 100% of the irregular shoreline with zero straight clipping.
   const points = [];
   let prevSurface = Infinity;
-  for (let i = 0; i < xs.length; i++) {
-    const x = xs[i];
-    const y = Math.round(smoothY[i] * 100) / 100;
-    const rawSurf = Math.round(riverSurfaceAtX(x) * 1000) / 1000;
+  const step = 1.5;
+  for (let x = 0; x <= MAP_W + 1e-6; x += step) {
+    const cx = Math.min(MAP_W, Math.round(x * 100) / 100);
+    const cy = Math.round(meanderCenterY(cx) * 100) / 100;
+    const rawSurf = Math.round(riverSurfaceAtX(cx) * 1000) / 1000;
     const surf = Math.min(prevSurface, rawSurf);
     prevSurface = surf;
-    const width = riverWidthAtX(x);
-    points.push([x, y, surf, width]);
+    points.push([cx, cy, surf, 22.0]);
+  }
+  if (points[points.length - 1][0] < MAP_W) {
+    const cy = Math.round(meanderCenterY(MAP_W) * 100) / 100;
+    const rawSurf = Math.round(riverSurfaceAtX(MAP_W) * 1000) / 1000;
+    points.push([MAP_W, cy, Math.min(prevSurface, rawSurf), 22.0]);
   }
   return points;
 }
@@ -878,12 +826,12 @@ async function buildTerrainAndMasks() {
   terrain.heights = JSON.parse(readFileSync(baseHeightsPath, "utf8"));
 
   const { lift, dig, rows, cols } = computeStampDeltas(gameDir, terrain);
-  smoothFordSill(terrain, lift, dig);
-  sculptRiverBluffs(terrain, lift, dig);
+  const denseCenterline = buildDenseCenterline(0.5);
+  sculptMeanderingRiver(terrain, lift, dig, denseCenterline);
   sculptMountainCliffs(terrain, lift, dig);
   const finalH = buildFinalHeights(terrain, lift, dig);
 
-  const riverPts = buildRiverPoints(finalH, cols, rows);
+  const riverPts = buildRiverPoints();
 
   terrain.covers = [
     { material: "grass" },
@@ -895,9 +843,9 @@ async function buildTerrainAndMasks() {
   ];
   terrain.tint = "terrain/tint.png";
   terrain.water = {
-    color: "#345660",
-    clarity: 0.72,
-    ripple: 0.5,
+    color: "#36535b",
+    clarity: 0.94,
+    ripple: 0.56,
     rivers: [{ points: riverPts }],
   };
 
@@ -971,9 +919,11 @@ async function buildTerrainAndMasks() {
   ];
 
   const cliffFpPath = join(REPO, "art/byliny/environment/cliffs/cliff_footprints.json");
-  const cliffFootprints = existsSync(cliffFpPath)
-    ? JSON.parse(readFileSync(cliffFpPath, "utf8"))
-    : [];
+  const riverRockFpPath = join(REPO, "art/byliny/environment/river_rocks/river_rock_footprints.json");
+  const cliffFootprints = [
+    ...(existsSync(cliffFpPath) ? JSON.parse(readFileSync(cliffFpPath, "utf8")) : []),
+    ...(existsSync(riverRockFpPath) ? JSON.parse(readFileSync(riverRockFpPath, "utf8")) : []),
+  ];
 
   const roadMask = Buffer.alloc(MASK_W * MASK_H);
   const sandMask = Buffer.alloc(MASK_W * MASK_H);
@@ -1035,96 +985,89 @@ async function buildTerrainAndMasks() {
       }
       roadMask[idx] = Math.round(clamp(roadVal, 0, 1) * 255);
 
-      // --- Layered natural river materials: damp sand/silt + patchy 3D pebbles + undercut clay bluffs ---
+      // --- Layered natural woodland-river materials: dark wet cobble bed + warm eroded earth banks +
+      //     minimal damp silt eddies (no bright sandy beach strip!) ---
       let sandVal = 0;
       let pebbleVal = 0;
       let clayVal = 0;
 
-      if (river.dist < 14.5) {
-        const shoreNoise = (fbm2d(wx * 0.16, wy * 0.16, 909, 4) - 0.5) * 0.24
-          + (fbm2d(wx * 0.48, wy * 0.48, 955, 2) - 0.5) * 0.11;
-        const barNoise = fbm2d(wx * 0.085, wy * 0.085, 1411, 4);
-        const clusterNoise = fbm2d(wx * 0.23, wy * 0.23, 1523, 3);
-        const microBreak = (fbm2d(wx * 0.55, wy * 0.55, 1733, 2) - 0.5);
+      if (river.dist < 15.0) {
+        const shoreNoise = (fbm2d(wx * 0.16, wy * 0.16, 909, 4) - 0.5) * 0.22
+          + (fbm2d(wx * 0.48, wy * 0.48, 955, 2) - 0.5) * 0.10;
+        const barNoise = fbm2d(wx * 0.095, wy * 0.095, 1411, 4);
+        const clusterNoise = fbm2d(wx * 0.24, wy * 0.24, 1523, 3);
+        const microBreak = fbm2d(wx * 0.58, wy * 0.58, 1733, 2) - 0.5;
+        const cascBoost = cascadeIntensityAtX(wx);
 
-        // 1. River sand & silt: realistic damp sandbars, coves & gentle inner bends with crisp broken grass edges
-        const gentleBank = 1 - smoothstep(18, 29, slopeDeg);
-        const southSide = smoothstep(-0.5, 1.5, river.signedY);
-        const northSide = smoothstep(0.5, -1.5, river.signedY);
-        const southWestBeach = southSide * smoothstep(10, 18, wx) * (1 - smoothstep(38, 46, wx));
-        const southMidBeach = southSide * smoothstep(70, 78, wx) * (1 - smoothstep(104, 112, wx));
-        const northEastBeach = northSide * smoothstep(130, 138, wx) * (1 - smoothstep(166, 176, wx));
-        const beachFactor = clamp(Math.max(southWestBeach, southMidBeach, northEastBeach), 0, 1);
-        const beachWave = (fbm2d(wx * 0.12, wy * 0.12, 1619, 3) - 0.5) * 3.4
-          + microBreak * 1.1;
-        const beachReach = 5.8 + beachFactor * 2.8 + beachWave * (0.45 + 0.55 * beachFactor);
-        const beachHeightCap = 0.22 + beachFactor * 0.19;
+        // 1. Dark wet 3D river cobbles: continuous across the whole submerged bed, cascades, ford,
+        //    and wet waterline rim (0..0.28 m above water) so pale boulders & white foam pop crisply!
+        const fordDist = Math.hypot((wx - 58.5) / 9.5, (wy - 120.5) / 8.5);
+        const fordZone = 1 - smoothstep(0.45, 1.15, fordDist + (clusterNoise - 0.5) * 0.30);
 
-        // Tighter organic edge transition so grass tufts break through crisply instead of soft airbrush blur
-        const sandBand = 1 - smoothstep(beachReach * 0.66, beachReach, river.dist + shoreNoise * 4.6);
-        const sandByH = 1 - smoothstep(beachHeightCap - 0.14, beachHeightCap, aboveWater + shoreNoise * 0.95);
-        sandVal = sandBand * sandByH * (aboveWater < 0.04 ? 1.0 : gentleBank);
-        if (sandVal > 0.08 && sandVal < 0.92 && aboveWater > 0.02) {
-          sandVal = clamp(sandVal + microBreak * 0.28, 0, 1);
-        }
-        if (nearBridge && aboveWater > 0.24) {
-          sandVal *= 1 - smoothstep(0.24, 0.40, aboveWater);
-        }
+        const inChannel = 1 - smoothstep(4.2, 8.2, river.dist + shoreNoise * 3.8);
+        const underwaterBed = 1 - smoothstep(-0.04, 0.22, aboveWater + shoreNoise * 0.55);
+        const rimCobbles =
+          (1 - smoothstep(0.05, 0.30, Math.abs(aboveWater + shoreNoise * 0.35))) *
+          (1 - smoothstep(4.5, 8.0, river.dist)) *
+          smoothstep(0.32, 0.72, clusterNoise);
 
-        // 2. Patchy 3D river pebbles (approved convex stone domes protruding through damp river sand
-        //    via height-blending: dense on ford & riffle, plus natural waterline stone clusters along beaches
-        //    and at the water-washed foot of bluffs!)
-        const fordDist = Math.hypot((wx - 59) / 10.5, (wy - 120) / 8.5);
-        const fordZone = 1 - smoothstep(0.45, 1.15, fordDist + (clusterNoise - 0.5) * 0.35);
-        const riffleZone = Math.exp(-(((wx - 69) / 7.5) ** 2)) * (1 - smoothstep(3.5, 7.5, river.dist));
-        const westBar = Math.exp(-(((wx - 28) / 10.0) ** 2)) * (1 - smoothstep(3.0, 7.5, river.dist));
-        const eastBar = Math.exp(-(((wx - 150) / 13.0) ** 2)) * (1 - smoothstep(3.0, 8.0, river.dist));
-
-        // Scattered 3D pebbles along the wet shoreline edge so sandy banks feel anchored and real
-        const waterlineBand = (1 - smoothstep(0.06, 0.22, Math.abs(aboveWater + shoreNoise * 0.3)))
-          * (1 - smoothstep(4.8, 8.0, river.dist));
-        const shoreScatter = waterlineBand * smoothstep(0.42, 0.74, clusterNoise) * 0.48;
-
-        const patchStrength = clamp(
-          smoothstep(0.44, 0.78, barNoise) * 0.62
-            + smoothstep(0.50, 0.82, clusterNoise) * 0.28
-            + fordZone * 0.75
-            + riffleZone * 0.80
-            + westBar * 0.45
-            + eastBar * 0.50,
+        const bedCobbleStrength = clamp(
+          0.74 + barNoise * 0.18 + cascBoost * 0.18 + fordZone * 0.18,
           0,
-          0.92
+          0.95
         );
-        const pebbleBand = 1 - smoothstep(4.0, 7.6, river.dist + shoreNoise * 4.5);
-        const pebbleByH = 1 - smoothstep(0.04, 0.28, aboveWater + shoreNoise);
-        const basePebble = Math.max(pebbleBand * pebbleByH, fordZone * (1 - smoothstep(0.14, 0.36, aboveWater)))
-          * patchStrength;
-        pebbleVal = clamp(Math.max(basePebble, shoreScatter), 0, 0.92)
-          * (1 - smoothstep(23, 33, slopeDeg));
-
+        const rawPebble = Math.max(
+          inChannel * underwaterBed * bedCobbleStrength,
+          fordZone * (1 - smoothstep(0.16, 0.42, aboveWater)) * 0.88,
+          rimCobbles * 0.68
+        );
+        pebbleVal = clamp(rawPebble, 0, 0.95) * (1 - smoothstep(26, 38, slopeDeg));
         if (nearBridge && aboveWater > 0.22) {
           pebbleVal *= 1 - smoothstep(0.22, 0.36, aboveWater);
         }
 
-        // 3. Eroded riverbank clay/loam bluffs: exposed on steep undercut cuts with ragged grassy overhang
-        //    on top and damp slumped sand/pebble washout right at the water's edge
-        const clayBand = 1 - smoothstep(7.2, 13.0, river.dist);
-        const lipBreak = (clusterNoise - 0.5) * 9.0 + microBreak * 5.5;
-        const steepClay = smoothstep(16, 28, slopeDeg + lipBreak);
-        const bluffUnderfoot = smoothstep(14, 24, slopeDeg) * (1 - smoothstep(0.12, 0.75, Math.abs(aboveWater)));
-        clayVal = clayBand * clamp(Math.max(steepClay, bluffUnderfoot * 0.80), 0, 1);
+        // 2. Subtle damp river silt ONLY in small calm underwater/inner-eddy pockets (NO wide sandy beach!)
+        const gentleSilt = 1 - smoothstep(10, 18, slopeDeg);
+        const siltPatch = smoothstep(0.56, 0.84, barNoise) * (1 - cascBoost * 0.85) * (1 - fordZone * 0.6);
+        const siltH = 1 - smoothstep(-0.02, 0.11, aboveWater + shoreNoise * 0.5);
+        sandVal = inChannel * siltH * gentleSilt * siltPatch * 0.34;
+        if (nearBridge && aboveWater > 0.16) {
+          sandVal *= 1 - smoothstep(0.16, 0.28, aboveWater);
+        }
 
-        // Ragged grassy crest transition (turf overhangs unevenly onto the cliff lip)
-        clayVal *= smoothstep(13.5, 22.5, slopeDeg + lipBreak * 0.65);
+        // 3. Rugged broken-up eroded brown woodland earth banks: concentrates on steep cut banks &
+        //    rocky bluffs with jagged mossy grass tongues overhanging unevenly right to the waterline!
+        const clayBand = 1 - smoothstep(6.2, 11.4, river.dist);
+        const bankPatch = fbm2d(wx * 0.075, wy * 0.075, 1613, 3);
+        const turfTongue = fbm2d(wx * 0.19, wy * 0.19, 1789, 3);
+        const lipBreak = (clusterNoise - 0.5) * 12.5 + microBreak * 8.5 + (bankPatch - 0.5) * 9.0;
+        const bankHeightBand =
+          smoothstep(-0.08, 0.05, aboveWater + shoreNoise * 0.22) *
+          (1 - smoothstep(0.72, 1.48, aboveWater + (turfTongue - 0.5) * 0.52));
+        const steepCut = smoothstep(14.5, 25.0, slopeDeg + lipBreak);
+        const waterlineCut =
+          smoothstep(12.5, 21.5, slopeDeg + lipBreak * 0.65) *
+          (1 - smoothstep(0.16, 0.68, Math.abs(aboveWater - 0.24)));
+        const pocketKeep = smoothstep(0.28, 0.64, bankPatch + (slopeDeg - 16) * 0.025);
+        clayVal =
+          clayBand *
+          bankHeightBand *
+          pocketKeep *
+          clamp(Math.max(steepCut, waterlineCut * 0.84), 0, 1) *
+          (1 - fordZone * 0.86);
 
-        // At the very foot of bluffs near the waterline, let a bit of washed sand & stones peek out
-        const toeWash = 1 - smoothstep(-0.04, 0.14, aboveWater);
-        if (clayVal > 0.25) {
-          const drop = 1 - smoothstep(0.25, 0.72, clayVal) * (1 - toeWash * 0.45);
+        if (nearBridge && (wy < 118.5 || wy > 133.5)) {
+          clayVal *= 1 - smoothstep(0.18, 0.34, aboveWater);
+        }
+
+        // Let dark wet cobbles peek through cleanly at the very waterline foot of eroded banks
+        const toeWash = 1 - smoothstep(-0.05, 0.14, aboveWater);
+        if (clayVal > 0.22) {
+          const drop = 1 - smoothstep(0.22, 0.72, clayVal) * (1 - toeWash * 0.62);
           sandVal *= drop;
           pebbleVal *= drop;
         }
-        clayVal *= 1 - toeWash * 0.28;
+        clayVal *= 1 - toeWash * 0.42;
       }
 
       sandMask[idx] = Math.round(clamp(sandVal, 0, 1) * 255);
@@ -1164,23 +1107,33 @@ async function buildTerrainAndMasks() {
         tb *= 1 + center * 0.01;
       }
 
-      // Riverbank color variation: subtle natural shade under eroded clay bluffs without over-tinting photo textures
-      if (river.dist < 13) {
-        const sandWarmth = sandVal * (1 - pebbleVal * 0.6) * (aboveWater > -0.15 ? 1 : 0.4);
-        tr *= 1 + sandWarmth * 0.02;
-        tg *= 1 + sandWarmth * 0.01;
-        tb *= 1 - sandWarmth * 0.01;
+      // Riverbank atmosphere & palette harmony (bridges reference mossy green into valley autumn-olive):
+      // 1) Damp deep woodland moss-green grass hugging the riverbanks (from overview_v1.jpg!)
+      // 2) Subtle cool deep riverbed shadow underwater so white foam & pale granite boulders pop
+      // 3) Subtle damp darkening on steep undercut earth bluffs
+      let creekShade = 0;
+      if (river.dist < 16.5) {
+        const mossWave = 0.65 + 0.55 * fbm2d(wx * 0.08, wy * 0.08, 1811, 3);
+        const grassOnly = (1 - clamp(roadVal * 1.1 + clayVal * 0.9 + pebbleVal * 0.85, 0, 1));
+        const bankMossZone =
+          (1 - smoothstep(4.2, 15.0, river.dist + (macroB * 3.8))) *
+          smoothstep(0.04, 0.36, aboveWater) *
+          grassOnly *
+          clamp(mossWave, 0.30, 1.0);
+        tr *= 1 - bankMossZone * 0.20;
+        tg *= 1 + bankMossZone * 0.09;
+        tb *= 1 - bankMossZone * 0.13;
 
-        const bluffShade = clayVal * smoothstep(24, 44, slopeDeg);
-        tr *= 1 - bluffShade * 0.02;
-        tg *= 1 - bluffShade * 0.03;
-        tb *= 1 - bluffShade * 0.04;
+        const bluffShade = clayVal * smoothstep(18, 38, slopeDeg);
+        tr *= 1 - bluffShade * 0.06;
+        tg *= 1 - bluffShade * 0.08;
+        tb *= 1 - bluffShade * 0.10;
+
+        creekShade = smoothstep(0.18, -0.45, aboveWater) * (1 - smoothstep(6.5, 12.5, river.dist));
+        tr *= 1 - creekShade * 0.11;
+        tg *= 1 - creekShade * 0.07;
+        tb *= 1 - creekShade * 0.04;
       }
-
-      const creekShade = smoothstep(0.15, -0.55, z) * (1 - smoothstep(7, 13, river.dist));
-      tr *= 1 - creekShade * 0.08;
-      tg *= 1 - creekShade * 0.06;
-      tb *= 1 - creekShade * 0.04;
 
       const highEdge = smoothstep(1.2, 3.6, z);
       const edgeWood = Math.max(smoothstep(34, 10, wx), smoothstep(186, 210, wx), highEdge * 0.75);
@@ -1286,7 +1239,7 @@ async function main() {
     });
     stats.river_sand = await buildMaterial(join(HERE, "materials/river_sand_raw.jpg"), join(matRoot, "river_sand"), {
       seed: 20261205,
-      colorScale: [0.76, 0.77, 0.76],
+      colorScale: [0.66, 0.66, 0.64],
       equalize: 0.25,
       lumHeightWeight: 0.70,
       clumpWeight: 0.10,
@@ -1299,6 +1252,7 @@ async function main() {
     });
     stats.pebble = await buildPebbleMaterial(join(HERE, "materials/pebble_raw.jpg"), join(matRoot, "pebble"), {
       seed: 20261204,
+      colorScale: [0.80, 0.83, 0.86],
       equalize: 0.30,
       relief: 2.6,
       normalBlur: 1,
@@ -1311,6 +1265,7 @@ async function main() {
     });
     stats.river_clay = await buildMaterial(join(HERE, "materials/river_clay_raw.jpg"), join(matRoot, "river_clay"), {
       seed: 20261206,
+      colorScale: [1.08, 0.94, 0.80],
       equalize: 0.30,
       lumHeightWeight: 1.55,
       clumpWeight: 0.09,

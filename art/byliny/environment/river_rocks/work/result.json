@@ -1,0 +1,274 @@
+{
+  "scene": "Byliny_River_Rocks",
+  "blend": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\river_rocks\\work\\river_rocks_kit.blend",
+  "renders": {
+    "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\river_rocks\\work\\river_rocks_game_sheet.png",
+    "front_3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\river_rocks\\work\\river_rocks_3q_sheet.png"
+  },
+  "reports": {
+    "river_boulder_large": {
+      "file": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_boulder_large.glb",
+      "tris": 1302,
+      "primitives": 1,
+      "size_gltf": [
+        2.7723,
+        1.2994,
+        2.3738
+      ],
+      "size_blender": [
+        2.7723,
+        2.3738,
+        1.2994
+      ],
+      "lowest_gltf_y": 0.0,
+      "materials": [
+        {
+          "name": "river_boulder_large_rock",
+          "base_color_factor": [
+            0.965,
+            0.939,
+            0.871,
+            1
+          ],
+          "maps": [
+            "baseColorTexture",
+            "metallicRoughnessTexture",
+            "normalTexture",
+            "occlusionTexture"
+          ]
+        }
+      ],
+      "images": 3,
+      "attributes": [
+        "COLOR_0",
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "color_0_types": [
+        "VEC4"
+      ],
+      "extensions": []
+    },
+    "river_boulder_tall": {
+      "file": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_boulder_tall.glb",
+      "tris": 1532,
+      "primitives": 1,
+      "size_gltf": [
+        2.8014,
+        1.5694,
+        2.2086
+      ],
+      "size_blender": [
+        2.8014,
+        2.2086,
+        1.5694
+      ],
+      "lowest_gltf_y": 0.0,
+      "materials": [
+        {
+          "name": "river_boulder_tall_rock",
+          "base_color_factor": [
+            0.965,
+            0.939,
+            0.871,
+            1
+          ],
+          "maps": [
+            "baseColorTexture",
+            "metallicRoughnessTexture",
+            "normalTexture",
+            "occlusionTexture"
+          ]
+        }
+      ],
+      "images": 3,
+      "attributes": [
+        "COLOR_0",
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "color_0_types": [
+        "VEC4"
+      ],
+      "extensions": []
+    },
+    "river_boulder_flat": {
+      "file": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_boulder_flat.glb",
+      "tris": 1748,
+      "primitives": 1,
+      "size_gltf": [
+        3.0869,
+        0.9217,
+        2.3959
+      ],
+      "size_blender": [
+        3.0869,
+        2.3959,
+        0.9217
+      ],
+      "lowest_gltf_y": 0.0,
+      "materials": [
+        {
+          "name": "river_boulder_flat_rock",
+          "base_color_factor": [
+            0.965,
+            0.939,
+            0.871,
+            1
+          ],
+          "maps": [
+            "baseColorTexture",
+            "metallicRoughnessTexture",
+            "normalTexture",
+            "occlusionTexture"
+          ]
+        }
+      ],
+      "images": 3,
+      "attributes": [
+        "COLOR_0",
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "color_0_types": [
+        "VEC4"
+      ],
+      "extensions": []
+    },
+    "river_boulder_cluster": {
+      "file": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_boulder_cluster.glb",
+      "tris": 4072,
+      "primitives": 1,
+      "size_gltf": [
+        3.637,
+        1.517,
+        2.6838
+      ],
+      "size_blender": [
+        3.637,
+        2.6838,
+        1.517
+      ],
+      "lowest_gltf_y": 0.0,
+      "materials": [
+        {
+          "name": "river_boulder_cluster_rock",
+          "base_color_factor": [
+            0.965,
+            0.939,
+            0.871,
+            1
+          ],
+          "maps": [
+            "baseColorTexture",
+            "metallicRoughnessTexture",
+            "normalTexture",
+            "occlusionTexture"
+          ]
+        }
+      ],
+      "images": 3,
+      "attributes": [
+        "COLOR_0",
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "color_0_types": [
+        "VEC4"
+      ],
+      "extensions": []
+    },
+    "river_bank_ledge": {
+      "file": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_bank_ledge.glb",
+      "tris": 5418,
+      "primitives": 1,
+      "size_gltf": [
+        4.9797,
+        1.569,
+        2.602
+      ],
+      "size_blender": [
+        4.9797,
+        2.602,
+        1.569
+      ],
+      "lowest_gltf_y": 0.0,
+      "materials": [
+        {
+          "name": "river_bank_ledge_rock",
+          "base_color_factor": [
+            0.965,
+            0.939,
+            0.871,
+            1
+          ],
+          "maps": [
+            "baseColorTexture",
+            "metallicRoughnessTexture",
+            "normalTexture",
+            "occlusionTexture"
+          ]
+        }
+      ],
+      "images": 3,
+      "attributes": [
+        "COLOR_0",
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "color_0_types": [
+        "VEC4"
+      ],
+      "extensions": []
+    },
+    "river_cascade_step": {
+      "file": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_cascade_step.glb",
+      "tris": 4670,
+      "primitives": 1,
+      "size_gltf": [
+        4.8935,
+        1.3331,
+        2.5793
+      ],
+      "size_blender": [
+        4.8935,
+        2.5793,
+        1.3331
+      ],
+      "lowest_gltf_y": 0.0,
+      "materials": [
+        {
+          "name": "river_cascade_step_rock",
+          "base_color_factor": [
+            0.965,
+            0.939,
+            0.871,
+            1
+          ],
+          "maps": [
+            "baseColorTexture",
+            "metallicRoughnessTexture",
+            "normalTexture",
+            "occlusionTexture"
+          ]
+        }
+      ],
+      "images": 3,
+      "attributes": [
+        "COLOR_0",
+        "NORMAL",
+        "POSITION",
+        "TEXCOORD_0"
+      ],
+      "color_0_types": [
+        "VEC4"
+      ],
+      "extensions": []
+    }
+  }
+}

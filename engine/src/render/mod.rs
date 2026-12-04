@@ -9,6 +9,7 @@ pub mod relief;
 pub mod scene3d;
 pub mod text_area;
 pub mod video_play;
+pub mod water_map;
 pub mod wind;
 
 #[cfg(target_arch = "wasm32")]

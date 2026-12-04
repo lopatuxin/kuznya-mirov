@@ -91,6 +91,8 @@ pub struct Frame3d {
     /// «Свет и материалы», «Вода»: на какой глубине дна уже не видно, длина ряби в клетках и часы воды в
     /// секундах — те же, по которым идут кадры по времени.
     pub water: [f32; 3],
+    /// Границы высоты глади `[z_min, z_max, 1/width, 1/height]` для карты воды; нули, если воды нет.
+    pub water_bounds: [f32; 4],
 }
 
 /// Канал цвета данных в sRGB — в линейную яркость.
@@ -392,6 +394,10 @@ pub fn compose_frame3d(
             ripple as f32,
             (motion.clock_steps() / 60.0) as f32,
         ],
+        water_bounds: super::water_map::water_bounds(
+            terrain,
+            [game.scene.width, game.scene.height],
+        ),
     }
 }
 

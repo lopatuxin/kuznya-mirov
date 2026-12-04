@@ -36,6 +36,7 @@ use crate::render::materials::Relief;
 use crate::render::relief::{FlatShapes, TerrainMesh};
 use crate::render::scene3d::{self, Frame3d};
 use crate::render::text_area;
+use crate::render::water_map::{self, WaterMap};
 use crate::render::wind::Motion;
 use crate::render::{
     DrawRect, Globals3d, GroundVertex, ModelsFrame, Renderer, Scene3dFrame, ShapeInstance,
@@ -2011,6 +2012,7 @@ fn gpu_frame_parts(frame: &Frame3d) -> (Globals3d, Vec<GroundVertex>, [Vec<Shape
             0.0,
         ],
         water: [frame.water[0], frame.water[1], frame.water[2], 0.0],
+        water_bounds: frame.water_bounds,
     };
     let ground = frame
         .surface
@@ -2038,6 +2040,20 @@ fn gpu_frame_parts(frame: &Frame3d) -> (Globals3d, Vec<GroundVertex>, [Vec<Shape
     (globals, ground, shapes)
 }
 
+fn refresh_water_map(
+    terrain: Option<&TerrainMesh>,
+    game: &Game,
+    water_map: &mut Option<WaterMap>,
+    water_map_key: &mut Option<u64>,
+) {
+    let terrain_id = terrain.map_or(0, |m| m.id);
+    let key = water_map::water_map_key(terrain_id, game);
+    if *water_map_key != Some(key) {
+        *water_map = water_map::build_water_map(key, game);
+        *water_map_key = Some(key);
+    }
+}
+
 /// Рисует мир и интерфейс одного кадра: плоскую сцену прежним путём, трёхмерную — тенями, глубиной
 /// и надписями над фигурами. `config` — `None` вне загруженных экранов: тогда нет и надписей в мире.
 #[allow(clippy::too_many_arguments)]
@@ -2049,6 +2065,7 @@ fn render_world(
     images: &[ImageDecl],
     atlas_rects: &[ImagePlace],
     terrain: Option<&TerrainMesh>,
+    water_map: Option<&WaterMap>,
     flat_shapes: &mut FlatShapes,
     view: &View,
     viewport: [f32; 2],
@@ -2114,6 +2131,7 @@ fn render_world(
             let parts = Scene3dFrame {
                 globals,
                 terrain,
+                water_map,
                 ground: &ground,
                 shapes: [&shapes[0], &shapes[1], &shapes[2], &shapes[3]],
                 models: ModelsFrame {
@@ -2231,6 +2249,8 @@ pub struct Engine {
     terrain_mesh: Option<TerrainMesh>,
     /// Номер состояния высот земли, по которому построена `terrain_mesh` (`World::terrain_revision`).
     terrain_revision: u64,
+    water_map: Option<WaterMap>,
+    water_map_key: Option<u64>,
     /// «Рельеф» → «Вид»: готовые формы плоских объектов на земле, от кадра к кадру.
     flat_shapes: FlatShapes,
     /// «Свет и материалы»: `files.materials` загруженной игры — слои покрытий, которые ставит `set_covers`,
@@ -2298,6 +2318,8 @@ impl Engine {
             atlas_rects: Vec::new(),
             terrain_mesh: None,
             terrain_revision: 0,
+            water_map: None,
+            water_map_key: None,
             flat_shapes: FlatShapes::default(),
             material_decls: Vec::new(),
             rules_path: String::new(),
@@ -2637,6 +2659,8 @@ impl Engine {
                 self.screens_config = Some(screens_config);
                 self.terrain_mesh = TerrainMesh::build(game.world.terrain(), game.scene.background);
                 self.terrain_revision = game.world.terrain_revision();
+                self.water_map = None;
+                self.water_map_key = None;
                 self.flat_shapes = FlatShapes::default();
                 self.game = Some(game);
                 self.motion.world_rebuilt();
@@ -2665,6 +2689,8 @@ impl Engine {
         self.game = None;
         self.screens_config = None;
         self.terrain_mesh = None;
+        self.water_map = None;
+        self.water_map_key = None;
         self.flat_shapes = FlatShapes::default();
         self.screen_state = None;
         self.images = Vec::new();
@@ -2889,6 +2915,12 @@ impl Engine {
                 UiLayers::default()
             }
         };
+        refresh_water_map(
+            self.terrain_mesh.as_ref(),
+            game,
+            &mut self.water_map,
+            &mut self.water_map_key,
+        );
         if let Err(e) = render_world(
             &mut self.renderer,
             game,
@@ -2897,6 +2929,7 @@ impl Engine {
             &self.images,
             &self.atlas_rects,
             self.terrain_mesh.as_ref(),
+            self.water_map.as_ref(),
             &mut self.flat_shapes,
             &view,
             viewport,
@@ -3553,6 +3586,12 @@ impl Engine {
             &mut self.trails,
             game.step_count(),
         );
+        refresh_water_map(
+            self.terrain_mesh.as_ref(),
+            game,
+            &mut self.water_map,
+            &mut self.water_map_key,
+        );
         if let Err(e) = render_world(
             &mut self.renderer,
             game,
@@ -3561,6 +3600,7 @@ impl Engine {
             &self.images,
             &self.atlas_rects,
             self.terrain_mesh.as_ref(),
+            self.water_map.as_ref(),
             &mut self.flat_shapes,
             &view,
             viewport,

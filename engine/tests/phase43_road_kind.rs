@@ -1099,7 +1099,7 @@ fn to_webgl2_glsl(
     for &(group, binding) in bindings {
         let kind = match (group, binding) {
             (0, 0 | 5) | (1, 0) => 0,
-            (0, 1 | 3 | 6..=8 | 10 | 11) | (1, 1 | 3 | 5 | 7) => 1,
+            (0, 1 | 3 | 6..=8 | 10..=12) | (1, 1 | 3 | 5 | 7) => 1,
             _ => 2,
         };
         binding_map.insert(naga::ResourceBinding { group, binding }, slots[kind]);
@@ -1138,7 +1138,7 @@ fn to_webgl2_glsl(
 #[test]
 fn the_alpha_shaders_validate_and_translate_to_glsl_es_300() {
     let (module, info) = parse_and_validate(include_str!("../shaders/scene3d.wgsl"));
-    let shared = [(0, 0), (0, 3), (0, 4), (0, 10), (0, 11)];
+    let shared = [(0, 0), (0, 2), (0, 3), (0, 4), (0, 10), (0, 11), (0, 12)];
     let material: Vec<(u32, u32)> = (0..9).map(|binding| (1, binding)).collect();
     let all: Vec<(u32, u32)> = shared.iter().chain(&material).copied().collect();
     let base_map = [(1, 0), (1, 1), (1, 2)];
@@ -1224,7 +1224,7 @@ fn the_picture_depth_shaders_compare_against_the_shadow_map_and_translate_to_gls
             "{entry}: точки картины не под тенью отбрасываются"
         );
     }
-    let shared = [(0, 0), (0, 3), (0, 4), (0, 10), (0, 11)];
+    let shared = [(0, 0), (0, 2), (0, 3), (0, 4), (0, 10), (0, 11), (0, 12)];
     let material: Vec<(u32, u32)> = (0..9).map(|binding| (1, binding)).collect();
     let all: Vec<(u32, u32)> = shared.iter().chain(&material).copied().collect();
     let model = to_webgl2_glsl(

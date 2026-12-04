@@ -164,6 +164,36 @@
         "path": "models/boulder_cluster_01.glb",
         "solid": true,
         "walkable": false
+      },
+      "river_boulder_large": {
+        "path": "models/river_boulder_large.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "river_boulder_tall": {
+        "path": "models/river_boulder_tall.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "river_boulder_flat": {
+        "path": "models/river_boulder_flat.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "river_boulder_cluster": {
+        "path": "models/river_boulder_cluster.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "river_bank_ledge": {
+        "path": "models/river_bank_ledge.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "river_cascade_step": {
+        "path": "models/river_cascade_step.glb",
+        "solid": true,
+        "walkable": false
       }
     },
     "motions": "motions.json"

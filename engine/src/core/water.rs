@@ -25,10 +25,12 @@ const COURSE_BLEND: f64 = 1.0;
 /// На стольких ширинах русла перед устьем течение реки гаснет, и на стольких от истока набирает силу.
 const END_CALM: f64 = 1.0;
 /// Уклон, от которого начинается пена, и уклон, при котором она полная.
-const FOAM_FROM_SLOPE: f64 = 0.02;
-const FOAM_FULL_SLOPE: f64 = 0.08;
-/// На сколько длин ряби пена расходится от точки с пеной.
-const FOAM_REACH: f64 = 2.0;
+const FOAM_FROM_SLOPE: f64 = 0.015;
+const FOAM_FULL_SLOPE: f64 = 0.065;
+/// На сколько длин ряби пена расходится от переката вниз по течению, поперёк и против течения.
+const FOAM_REACH_DOWN: f64 = 3.4;
+const FOAM_REACH_SIDE: f64 = 2.0;
+const FOAM_REACH_UP: f64 = 1.2;
 
 /// Озеро проходит русло реки, гладь которой в точке ниже его уровня не больше чем на столько.
 const PASS_TOLERANCE: f64 = 0.001;
@@ -199,7 +201,7 @@ impl WaterField {
         let steep = steepness(grid, &body, &surface);
         let ripple = spec.ripple();
         let flow = flows(&body, &channels, &steep, ripple);
-        let foam = foams(grid, &body, &steep, ripple);
+        let foam = foams(grid, &body, &steep, &flow, ripple);
         warn_dry_rivers(&spec.rivers, grid, &body, &mut warnings);
         extend_to_land(grid, ground, &body, &mut surface);
         let range = surface_range(&surface);
@@ -245,6 +247,84 @@ impl WaterField {
 
     pub fn warnings(&self) -> &[WaterWarning] {
         &self.warnings
+    }
+
+    fn bilinear_corners(&self, grid: Grid, x: f64, y: f64) -> Option<[(usize, f64); 4]> {
+        if grid.columns == 0
+            || grid.rows == 0
+            || grid.density == 0
+            || !x.is_finite()
+            || !y.is_finite()
+            || grid.len() > self.surface.len()
+            || grid.len() > self.body.len()
+            || grid.len() > self.flow.len()
+        {
+            return None;
+        }
+        let d = grid.density as f64;
+        let max_c = grid.columns - 1;
+        let max_r = grid.rows - 1;
+        let gx = (x * d).clamp(0.0, max_c as f64);
+        let gy = (y * d).clamp(0.0, max_r as f64);
+        let c0 = (gx.floor() as usize).min(max_c);
+        let r0 = (gy.floor() as usize).min(max_r);
+        let c1 = (c0 + 1).min(max_c);
+        let r1 = (r0 + 1).min(max_r);
+        let fx = gx - c0 as f64;
+        let fy = gy - r0 as f64;
+        Some([
+            (r0 * grid.columns + c0, (1.0 - fx) * (1.0 - fy)),
+            (r0 * grid.columns + c1, fx * (1.0 - fy)),
+            (r1 * grid.columns + c0, (1.0 - fx) * fy),
+            (r1 * grid.columns + c1, fx * fy),
+        ])
+    }
+
+    pub fn surface_at(&self, grid: Grid, x: f64, y: f64) -> Option<f64> {
+        let corners = self.bilinear_corners(grid, x, y)?;
+        let mut sum = 0.0;
+        let mut weight = 0.0;
+        for (idx, w) in corners {
+            let s = self.surface[idx];
+            if s.is_finite() {
+                sum += s * w;
+                weight += w;
+            }
+        }
+        (weight > 0.0).then(|| sum / weight)
+    }
+
+    pub fn flow_at(&self, grid: Grid, x: f64, y: f64) -> Vec2 {
+        let Some(corners) = self.bilinear_corners(grid, x, y) else {
+            return [0.0, 0.0];
+        };
+        let mut out = [0.0, 0.0];
+        let mut weight = 0.0;
+        for (idx, w) in corners {
+            if self.body[idx] != Body::Dry {
+                out[0] += f64::from(self.flow[idx][0]) * w;
+                out[1] += f64::from(self.flow[idx][1]) * w;
+                weight += w;
+            }
+        }
+        if weight > 0.0 {
+            [out[0] / weight, out[1] / weight]
+        } else {
+            [0.0, 0.0]
+        }
+    }
+
+    pub fn is_flooded_at(&self, grid: Grid, x: f64, y: f64) -> bool {
+        if grid.columns == 0
+            || grid.rows == 0
+            || grid.density == 0
+            || !x.is_finite()
+            || !y.is_finite()
+            || grid.len() > self.body.len()
+        {
+            return false;
+        }
+        self.is_flooded(grid.nearest([x, y]))
     }
 
     /// Нормаль глади в точке сетки по глади соседей, которые тоже залиты; вверх, когда соседей нет.
@@ -716,19 +796,25 @@ fn flows(body: &[Body], channels: &[Option<Channel>], steep: &Steep, ripple: f64
 }
 
 /// Пена: от уклона `FOAM_FROM_SLOPE` она начинается, к `FOAM_FULL_SLOPE` полная, и от каждой точки с
-/// пеной расходится на `FOAM_REACH × ripple` клеток по залитым точкам, слабея к краю по прямой.
-fn foams(grid: Grid, body: &[Body], steep: &Steep, ripple: f64) -> Vec<f32> {
+/// пеной расходится по залитым точкам — дальше вниз по течению, короче вверх, — слабея к краю.
+fn foams(grid: Grid, body: &[Body], steep: &Steep, flow: &[[f32; 2]], ripple: f64) -> Vec<f32> {
     let mut foam = vec![0.0_f32; grid.len()];
-    let reach = FOAM_REACH * ripple;
+    let reach_down = FOAM_REACH_DOWN * ripple;
+    let reach_side = FOAM_REACH_SIDE * ripple;
+    let reach_up = FOAM_REACH_UP * ripple;
     let d = grid.density as f64;
-    let steps = (reach * d).ceil() as isize;
-    for point in 0..grid.len() {
-        let slope = f64::from(steep.slope[point]);
+    let steps = (reach_down.max(reach_side).max(reach_up) * d).ceil() as isize;
+    for (point, (&slope_val, &[fx, fy])) in steep.slope.iter().zip(flow).enumerate() {
+        let slope = f64::from(slope_val);
         let seed =
             ((slope - FOAM_FROM_SLOPE) / (FOAM_FULL_SLOPE - FOAM_FROM_SLOPE)).clamp(0.0, 1.0);
         if seed <= 0.0 {
             continue;
         }
+        let fx = f64::from(fx);
+        let fy = f64::from(fy);
+        let speed = fx.hypot(fy);
+        let dir = (speed > EPS).then(|| [fx / speed, fy / speed]);
         let (column, row) = (grid.column(point) as isize, grid.row(point) as isize);
         for r in (row - steps).max(0)..=(row + steps).min(grid.rows as isize - 1) {
             for c in (column - steps).max(0)..=(column + steps).min(grid.columns as isize - 1) {
@@ -736,9 +822,19 @@ fn foams(grid: Grid, body: &[Body], steep: &Steep, ripple: f64) -> Vec<f32> {
                 if body[target] == Body::Dry {
                     continue;
                 }
-                let distance = ((c - column) as f64).hypot((r - row) as f64) / d;
-                if distance < reach {
-                    let value = (seed * (1.0 - distance / reach)) as f32;
+                let dx = (c - column) as f64 / d;
+                let dy = (r - row) as f64 / d;
+                let normalized = match dir {
+                    Some([ux, uy]) => {
+                        let along = dx * ux + dy * uy;
+                        let across = -dx * uy + dy * ux;
+                        let along_reach = if along >= 0.0 { reach_down } else { reach_up };
+                        (along / along_reach).hypot(across / reach_side)
+                    }
+                    None => dx.hypot(dy) / reach_side,
+                };
+                if normalized < 1.0 {
+                    let value = (seed * (1.0 - normalized)) as f32;
                     foam[target] = foam[target].max(value);
                 }
             }
