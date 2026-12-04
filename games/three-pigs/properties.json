@@ -1,3 +1,35 @@
 {
-  "properties": {}
+  "properties": {
+    "hut": "flag",
+    "pig": "flag",
+    "sill": "flag",
+    "wolf": "flag",
+    "wolf_shadow": "flag",
+    "stone": "flag",
+    "attacking": "flag",
+    "show_bar": "flag",
+    "anim_frame": "number",
+    "anim_time": "number",
+    "hp": "number",
+    "max_hp": "number",
+    "speed": "number",
+    "target_x": "number",
+    "target_y": "number",
+    "wolf_id": "number",
+    "owner_id": "number",
+    "hit_flash": "number",
+    "strike_done": "number",
+    "shoot_cooldown": "number",
+    "shot_fired": "number",
+    "target_wolf_id": "number",
+    "start_x": "number",
+    "start_y": "number",
+    "flight_t": "number",
+    "flight_dur": "number",
+    "spawn_timer": "number",
+    "next_id": "number",
+    "shake_time": "number",
+    "base_x": "number",
+    "base_y": "number"
+  }
 }

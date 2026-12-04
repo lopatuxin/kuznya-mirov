@@ -15,6 +15,7 @@
     "scene": "scene.json",
     "rules": "rules.json",
     "screens": "screens.json",
+    "code": "code.lua",
     "fonts": {},
     "images": {
       "clearing_bg": { "path": "images/clearing_bg.png", "smooth": true },
@@ -22,9 +23,38 @@
       "hut_shadow": { "path": "images/hut_shadow.png", "smooth": true },
       "cauldron_shadow": { "path": "images/cauldron_shadow.png", "smooth": true },
       "straw_hut": { "path": "images/straw_hut.png", "smooth": true },
+      "straw_hut_sill": { "path": "images/straw_hut_sill.png", "smooth": true },
       "cauldron": { "path": "images/cauldron.png", "smooth": true },
       "stump": { "path": "images/stump.png", "smooth": true },
-      "front_edge_right": { "path": "images/front_edge_right.png", "smooth": true }
+      "front_edge_right": { "path": "images/front_edge_right.png", "smooth": true },
+      "pig_shoot": {
+        "path": "images/pig_shoot.png",
+        "smooth": true,
+        "frames": 16,
+        "columns": 4,
+        "frame_by": "anim_frame"
+      },
+      "wolf_run": {
+        "path": "images/wolf_run.png",
+        "smooth": true,
+        "frames": 15,
+        "columns": 5,
+        "frame_by": "anim_frame",
+        "size": [2.544, 2.318],
+        "anchor": "bottom",
+        "offset": [-0.15, 0.10]
+      },
+      "wolf_attack": {
+        "path": "images/wolf_attack.png",
+        "smooth": true,
+        "frames": 14,
+        "columns": 7,
+        "frame_by": "anim_frame",
+        "size": [3.013, 2.449],
+        "anchor": "bottom",
+        "offset": [-0.295, 0.02]
+      },
+      "stone": { "path": "images/stone.png", "smooth": true }
     }
   }
 }

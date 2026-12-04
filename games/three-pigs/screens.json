@@ -1,4 +1,31 @@
 {
+  "ui_reference": [1920, 1080],
+  "world_elements": [
+    {
+      "kind": "bar",
+      "for": { "has": ["hut"] },
+      "anchor": "top",
+      "offset": [-1.4, 0.75],
+      "size": [3.2, 0.24],
+      "value": "hp",
+      "max": "max_hp",
+      "color": "#6ac445",
+      "back_color": "#2b1c12cc",
+      "trail_color": "#f3c14b"
+    },
+    {
+      "kind": "bar",
+      "for": { "has": ["wolf", "show_bar"] },
+      "anchor": "top",
+      "offset": [0, -1.65],
+      "size": [1.35, 0.16],
+      "value": "hp",
+      "max": "max_hp",
+      "color": "#e04836",
+      "back_color": "#221818cc",
+      "trail_color": "#f5b041"
+    }
+  ],
   "screens": [
     { "name": "game", "world_runs": true, "elements": [] }
   ]

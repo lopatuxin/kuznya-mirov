@@ -1,3 +1,9 @@
 {
-  "rules": []
+  "rules": [
+    { "kind": "check", "for": { "has": ["hut"] }, "do": [["run", "tick_hut"]] },
+    { "kind": "check", "for": { "has": ["wolf"] }, "do": [["run", "tick_wolf"]] },
+    { "kind": "check", "for": { "has": ["wolf_shadow"] }, "do": [["run", "tick_wolf_shadow"]] },
+    { "kind": "check", "for": { "has": ["pig"] }, "do": [["run", "tick_pig"]] },
+    { "kind": "check", "for": { "has": ["stone"] }, "do": [["run", "tick_stone"]] }
+  ]
 }
