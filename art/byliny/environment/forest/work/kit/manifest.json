@@ -1,0 +1,162 @@
+{
+  "spruce_tall_01": {
+    "label": "Высокая статная ель",
+    "tris": 8550,
+    "budget_tris": 10000,
+    "size": [
+      6.636,
+      6.306,
+      11.485
+    ],
+    "min_z": 0.0,
+    "sway": 0.24,
+    "glb": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_tall_01.glb",
+    "images": 6,
+    "primitives": 2,
+    "size_kb": 10381.8,
+    "renders": {
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_tall_01_3q.png",
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_tall_01_game.png"
+    }
+  },
+  "spruce_tall_02": {
+    "label": "Старая раскидистая ель",
+    "tris": 8195,
+    "budget_tris": 11000,
+    "size": [
+      7.266,
+      7.065,
+      12.754
+    ],
+    "min_z": 0.0,
+    "sway": 0.22,
+    "glb": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_tall_02.glb",
+    "images": 6,
+    "primitives": 2,
+    "size_kb": 10363.0,
+    "renders": {
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_tall_02_3q.png",
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_tall_02_game.png"
+    }
+  },
+  "spruce_mid_01": {
+    "label": "Густая средняя ель",
+    "tris": 8182,
+    "budget_tris": 9000,
+    "size": [
+      6.289,
+      5.444,
+      9.216
+    ],
+    "min_z": 0.0,
+    "sway": 0.28,
+    "glb": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_mid_01.glb",
+    "images": 6,
+    "primitives": 2,
+    "size_kb": 10365.2,
+    "renders": {
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_mid_01_3q.png",
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_mid_01_game.png"
+    }
+  },
+  "spruce_young_01": {
+    "label": "Молодая ель у кромки",
+    "tris": 6035,
+    "budget_tris": 6500,
+    "size": [
+      4.722,
+      4.505,
+      6.413
+    ],
+    "min_z": 0.0,
+    "sway": 0.34,
+    "glb": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_young_01.glb",
+    "images": 6,
+    "primitives": 2,
+    "size_kb": 10255.2,
+    "renders": {
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_young_01_3q.png",
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_young_01_game.png"
+    }
+  },
+  "pine_tall_01": {
+    "label": "Высокая корабельная сосна",
+    "tris": 8165,
+    "budget_tris": 10000,
+    "size": [
+      8.494,
+      8.688,
+      14.372
+    ],
+    "min_z": 0.0,
+    "sway": 0.2,
+    "glb": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\pine_tall_01.glb",
+    "images": 8,
+    "primitives": 3,
+    "size_kb": 11788.9,
+    "renders": {
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\pine_tall_01_3q.png",
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\pine_tall_01_game.png"
+    }
+  },
+  "pine_gnarled_01": {
+    "label": "Кряжистая скальная сосна",
+    "tris": 5898,
+    "budget_tris": 9000,
+    "size": [
+      8.149,
+      7.648,
+      10.459
+    ],
+    "min_z": 0.0,
+    "sway": 0.24,
+    "glb": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\pine_gnarled_01.glb",
+    "images": 8,
+    "primitives": 3,
+    "size_kb": 11675.4,
+    "renders": {
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\pine_gnarled_01_3q.png",
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\pine_gnarled_01_game.png"
+    }
+  },
+  "conifer_sapling_01": {
+    "label": "Хвойный подлесок на скале",
+    "tris": 3932,
+    "budget_tris": 4500,
+    "size": [
+      3.767,
+      3.54,
+      3.574
+    ],
+    "min_z": 0.0,
+    "sway": 0.4,
+    "glb": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\conifer_sapling_01.glb",
+    "images": 6,
+    "primitives": 2,
+    "size_kb": 10146.0,
+    "renders": {
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\conifer_sapling_01_3q.png",
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\conifer_sapling_01_game.png"
+    }
+  },
+  "spruce_snag_01": {
+    "label": "Сухая покосившаяся ель",
+    "tris": 2630,
+    "budget_tris": 6000,
+    "size": [
+      3.103,
+      4.312,
+      9.742
+    ],
+    "min_z": 0.0,
+    "sway": 0.08,
+    "glb": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_snag_01.glb",
+    "images": 6,
+    "primitives": 2,
+    "size_kb": 9803.2,
+    "renders": {
+      "3q": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_snag_01_3q.png",
+      "game": "c:\\projects\\kuznya-mirov\\art\\byliny\\environment\\forest\\work\\kit\\spruce_snag_01_game.png"
+    }
+  }
+}

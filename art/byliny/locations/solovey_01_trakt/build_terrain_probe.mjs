@@ -920,9 +920,11 @@ async function buildTerrainAndMasks() {
 
   const cliffFpPath = join(REPO, "art/byliny/environment/cliffs/cliff_footprints.json");
   const riverRockFpPath = join(REPO, "art/byliny/environment/river_rocks/river_rock_footprints.json");
+  const forestFpPath = join(REPO, "art/byliny/environment/forest/forest_footprints.json");
   const cliffFootprints = [
     ...(existsSync(cliffFpPath) ? JSON.parse(readFileSync(cliffFpPath, "utf8")) : []),
     ...(existsSync(riverRockFpPath) ? JSON.parse(readFileSync(riverRockFpPath, "utf8")) : []),
+    ...(existsSync(forestFpPath) ? JSON.parse(readFileSync(forestFpPath, "utf8")) : []),
   ];
 
   const roadMask = Buffer.alloc(MASK_W * MASK_H);

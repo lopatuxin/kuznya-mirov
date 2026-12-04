@@ -127,8 +127,8 @@ describe("resolveWindMenuState", () => {
     expect(resolveWindMenuState(FLAT)).toBe("enabled");
   });
 
-  it("в трёхмерной сцене кнопки нет", () => {
-    expect(resolveWindMenuState({ ...FLAT, isThreeDimensionalScene: true })).toBe("hidden");
+  it("в трёхмерной сцене кнопка тоже есть и активна", () => {
+    expect(resolveWindMenuState({ ...FLAT, isThreeDimensionalScene: true })).toBe("enabled");
   });
 
   it("при ошибках проекта кнопка неактивна", () => {

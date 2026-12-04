@@ -1049,6 +1049,9 @@ struct ModelInstance {
     @location(9) extra: vec4<f32>,
     // Кватернион дополнительного поворота предмета вместе с кистью; у обычного объекта (0, 0, 0, 1).
     @location(10) attachment: vec4<f32>,
+    // xy — двумерный наклон верха модели по ветру (в клетках мира), z — высота модели в мире,
+    // w — сила вторичного шевеления веток и хвои (нули у неподвижных моделей).
+    @location(11) wind_sway: vec4<f32>,
 };
 
 fn part_hidden(instance: ModelInstance) -> bool {
@@ -1069,15 +1072,51 @@ fn model_turn(v: vec3<f32>, q: vec4<f32>) -> vec3<f32> {
     return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
+fn model_wind_offset(local_z: f32, rotated_xy: vec2<f32>, instance: ModelInstance) -> vec3<f32> {
+    let h = instance.wind_sway.z;
+    if (h <= 0.001 || local_z <= 0.0) {
+        return vec3<f32>(0.0, 0.0, 0.0);
+    }
+    let s = clamp(local_z / h, 0.0, 1.0);
+    let bend = instance.wind_sway.xy * (s * s);
+    let z_len = max(local_z, 0.001);
+    let shift2 = min(dot(bend, bend), z_len * z_len * 0.85);
+    let drop_z = shift2 / (z_len + sqrt(max(z_len * z_len - shift2, 0.0001)));
+
+    let flutter = instance.wind_sway.w;
+    var branch = vec3<f32>(0.0, 0.0, 0.0);
+    if (flutter > 0.0001) {
+        let radial = length(rotated_xy);
+        let bough = smoothstep(0.20, 1.80, radial) * smoothstep(0.05, 0.22, s);
+        let tip = smoothstep(0.55, 2.20, radial) * bough;
+        let t = globals.water.z;
+        let tree_seed = instance.placement.x * 0.37 + instance.placement.y * 0.53;
+        let branch_phase = tree_seed + local_z * 1.45 + rotated_xy.x * 0.75 - rotated_xy.y * 0.65;
+        let heave_x = sin(t * 2.15 + branch_phase) * 0.19 + sin(t * 3.85 - branch_phase * 1.3) * 0.080;
+        let heave_y = cos(t * 1.95 + branch_phase * 0.9) * 0.19 + cos(t * 3.55 + branch_phase * 1.2) * 0.080;
+        let heave_z = sin(t * 2.55 + branch_phase * 1.15) * 0.11;
+        let tremor_x = sin(t * 6.4 + branch_phase * 2.7 + local_z * 3.1) * 0.048;
+        let tremor_y = cos(t * 5.9 - branch_phase * 2.3 + local_z * 2.8) * 0.048;
+        branch = vec3<f32>(
+            heave_x * bough + tremor_x * tip,
+            heave_y * bough + tremor_y * tip,
+            heave_z * bough,
+        ) * flutter;
+    }
+    return vec3<f32>(bend.x + branch.x, bend.y + branch.y, -drop_z + branch.z);
+}
+
 fn model_world(vertex: ModelVertex, instance: ModelInstance) -> vec3<f32> {
     let scaled = model_tilt(vertex.position * instance.base.y * vec3<f32>(1.0, instance.base.z, 1.0), instance);
     let local = model_turn(scaled, instance.attachment);
     let c = instance.placement.z;
     let s = instance.placement.w;
+    let rotated_xy = vec2<f32>(c * local.x - s * local.y, s * local.x + c * local.y);
+    let sway = model_wind_offset(local.z, rotated_xy, instance);
     return vec3<f32>(
-        instance.placement.x + c * local.x - s * local.y,
-        instance.placement.y + s * local.x + c * local.y,
-        instance.base.x + local.z,
+        instance.placement.x + rotated_xy.x + sway.x,
+        instance.placement.y + rotated_xy.y + sway.y,
+        instance.base.x + local.z + sway.z,
     );
 }
 

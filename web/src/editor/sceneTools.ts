@@ -30,11 +30,10 @@ export function resolveSceneToolAvailability(context: SceneToolContext): SceneTo
 }
 
 /**
- * Кнопка «Ветер» — «Правка сцены», требование 30: только в плоской сцене; неактивна, когда сцены нет (в проекте ошибки)
- * или её нельзя править (повтор). Ветер правится и в партии, и на паузе, поэтому от ручек и кистей кнопка не зависит.
+ * Кнопка «Ветер» — «Правка сцены», требование 30: доступна в плоской и трёхмерной сцене; неактивна, когда сцены нет
+ * (в проекте ошибки) или её нельзя править (повтор). Ветер правится и в партии, и на паузе, поэтому от ручек и кистей кнопка не зависит.
  */
 export function resolveWindMenuState(context: Pick<SceneToolContext, "isThreeDimensionalScene" | "isSceneShown" | "canEditScene">): "hidden" | "disabled" | "enabled" {
-  if (context.isThreeDimensionalScene) return "hidden";
   return context.isSceneShown && context.canEditScene ? "enabled" : "disabled";
 }
 

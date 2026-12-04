@@ -194,6 +194,30 @@
         "path": "models/river_cascade_step.glb",
         "solid": true,
         "walkable": false
+      },
+      "spruce_tall_01": {
+        "path": "models/spruce_tall_01.glb"
+      },
+      "spruce_tall_02": {
+        "path": "models/spruce_tall_02.glb"
+      },
+      "spruce_mid_01": {
+        "path": "models/spruce_mid_01.glb"
+      },
+      "spruce_young_01": {
+        "path": "models/spruce_young_01.glb"
+      },
+      "pine_tall_01": {
+        "path": "models/pine_tall_01.glb"
+      },
+      "pine_gnarled_01": {
+        "path": "models/pine_gnarled_01.glb"
+      },
+      "conifer_sapling_01": {
+        "path": "models/conifer_sapling_01.glb"
+      },
+      "spruce_snag_01": {
+        "path": "models/spruce_snag_01.glb"
       }
     },
     "motions": "motions.json"

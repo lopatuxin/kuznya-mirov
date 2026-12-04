@@ -10,7 +10,8 @@ use engine::data::load::{
     ImageVerdict, ModelFile, load_rest_with_motions, read_entry, terrain_image_paths,
 };
 use engine::data::stand::{Stand, StandView};
-use engine::render::models::model_draws;
+use engine::render::models::{model_draws, model_draws_with_motion, sway_objects_3d};
+use engine::render::wind::Motion;
 
 fn game_path(name: &str) -> PathBuf {
     let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -1067,5 +1068,91 @@ fn hero_wears_starter_outfit_and_hides_covered_body_regions() {
             3,
             "стенд {motion} должен показывать все 3 стартовые вещи"
         );
+    }
+}
+
+#[test]
+fn mountain_forest_sways_in_wind_and_static_cliffs_stay_still() {
+    let game = start();
+    assert!(
+        game.wind()[0].hypot(game.wind()[1]) > 0.5,
+        "на Заросшем тракте должен дуть ветер: {:?}",
+        game.wind()
+    );
+
+    let swaying: Vec<_> = sway_objects_3d(&game.world).collect();
+    assert!(
+        swaying.len() >= 400,
+        "ожидался полный горный лес (>= 400 качающихся деревьев), получено {}",
+        swaying.len()
+    );
+
+    let mut motion = Motion::default();
+    motion.tick(Some(0), 0.0);
+    motion.update_3d(game.wind(), sway_objects_3d(&game.world));
+    let draws0 = model_draws_with_motion(&game, Some(&motion));
+
+    let models = game.world.models();
+    for tree_model in [
+        "spruce_tall_01",
+        "spruce_tall_02",
+        "spruce_mid_01",
+        "spruce_young_01",
+        "pine_tall_01",
+        "pine_gnarled_01",
+        "conifer_sapling_01",
+        "spruce_snag_01",
+    ] {
+        let idx = models
+            .index_of(tree_model)
+            .unwrap_or_else(|| panic!("модель {tree_model} не объявлена в game.json"));
+        assert!(
+            !draws0.instances[idx].is_empty(),
+            "модель {tree_model} должна быть расставлена на горах"
+        );
+        for inst in &draws0.instances[idx] {
+            assert!(
+                inst.wind_sway[2] > 1.0 && inst.wind_sway[3] > 0.0,
+                "дерево {tree_model} должно получать высоту и шевеление ветра: {:?}",
+                inst.wind_sway
+            );
+        }
+    }
+
+    let cliff_idx = models
+        .index_of("cliff_wall_wide_01")
+        .expect("cliff_wall_wide_01");
+    assert!(!draws0.instances[cliff_idx].is_empty());
+    for inst in &draws0.instances[cliff_idx] {
+        assert_eq!(
+            inst.wind_sway, [0.0; 4],
+            "скалы без sway не должны качаться от ветра"
+        );
+    }
+
+    let spruce_idx = models.index_of("spruce_tall_01").expect("spruce_tall_01");
+    let before: Vec<_> = draws0.instances[spruce_idx]
+        .iter()
+        .map(|inst| inst.wind_sway)
+        .collect();
+    for step in 1..=90 {
+        motion.tick(Some(step), 0.0);
+        motion.update_3d(game.wind(), sway_objects_3d(&game.world));
+    }
+    let draws1 = model_draws_with_motion(&game, Some(&motion));
+    let moved = draws1.instances[spruce_idx]
+        .iter()
+        .zip(&before)
+        .filter(|(inst, prev)| {
+            (inst.wind_sway[0] - prev[0]).hypot(inst.wind_sway[1] - prev[1]) > 1e-3
+        })
+        .count();
+    assert!(
+        moved > before.len() / 2,
+        "кроны елей должны смещаться по ходу порывов ветра ({moved} из {})",
+        before.len()
+    );
+    for inst in &draws1.instances[cliff_idx] {
+        assert_eq!(inst.wind_sway, [0.0; 4]);
     }
 }

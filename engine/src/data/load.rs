@@ -360,7 +360,7 @@ pub(crate) fn parse_scalar_value(
             if prop == property::PARALLAX && !validate_parallax(n, properties, file, path, errors) {
                 return None;
             }
-            if prop == property::SWAY && !validate_sway(n, properties, file, path, errors) {
+            if prop == property::SWAY && !validate_sway(n, file, path, errors) {
                 return None;
             }
             if prop == property::TIME_SCALE && !validate_time_scale(n, file, path, errors) {
@@ -1373,8 +1373,6 @@ fn resolve_road_kind(
 const SHAPE_IN_FLAT_SCENE: &str =
     "shape есть только в трёхмерной сцене: у scene в game.json нет camera";
 
-const WIND_IN_3D_SCENE: &str = "wind есть только в плоской сцене: у scene в game.json есть camera";
-
 const DECK_IN_FLAT_SCENE: &str =
     "deck есть только в трёхмерной сцене: у scene в game.json нет camera";
 
@@ -1383,7 +1381,7 @@ const ROAD_IN_FLAT_SCENE: &str =
 
 /// «Мир на экране» → «Проверка перед запуском»: `parallax` и `repeat_x` есть только в плоской
 /// сцене — везде, где их можно записать: объект, шаблон, клавиша, `on_click`, правила. «Ветер и
-/// частицы» → «Проверка перед запуском»: `sway` и свойства частиц — так же.
+/// частицы» → «Проверка перед запуском»: свойства частиц, огня и облаков — так же.
 fn depth_layer_fits_the_scene(
     prop: PropertyId,
     properties: &PropertyTable,
@@ -1391,10 +1389,8 @@ fn depth_layer_fits_the_scene(
     path: &str,
     errors: &mut ErrorSink,
 ) -> bool {
-    if (matches!(
-        prop,
-        property::PARALLAX | property::REPEAT_X | property::SWAY
-    ) || property::PARTICLE_PROPERTIES.contains(&prop)
+    if (matches!(prop, property::PARALLAX | property::REPEAT_X)
+        || property::PARTICLE_PROPERTIES.contains(&prop)
         || property::FIRE_PROPERTIES.contains(&prop)
         || property::CLOUD_PROPERTIES.contains(&prop))
         && properties.three_d()
@@ -1434,17 +1430,8 @@ fn validate_parallax(
     false
 }
 
-/// «Ветер и частицы» → «Качание»: `sway` — число не меньше нуля, и только в плоской сцене.
-fn validate_sway(
-    n: f64,
-    properties: &PropertyTable,
-    file: &str,
-    path: &str,
-    errors: &mut ErrorSink,
-) -> bool {
-    if !depth_layer_fits_the_scene(property::SWAY, properties, file, path, errors) {
-        return false;
-    }
+/// «Ветер и частицы» → «Качание»: `sway` — число не меньше нуля, работает в плоской и трёхмерной сцене.
+fn validate_sway(n: f64, file: &str, path: &str, errors: &mut ErrorSink) -> bool {
     if n >= 0.0 {
         return true;
     }
@@ -2346,7 +2333,7 @@ fn parse_scene_json(
         None => Vec::new(),
     };
     let wind = match obj.get("wind") {
-        Some(v) => parse_wind(v, file, scene, errors).unwrap_or_default(),
+        Some(v) => parse_wind(v, file, errors).unwrap_or_default(),
         None => Vec2::default(),
     };
     ParsedSceneFile {
@@ -2356,17 +2343,8 @@ fn parse_scene_json(
     }
 }
 
-/// «Ветер и частицы» → «Проверка перед запуском»: `wind` — пара чисел, и только в плоской сцене.
-fn parse_wind(
-    value: &Json,
-    file: &str,
-    scene: &SceneConfig,
-    errors: &mut ErrorSink,
-) -> Option<Vec2> {
-    if scene.is_3d() {
-        errors.push(file, "wind", WIND_IN_3D_SCENE);
-        return None;
-    }
+/// «Ветер и частицы» → «Проверка перед запуском»: `wind` — пара чисел в плоской и трёхмерной сцене.
+fn parse_wind(value: &Json, file: &str, errors: &mut ErrorSink) -> Option<Vec2> {
     parse_vec2(value, file, "wind", errors)
 }
 
@@ -5097,7 +5075,7 @@ fn parse_set_value(
             && let Some(&n) = number_constants(&expr).iter().find(|&&n| n < 0.0)
         {
             if prop == property::SWAY {
-                validate_sway(n, properties, file, path, errors);
+                validate_sway(n, file, path, errors);
             } else {
                 validate_parallax(n, properties, file, path, errors);
             }

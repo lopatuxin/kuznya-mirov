@@ -22,6 +22,7 @@ use crate::core::surface;
 use crate::core::world::World;
 
 use super::materials::{linear_to_srgb, srgb_to_linear};
+use super::wind::{Motion, SwayObject3d};
 
 /// Один объект модели в кадре: середина основания на земле с косинусом и синусом поворота, высота
 /// основания, увеличение модели и растяжение вдоль её локальной оси +Y — у кусков дороги. Вершины модели уже
@@ -41,6 +42,9 @@ pub struct ModelInstance {
     pub attachment: [f32; 4],
     /// «Движения» → «Одежда и доспехи»: побитовая маска скрытых частей базовой модели (биты 0..32 по номеру материала).
     pub hidden_parts: u32,
+    /// «Ветер и частицы» в 3D: `[lean_x, lean_y, height, flutter]` — двумерный наклон верха модели по ветру,
+    /// полная высота модели в мире и сила шевеления веток; нули у неподвижных моделей.
+    pub wind_sway: [f32; 4],
 }
 
 /// Объект с частью `BLEND`: номер модели и номер объекта в её списке кадра.
@@ -131,6 +135,7 @@ pub fn road_draws(game: &Game) -> RoadDraws {
             fade: 0.0,
             attachment: [0.0, 0.0, 0.0, 1.0],
             hidden_parts: 0,
+            wind_sway: [0.0; 4],
         });
     }
     RoadDraws {
@@ -222,8 +227,47 @@ pub fn junction_mesh_of(lists: &[&[Junction]]) -> JunctionMesh {
     mesh
 }
 
+/// Трёхмерные объекты с `model` и свойством `sway`, для расчёта пружин ветра в [`Motion::update_3d`].
+pub fn sway_objects_3d<'a>(world: &'a World) -> impl Iterator<Item = SwayObject3d> + 'a {
+    let models = world.models();
+    world
+        .three_d()
+        .then(|| world.ids())
+        .into_iter()
+        .flatten()
+        .filter_map(move |id| {
+            let sway = world.number_like(id, property::SWAY)?.max(0.0);
+            let name = world.text(id, property::MODEL)?;
+            let index = models.index_of(name)?;
+            let model = models.get(index)?;
+            if model.parts.is_empty() {
+                return None;
+            }
+            let position = world.vec2(id, property::POSITION)?;
+            let size = world.vec2(id, property::SIZE)?;
+            let scale = model.scale(world.number_like(id, property::HEIGHT));
+            let height = model.size[2] * scale;
+            if !height.is_finite() || height <= 0.0 {
+                return None;
+            }
+            Some(SwayObject3d {
+                id,
+                generation: world.generation(id),
+                model: index,
+                sway,
+                position: [position[0] + size[0] / 2.0, position[1] + size[1] / 2.0],
+                height,
+            })
+        })
+}
+
 /// Объекты мира с `model`, `position` и `size`, разложенные по моделям. Модель без частей не рисуется.
 pub fn model_draws(game: &Game) -> ModelDraws {
+    model_draws_with_motion(game, None)
+}
+
+/// То же с качанием моделей по ветру из часов движения `motion`.
+pub fn model_draws_with_motion(game: &Game, motion: Option<&Motion>) -> ModelDraws {
     let world = &game.world;
     let models = world.models();
     let mut draws = ModelDraws {
@@ -300,12 +344,28 @@ pub fn model_draws(game: &Game) -> ModelDraws {
             })
             .unwrap_or([None, None]);
         let cutaway = cutaway_of(world, models, id, model);
+        let world_height = model.size[2] * scale;
+        let wind_sway = motion
+            .filter(|_| {
+                cutaway.is_none()
+                    && world.number_like(id, property::SWAY).is_some()
+                    && world_height > 0.0
+            })
+            .map_or([0.0; 4], |motion| {
+                let (lean, flutter) = motion.sway_3d(id, world.generation(id));
+                if lean == [0.0, 0.0] && flutter == 0.0 {
+                    [0.0; 4]
+                } else {
+                    [lean[0], lean[1], world_height as f32, flutter]
+                }
+            });
         let instance = ModelInstance {
             placement: [middle[0] as f32, middle[1] as f32, cos as f32, sin as f32],
             base: [base as f32, scale as f32, 1.0, world.tilt(id) as f32],
             fade: cutaway.map_or(0.0, |(_, _, share)| share),
             attachment: [0.0, 0.0, 0.0, 1.0],
             hidden_parts,
+            wind_sway,
         };
         let reach = [middle[0], middle[1], base + model.size[2] * scale / 2.0];
         draws.add(index, model, instance, reach);
@@ -439,6 +499,7 @@ fn held_instance(item: &Model, hand: &Mat4, stance: &Stance) -> ModelInstance {
         fade: 0.0,
         attachment: rotation_quaternion(hand),
         hidden_parts: 0,
+        wind_sway: [0.0; 4],
     }
 }
 
@@ -530,6 +591,7 @@ fn push_cutaway(
         fade: -share,
         attachment: [0.0, 0.0, 0.0, 1.0],
         hidden_parts: 0,
+        wind_sway: [0.0; 4],
     };
     draws.add(at, cut, cutaway, reach);
 }

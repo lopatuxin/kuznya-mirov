@@ -53,11 +53,12 @@ describe("suggestPropertyNames", () => {
     expect(suggestPropertyNames(["parallax", "repeat_x"], {}, false)).not.toContain("repeat_x");
   });
 
-  it("sway Фазы 30 — среди подсказок плоской сцены, в трёхмерной его нет", () => {
+  it("sway — среди подсказок и в плоской, и в трёхмерной сцене", () => {
     expect(suggestPropertyNames([], {}, false)).toContain("sway");
-    expect(suggestPropertyNames([], {}, true)).not.toContain("sway");
+    expect(suggestPropertyNames([], {}, true)).toContain("sway");
     expect(suggestPropertyNames([], {}, true)).toContain("parallax");
     expect(suggestPropertyNames(["sway"], {}, false)).not.toContain("sway");
+    expect(suggestPropertyNames(["sway"], {}, true)).not.toContain("sway");
   });
 
   it("свойства частиц Фазы 32 и огня Фазы 35 — среди подсказок плоской сцены, в трёхмерной их нет", () => {

@@ -923,7 +923,7 @@ fn check_height_write(properties: &PropertyTable, prop: PropertyId, z: f64) -> R
 /// «Трёхмерная сцена», «Загрузка и проверка»: что код не даёт объекту — `shape` и `height` в плоской
 /// сцене, `height` не больше нуля, `shape` вместе с `image`, `flip_x` или `opacity`. «Слои
 /// глубины», требование 24: `parallax` и `repeat_x` в трёхмерной сцене, `parallax` меньше нуля. «Ветер
-/// и частицы»: `sway` и свойства частиц в трёхмерной сцене; значение вне допустимого отрезка
+/// и частицы»: свойства частиц в трёхмерной сцене (`sway` работает и в плоской, и в трёхмерной сцене); значение вне допустимого отрезка
 /// подтягивается к нему при рисовании, не ошибка. «Огонь», требование 23: свойства огня в трёхмерной
 /// сцене, `fire`, `fire_glow`, `fire_coals` и `fire_smolder` вне отрезка от 0 до 1 — ошибка. «Бег и
 /// прыжок», требование 21: `run_speed` меньше нуля, `jump_height` и `jump_time` не больше нуля — ошибка.
@@ -1058,10 +1058,8 @@ fn check_shape_rules(
             Err("свойство \"height\" должно быть больше нуля".to_string())
         }
         _ if properties.three_d()
-            && (matches!(
-                prop,
-                property::PARALLAX | property::REPEAT_X | property::SWAY
-            ) || property::PARTICLE_PROPERTIES.contains(&prop)
+            && (matches!(prop, property::PARALLAX | property::REPEAT_X)
+                || property::PARTICLE_PROPERTIES.contains(&prop)
                 || property::FIRE_PROPERTIES.contains(&prop)
                 || property::CLOUD_PROPERTIES.contains(&prop)) =>
         {

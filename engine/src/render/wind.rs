@@ -62,6 +62,57 @@ pub fn wind_vector(flat: [f64; 2], x: f64, t: f64) -> [f64; 2] {
     ]
 }
 
+/// Двумерный ветер трёхмерной сцены в точке `(pos[0], pos[1])` в момент `t`: ровный ветер `flat`
+/// с бегущим фронтом порывов, мелкой рябью, лёгким поперечным завихрением и тихим дыханием воздуха
+/// в безветрие.
+pub fn wind_3d_at(flat: [f64; 2], pos: [f64; 2], t: f64) -> [f64; 2] {
+    let air_x = 0.28 * (TAU * (t / 4.3 + pos[0] / 9.1 + pos[1] / 14.3)).sin();
+    let air_y = 0.20 * (TAU * (t / 5.1 - pos[0] / 12.7 + pos[1] / 8.7)).cos();
+    let speed = flat[0].hypot(flat[1]);
+    if speed <= 1e-6 {
+        return [air_x, air_y];
+    }
+    let dir = [flat[0] / speed, flat[1] / speed];
+    let along = pos[0] * dir[0] + pos[1] * dir[1];
+    let across = -pos[0] * dir[1] + pos[1] * dir[0];
+    let curved_trace = along - speed * t + 3.2 * (across / 11.0).sin();
+    let gust_factor = 0.8 + 0.9 * gust_pattern(curved_trace).max(0.0).powi(2);
+    let turb = 1.0 + ripple(along * 0.85 + across * 0.35, t);
+    let scale = gust_factor * turb;
+    let swirl = 0.14 * speed * (TAU * (t / 3.1 + pos[0] / 11.3 - pos[1] / 13.7)).sin();
+    [
+        flat[0] * scale - dir[1] * swirl + air_x,
+        flat[1] * scale + dir[0] * swirl + air_y,
+    ]
+}
+
+/// Цель двумерного наклона верха трёхмерной модели высоты `height` при ветре `u` и гибкости `sway`.
+pub fn lean_target_3d(sway: f64, u: [f64; 2], height: f64) -> [f64; 2] {
+    let mag = u[0].hypot(u[1]);
+    if !mag.is_finite()
+        || !sway.is_finite()
+        || !height.is_finite()
+        || mag <= 1e-9
+        || sway <= 0.0
+        || height <= 0.0
+    {
+        return [0.0, 0.0];
+    }
+    let reach = lean_target(sway, mag, height);
+    [reach * (u[0] / mag), reach * (u[1] / mag)]
+}
+
+fn flutter_amp_3d(sway: f64, u: [f64; 2]) -> f64 {
+    if !sway.is_finite() || sway <= 0.0 {
+        return 0.0;
+    }
+    let mag = u[0].hypot(u[1]);
+    if !mag.is_finite() {
+        return 0.0;
+    }
+    (sway * (0.42 + 0.45 * mag)).clamp(0.0, 1.5)
+}
+
 /// «Качание», требование 10: на сколько клеток уходит вбок верх рисунка высоты `height` при ветре `u`
 /// в точке объекта с гибкостью `sway`.
 pub fn lean_target(sway: f64, u: f64, height: f64) -> f64 {
@@ -170,6 +221,47 @@ impl SwayState {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SwayObject3d {
+    pub id: u32,
+    pub generation: u32,
+    pub model: usize,
+    pub sway: f64,
+    pub position: [f64; 2],
+    pub height: f64,
+}
+
+impl SwayObject3d {
+    fn is_same_object(&self, other: &SwayObject3d, compare_look: bool) -> bool {
+        self.generation == other.generation
+            && (!compare_look || (self.model == other.model && self.height == other.height))
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SwayState3d {
+    object: SwayObject3d,
+    touched: u32,
+    lean: [f64; 2],
+    velocity: [f64; 2],
+    flutter: f64,
+}
+
+impl SwayState3d {
+    fn step(&mut self, flat: [f64; 2], t: f64) {
+        let object = self.object;
+        let u = wind_3d_at(flat, object.position, t);
+        let target = lean_target_3d(object.sway, u, object.height);
+        let period = sway_period(object.height, 1.0);
+        (self.lean[0], self.velocity[0]) =
+            spring_step(self.lean[0], self.velocity[0], target[0], period);
+        (self.lean[1], self.velocity[1]) =
+            spring_step(self.lean[1], self.velocity[1], target[1], period);
+        let target_flutter = flutter_amp_3d(object.sway, u);
+        self.flutter += (target_flutter - self.flutter) * (4.0 * STEP_SECONDS).min(1.0);
+    }
+}
+
 /// «Часы движения» и всё, что идёт по ним: наклоны и кадры качающихся объектов. Часы считают шаги
 /// по 1/60 секунды: в партии и повторе — шаги мира (`follow_world`), в редакторе вне партии — время
 /// кадров (`advance`).
@@ -183,6 +275,11 @@ pub struct Motion {
     pass: u32,
     /// Мир собран заново: на ближайшем `update` картинка и высота объекта сверяются с прежними.
     compare_look: bool,
+    integrated_steps_3d: u64,
+    states_3d: Vec<Option<SwayState3d>>,
+    fresh_3d: Vec<SwayObject3d>,
+    pass_3d: u32,
+    compare_look_3d: bool,
     /// «Ветер и частицы» → «Частицы»: источники и частицы идут по тем же часам.
     particles: Particles,
     /// «Ветер и частицы» → «На экране»: частицы экрана интерфейса идут по времени окна, а не по этим часам.
@@ -253,6 +350,7 @@ impl Motion {
     /// объект под прежним номером — с другой картинкой или высотой — узнают и начнут с цели.
     pub fn world_rebuilt(&mut self) {
         self.compare_look = true;
+        self.compare_look_3d = true;
         self.fires.world_rebuilt();
         self.screen_particles.forget();
     }
@@ -260,7 +358,9 @@ impl Motion {
     fn restart_at(&mut self, steps: f64) {
         self.clock_steps = steps;
         self.integrated_steps = steps.floor() as u64;
+        self.integrated_steps_3d = self.integrated_steps;
         self.states.fill(None);
+        self.states_3d.fill(None);
         self.particles.restart(steps);
         self.clouds.restart(steps);
         self.fires.restart(steps);
@@ -423,6 +523,71 @@ impl Motion {
         self.state(id, generation)
             .filter(|state| state.object.sway > 0.0)
             .map(|state| state.frame_clock)
+    }
+
+    /// Доводит 3D-пружины качающихся моделей `objects` до текущих часов шагами по 1/60 секунды.
+    pub fn update_3d(&mut self, flat: [f64; 2], objects: impl Iterator<Item = SwayObject3d>) {
+        self.pass_3d = self.pass_3d.wrapping_add(1);
+        for object in objects {
+            self.touch_3d(object);
+        }
+        self.compare_look_3d = false;
+        let pass = self.pass_3d;
+        for slot in &mut self.states_3d {
+            if slot.is_some_and(|state| state.touched != pass) {
+                *slot = None;
+            }
+        }
+        let due = self.clock_steps.floor() as u64;
+        while self.integrated_steps_3d < due {
+            self.integrated_steps_3d += 1;
+            let t = self.integrated_steps_3d as f64 / STEPS_PER_SECOND;
+            for state in self.states_3d.iter_mut().flatten() {
+                state.step(flat, t);
+            }
+        }
+        let now = self.clock_steps / STEPS_PER_SECOND;
+        for object in self.fresh_3d.drain(..) {
+            let u = wind_3d_at(flat, object.position, now);
+            self.states_3d[object.id as usize] = Some(SwayState3d {
+                object,
+                touched: pass,
+                lean: lean_target_3d(object.sway, u, object.height),
+                velocity: [0.0, 0.0],
+                flutter: flutter_amp_3d(object.sway, u),
+            });
+        }
+    }
+
+    fn touch_3d(&mut self, object: SwayObject3d) {
+        let index = object.id as usize;
+        if self.states_3d.len() <= index {
+            self.states_3d.resize(index + 1, None);
+        }
+        match &mut self.states_3d[index] {
+            Some(state) if state.object.is_same_object(&object, self.compare_look_3d) => {
+                state.object = object;
+                state.touched = self.pass_3d;
+            }
+            slot => {
+                *slot = None;
+                self.fresh_3d.push(object);
+            }
+        }
+    }
+
+    /// Двумерный наклон верха трёхмерной модели и сила вторичного шевеления веток; нули без `sway`.
+    pub fn sway_3d(&self, id: u32, generation: u32) -> ([f32; 2], f32) {
+        self.states_3d
+            .get(id as usize)
+            .and_then(Option::as_ref)
+            .filter(|state| state.object.generation == generation)
+            .map_or(([0.0, 0.0], 0.0), |state| {
+                (
+                    [state.lean[0] as f32, state.lean[1] as f32],
+                    state.flutter as f32,
+                )
+            })
     }
 }
 
@@ -919,5 +1084,72 @@ mod tests {
             motion.update(1.5, std::iter::once(grass(1)));
         }
         assert_eq!(before, (motion.lean(1, 0), motion.frame_clock(1, 0)));
+    }
+
+    fn tree(id: u32, position: [f64; 2], height: f64, sway: f64) -> SwayObject3d {
+        SwayObject3d {
+            id,
+            generation: 0,
+            model: 0,
+            sway,
+            position,
+            height,
+        }
+    }
+
+    #[test]
+    fn three_d_wind_leans_along_diagonal_wind_and_keeps_flutter_positive() {
+        let mut motion = Motion::default();
+        motion.follow_world(10);
+        let spruce = tree(1, [14.0, 120.0], 11.5, 0.25);
+        motion.update_3d([1.6, -1.2], std::iter::once(spruce));
+        let (lean, flutter) = motion.sway_3d(1, 0);
+        assert!(lean[0] > 0.2, "ветер по +X гнёт крону в +X: {lean:?}");
+        assert!(lean[1] < -0.1, "ветер по -Y гнёт крону в -Y: {lean:?}");
+        assert!(flutter > 0.1, "ветки шевелятся: {flutter}");
+    }
+
+    #[test]
+    fn three_d_sway_zero_gives_no_motion_and_calm_air_still_breathes_for_positive_sway() {
+        let mut motion = Motion::default();
+        motion.follow_world(60);
+        let static_obj = tree(1, [10.0, 20.0], 10.0, 0.0);
+        let live_tree = tree(2, [10.0, 20.0], 10.0, 0.25);
+        motion.update_3d([0.0, 0.0], [static_obj, live_tree].into_iter());
+        assert_eq!(motion.sway_3d(1, 0), ([0.0, 0.0], 0.0));
+        let (lean, flutter) = motion.sway_3d(2, 0);
+        assert!(
+            lean[0].hypot(lean[1]) > 0.0 && flutter > 0.0,
+            "в безветрие дерево слегка дышит: {lean:?}, {flutter}"
+        );
+    }
+
+    #[test]
+    fn three_d_sway_freezes_on_pause_and_short_sapling_responds_faster_than_tall_spruce() {
+        let mut motion = Motion::default();
+        let tall = tree(1, [15.0, 80.0], 12.0, 0.3);
+        let short = tree(2, [15.0, 80.0], 2.5, 0.3);
+        motion.follow_world(0);
+        motion.update_3d([0.0, 0.0], [tall, short].into_iter());
+        let start_tall = motion.sway_3d(1, 0).0;
+        let start_short = motion.sway_3d(2, 0).0;
+
+        motion.follow_world(18);
+        motion.update_3d([2.0, 0.0], [tall, short].into_iter());
+        let after_tall = motion.sway_3d(1, 0).0;
+        let after_short = motion.sway_3d(2, 0).0;
+        let delta_tall = (after_tall[0] - start_tall[0]).abs();
+        let delta_short = (after_short[0] - start_short[0]).abs();
+        assert!(
+            delta_short > delta_tall,
+            "низкий саженец откликается быстрее высокой ели: {delta_short} vs {delta_tall}"
+        );
+
+        let frozen = motion.sway_3d(1, 0);
+        for _ in 0..8 {
+            motion.follow_world(18);
+            motion.update_3d([2.0, 0.0], [tall, short].into_iter());
+        }
+        assert_eq!(motion.sway_3d(1, 0), frozen);
     }
 }

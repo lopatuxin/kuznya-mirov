@@ -25,7 +25,7 @@ use super::models::{
 pub const VERTEX_STRIDE: u64 = 64;
 
 /// Байт на объект: `ModelInstance`.
-pub const INSTANCE_STRIDE: u64 = 64;
+pub const INSTANCE_STRIDE: u64 = 80;
 
 /// Вершина части, как её читает `scene3d.wgsl`.
 pub const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] = [
@@ -73,7 +73,7 @@ pub const SKIN_ATTRIBUTES: [wgpu::VertexAttribute; 2] = [
     },
 ];
 
-pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 4] = [
+pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = [
     wgpu::VertexAttribute {
         format: wgpu::VertexFormat::Float32x4,
         offset: 0,
@@ -93,6 +93,11 @@ pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 4] = [
         format: wgpu::VertexFormat::Float32x4,
         offset: 48,
         shader_location: 10,
+    },
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32x4,
+        offset: 64,
+        shader_location: 11,
     },
 ];
 
@@ -727,6 +732,7 @@ impl ModelsGpu {
                         .chain(instance.base)
                         .chain(extra)
                         .chain(instance.attachment)
+                        .chain(instance.wind_sway)
                     {
                         self.scratch.extend(value.to_le_bytes());
                     }

@@ -167,21 +167,26 @@ fn wind_that_is_not_a_pair_of_numbers_is_reported_with_file_and_place() {
 }
 
 #[test]
-fn wind_in_a_three_dimensional_scene_is_an_error() {
+fn wind_in_a_three_dimensional_scene_loads_and_validates() {
     let game = game_json(CAMERA_3D, "");
+    let (loaded, ..) = load_full(
+        &game,
+        r#"{"objects":[],"wind":[1.5,-0.5]}"#,
+        NO_RULES,
+        None,
+        &[],
+    )
+    .expect("ветер в трёхмерной сцене загружается");
+    assert_eq!(loaded.wind(), [1.5, -0.5]);
+
     let errors = errors_of(load_full(
         &game,
-        r#"{"objects":[],"wind":[1,0]}"#,
+        r#"{"objects":[],"wind":[1]}"#,
         NO_RULES,
         None,
         &[],
     ));
-    assert_error(
-        &errors,
-        "scene.json",
-        "wind",
-        "wind есть только в плоской сцене: у scene в game.json есть camera",
-    );
+    assert_error(&errors, "scene.json", "wind", "пара чисел");
 }
 
 // -------------------------------------------------------------------------------------------
@@ -203,55 +208,47 @@ fn sway_below_zero_or_not_a_number_is_an_error() {
 }
 
 #[test]
-fn sway_in_a_three_dimensional_scene_is_an_error_wherever_it_can_be_written() {
+fn sway_in_a_three_dimensional_scene_is_accepted_and_rejects_negative_values() {
     let game = game_json(CAMERA_3D, "");
     let in_object =
         r##"{"objects":[{"position":[1,1],"size":[1,1],"color":"#ffffff","sway":0.5}]}"##;
-    let errors = errors_of(load_full(&game, in_object, NO_RULES, None, &[]));
-    assert_error(&errors, "scene.json", "sway", "только в плоской сцене");
+    assert!(load_full(&game, in_object, NO_RULES, None, &[]).is_ok());
 
-    let plain = r##"{"objects":[{"position":[1,1],"size":[1,1],"color":"#ffffff","mark":true}]}"##;
+    let negative =
+        r##"{"objects":[{"position":[1,1],"size":[1,1],"color":"#ffffff","sway":-0.2}]}"##;
+    let errors = errors_of(load_full(&game, negative, NO_RULES, None, &[]));
+    assert_error(&errors, "scene.json", "sway", "меньше нуля");
+
+    let plain = r##"{"objects":[{"position":[1,1],"size":[1,1],"color":"#ffffff","mark":true,"sway":0.1}]}"##;
     for rule in [
         r#"{"kind":"check","for":{"has":["mark"]},"do":[["set","sway",0.5]]}"#,
         r#"{"kind":"check","for":{"has":["mark"]},"do":[["add","sway",0.5]]}"#,
     ] {
         let rules = format!(r#"{{"rules":[{rule}]}}"#);
-        let errors = errors_of(load_full(&game, plain, &rules, None, &[]));
-        assert_error(
-            &errors,
-            "rules.json",
-            "",
-            "sway есть только в плоской сцене",
-        );
+        if let Err(err) = load_full(&game, plain, &rules, None, &[]) {
+            panic!("rule {rule} failed: {:?}", err.errors);
+        }
     }
+    let bad_rule =
+        r#"{"rules":[{"kind":"check","for":{"has":["mark"]},"do":[["set","sway",-0.5]]}]}"#;
+    let errors = errors_of(load_full(&game, plain, bad_rule, None, &[]));
+    assert_error(&errors, "rules.json", "", "sway не может быть меньше нуля");
 }
 
 #[test]
-fn sway_in_a_three_dimensional_scene_is_an_error_in_keys_clicks_and_templates_too() {
+fn sway_in_a_three_dimensional_scene_works_in_keys_clicks_and_templates_too() {
     let game = game_json(CAMERA_3D, "");
     for object in [
         r##"{"position":[1,1],"size":[1,1],"color":"#ffffff","keys":{"Space":{"press":[["sway",0.5]]}}}"##,
         r##"{"position":[1,1],"size":[1,1],"color":"#ffffff","on_click":[["sway",0.5]]}"##,
     ] {
         let scene = format!(r#"{{"objects":[{object}]}}"#);
-        let errors = errors_of(load_full(&game, &scene, NO_RULES, None, &[]));
-        assert_error(
-            &errors,
-            "scene.json",
-            "",
-            "sway есть только в плоской сцене",
-        );
+        assert!(load_full(&game, &scene, NO_RULES, None, &[]).is_ok());
     }
     let plain = r##"{"objects":[{"position":[1,1],"size":[1,1],"color":"#ffffff","mark":true}]}"##;
     let spawn = r#"{"rules":[{"kind":"spawn","when":{"fewer_than":{"count":1,"of":{"has":["hits"]}}},
         "where":{"at":[3,3]},"template":{"hits":0,"sway":0.5}}]}"#;
-    let errors = errors_of(load_full(&game, plain, spawn, None, &[]));
-    assert_error(
-        &errors,
-        "rules.json",
-        "",
-        "sway есть только в плоской сцене",
-    );
+    assert!(load_full(&game, plain, spawn, None, &[]).is_ok());
 }
 
 #[test]
@@ -309,23 +306,22 @@ fn writing_to_wind_is_a_code_error_that_stops_the_game() {
 }
 
 #[test]
-fn code_reads_zero_wind_in_a_three_dimensional_game() {
+fn code_reads_and_updates_wind_and_sway_in_a_three_dimensional_game() {
     let game = game_json(CAMERA_3D, r#","code":"code.lua""#);
-    let scene = r##"{"objects":[{"position":[1,1],"size":[1,1],"collides":true,"mark":true}]}"##;
+    let scene = r##"{"wind":[1.25,-0.5],"objects":[{"position":[1,1],"size":[1,1],"collides":true,"mark":true,"sway":0.2}]}"##;
     let (mut game, ..) = load_full(
         &game,
         scene,
         CODE_RULES,
-        Some(r#"function tick(obj) print(wind.x, wind.y) end"#),
+        Some(r#"function tick(obj) obj.sway = 0.4; print(wind.x, wind.y, obj.sway) end"#),
         &[],
     )
     .expect("должно загрузиться");
     step(&mut game, 1);
-    assert_eq!(game.messages().last().unwrap(), "print: 0.0\t0.0");
-    assert_eq!(
-        game.set_wind([1.0, 0.0]),
-        Err("ветер есть только в плоской сцене".to_string())
-    );
+    assert_eq!(game.messages().last().unwrap(), "print: 1.25\t-0.5\t0.4");
+    assert_eq!(game.set_wind([2.0, 0.5]), Ok(()));
+    step(&mut game, 1);
+    assert_eq!(game.messages().last().unwrap(), "print: 2.0\t0.5\t0.4");
 }
 
 #[test]
@@ -983,7 +979,7 @@ fn a_recording_without_wind_events_reads_as_before() {
 }
 
 #[test]
-fn a_wind_event_in_a_three_dimensional_game_is_skipped_and_the_replay_goes_on() {
+fn a_wind_event_in_a_three_dimensional_game_applies_in_replay_and_live_edit() {
     let game_text = game_json(CAMERA_3D, r#","code":"code.lua""#);
     let scene = r##"{"objects":[{"position":[1,1],"size":[1,1],"collides":true,"mark":true}]}"##;
     let load3d = || {
@@ -997,7 +993,7 @@ fn a_wind_event_in_a_three_dimensional_game_is_skipped_and_the_replay_goes_on() 
         .map(|(game, screens, ..)| (game, screens))
         .expect("должно загрузиться")
     };
-    let recording = r#"{"format":1,"steps":3,"events":[{"step":1,"wind":[3.0,0.0]}]}"#;
+    let recording = r#"{"format":1,"steps":3,"events":[{"step":1,"wind":[3.0,-0.5]}]}"#;
     let (mut game, config) = load3d();
     let mut state = ScreenState::new(config.start_screen);
     let mut replay = PlaySession::begin_replay(recording, &mut game, &config, &mut state)
@@ -1006,14 +1002,15 @@ fn a_wind_event_in_a_three_dimensional_game_is_skipped_and_the_replay_goes_on() 
         advance(&mut replay, &mut game, &config, &mut state);
     }
     assert_eq!(game.session_step_count(), 3, "повтор идёт");
-    assert_eq!(game.wind(), [0.0, 0.0]);
+    assert_eq!(game.wind(), [3.0, -0.5]);
     assert!(game.code_error().is_none());
 
     let (mut game, _config) = load3d();
     assert_eq!(
-        session::set_wind(None, &mut game, &json!([1, 0])),
-        Err("ветер есть только в плоской сцене".to_string())
+        session::set_wind(None, &mut game, &json!([1.5, 0.25])),
+        Ok(())
     );
+    assert_eq!(game.wind(), [1.5, 0.25]);
 }
 
 #[test]

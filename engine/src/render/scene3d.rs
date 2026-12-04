@@ -329,7 +329,7 @@ pub fn compose_frame3d(
         .map_or((DEFAULT_CLARITY, DEFAULT_RIPPLE), |water| {
             (water.clarity(), water.ripple())
         });
-    let model_draws = models::model_draws(game);
+    let model_draws = models::model_draws_with_motion(game, Some(motion));
     let road_draws = models::road_draws(game);
     let blended = model_draws.blended_far_to_near(camera);
     let top = shapes

@@ -1186,6 +1186,7 @@ fn seeded_motion() -> Motion {
 fn update_motion(motion: &mut Motion, game: &Game, images: &[ImageDecl], layers: &LayerView) {
     let wind = game.wind();
     motion.update(wind[0], atlas::sway_objects(&game.world, images));
+    motion.update_3d(wind, crate::render::models::sway_objects_3d(&game.world));
     motion.update_particles(
         game.has_world(),
         wind,
@@ -3904,7 +3905,7 @@ impl Engine {
         ))
     }
 
-    /// «Редактор», «Вызовы движка»: `wind = [x, y]` — ровный ветер плоской сцены, клеток в секунду.
+    /// «Редактор», «Вызовы движка»: `wind = [x, y]` — ровный ветер сцены, клеток в секунду.
     /// Вне партии ставит собранному миру и сразу проверяет, как загрузка; в партии и на паузе — живой
     /// игре, ветер идёт в запись на текущем шаге; в повторе — ошибка. Файлы не меняются, наклоны,
     /// кадры и вылетевшие частицы не сбрасываются. Ответ, как у `set_property`.

@@ -53,7 +53,7 @@ export const ENGINE_PROPERTY_NAMES: readonly string[] = [
 ];
 
 /** Свойства движка, которые есть только в плоской сцене: в трёхмерной «+ свойство» их не предлагает. */
-const FLAT_SCENE_ONLY_PROPERTY_NAMES: readonly string[] = ["sway", ...RUN_JUMP_PROPERTY_NAMES, ...PARTICLE_PROPERTY_NAMES];
+const FLAT_SCENE_ONLY_PROPERTY_NAMES: readonly string[] = [...RUN_JUMP_PROPERTY_NAMES, ...PARTICLE_PROPERTY_NAMES];
 
 /**
  * Свойства автора из `properties.json` — имя → вид. Не читается или не разбирается — пустой список:
@@ -78,7 +78,7 @@ export function parsePropertyDeclarations(propertiesText: string | null): Record
 
 /**
  * Подсказки для «+ свойство» — «Редактор», требование 15: свойства движка и объявленные свойства
- * автора, которых у объекта ещё нет, в исходном порядке списков; `sway`, свойства бега и прыжка и свойства частиц — только в плоской сцене.
+ * автора, которых у объекта ещё нет, в исходном порядке списков; свойства бега и прыжка и свойства частиц — только в плоской сцене.
  */
 export function suggestPropertyNames(
   existingKeys: readonly string[],
