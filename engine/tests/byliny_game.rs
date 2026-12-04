@@ -75,7 +75,7 @@ fn start() -> Game {
         .map(|decl| {
             let bytes =
                 fs::read(game_path(&decl.path)).unwrap_or_else(|e| panic!("{}: {e}", decl.path));
-            let images = (0..8).map(|index| (index, image.clone())).collect();
+            let images = (0..16).map(|index| (index, image.clone())).collect();
             (
                 decl.name.clone(),
                 ModelFile {
@@ -425,6 +425,135 @@ fn creek_flows_continuously_blocks_deep_water_and_allows_ford_and_bridge() {
         (south[0] - 58.0).hypot(south[1] - 132.0) <= 1.2,
         "герой не прошёл брод обратно на юг: {south:?}"
     );
+}
+
+#[test]
+fn hero_crosses_wooden_bridge_both_ways_and_curbs_block_sides() {
+    let mut game = start();
+    let hero = flagged(&game, "hero")[0];
+
+    // Подходим с юга, переходим деревянный мост на север и проверяем высоту настила над руслом
+    game.world
+        .set_vec2(hero, property::POSITION, [119.5, 136.0]);
+    advance(&mut game, 2);
+
+    let mid = walk_to(&mut game, hero, [120.0, 126.0], 60);
+    assert!(
+        (mid[0] - 120.0).hypot(mid[1] - 126.0) <= 1.2,
+        "герой не дошёл до середины моста: {mid:?}"
+    );
+    let mid_z = game.world.base_z(hero);
+    assert!(
+        (0.35..=0.39).contains(&mid_z),
+        "высота героя на настиле моста: {mid_z:.3} м (ожидалось ~0.370 м)"
+    );
+
+    // Перила и колесоотбойники не пускают сойти с моста вбок в ручей, но герой свободно ходит поперёк настила
+    let near_east = walk_to(&mut game, hero, [122.8, 126.0], 40);
+    assert!(
+        near_east[0] >= 121.6 && near_east[0] <= 123.35,
+        "герой не подошёл к восточному колесоотбойнику: {near_east:?}"
+    );
+    // Пытаемся уйти на восток прямо с середины моста: пока герой в створе моста (Y 118.5..133.5),
+    // полоса восточных перил (X 123.71..124.96) не пропускает его сквозь себя (возможен только обход через берег)
+    press(&mut game, "MouseLeft", [127.0, 126.0]);
+    for _ in 0..80 {
+        advance(&mut game, 1);
+        let p = center(&game, hero);
+        if (118.5..=133.5).contains(&p[1]) {
+            assert!(
+                !(123.71..=124.96).contains(&p[0]),
+                "герой зашёл внутрь восточных перил моста на {p:?}"
+            );
+        }
+    }
+
+    // Возвращаемся в середину и проверяем западный край + оба берега
+    let back_mid = walk_to(&mut game, hero, [120.0, 126.0], 60);
+    assert!(
+        (back_mid[0] - 120.0).hypot(back_mid[1] - 126.0) <= 1.2,
+        "герой не вернулся в середину моста: {back_mid:?}"
+    );
+    let near_west = walk_to(&mut game, hero, [117.2, 126.0], 40);
+    assert!(
+        near_west[0] <= 118.4 && near_west[0] >= 116.65,
+        "герой не подошёл к западному колесоотбойнику: {near_west:?}"
+    );
+    press(&mut game, "MouseLeft", [113.0, 126.0]);
+    for _ in 0..80 {
+        advance(&mut game, 1);
+        let p = center(&game, hero);
+        if (118.5..=133.5).contains(&p[1]) {
+            assert!(
+                !(115.04..=116.29).contains(&p[0]),
+                "герой зашёл внутрь западных перил моста на {p:?}"
+            );
+        }
+    }
+
+    // Продолжаем на северный берег и возвращаемся на южный (с остановкой и сменой направления на мосту)
+    let north = walk_to(&mut game, hero, [120.0, 114.5], 80);
+    assert!(
+        (north[0] - 120.0).hypot(north[1] - 114.5) <= 1.2,
+        "герой не вышел с моста на северный берег: {north:?}"
+    );
+    let south = walk_to(&mut game, hero, [120.0, 136.0], 80);
+    assert!(
+        (south[0] - 120.0).hypot(south[1] - 136.0) <= 1.2,
+        "герой не вернулся по мосту на южный берег: {south:?}"
+    );
+}
+
+#[test]
+fn convoy_wagons_and_cargo_block_movement_and_leave_wide_routes() {
+    let mut game = start();
+    let models = game.world.models();
+    let draws = model_draws(&game);
+    for (name, expected) in [
+        ("wooden_bridge", 1usize),
+        ("merchant_wagon", 3usize),
+        ("oak_barrel", 4usize),
+        ("wooden_crate", 4usize),
+        ("burlap_sack", 4usize),
+    ] {
+        let idx = models
+            .index_of(name)
+            .unwrap_or_else(|| panic!("модель {name} не объявлена в game.json"));
+        assert_eq!(
+            draws.instances[idx].len(),
+            expected,
+            "число экземпляров {name} на карте"
+        );
+    }
+
+    // Герой не может войти внутрь телеги обоза 1 (центр ~102.75, 199.36), но свободно обходит вокруг неё и между телегами
+    let hero = flagged(&game, "hero")[0];
+    game.world
+        .set_vec2(hero, property::POSITION, [111.0, 200.0]);
+    advance(&mut game, 2);
+
+    let into_wagon = walk_to(&mut game, hero, [102.75, 199.36], 35);
+    let dist_center = (into_wagon[0] - 102.75).hypot(into_wagon[1] - 199.36);
+    assert!(
+        dist_center > 1.0,
+        "герой прошёл внутрь купеческой телеги: pos={into_wagon:?}, dist={dist_center:.2}"
+    );
+
+    // Проходы между телегами: на западную ветку (между телегой 1 и 2), через центр и на восточную ветку мимо телеги 3
+    for waypoint in [
+        [113.5, 196.0],
+        [98.0, 193.5],
+        [113.5, 193.0],
+        [127.0, 193.0],
+        [129.0, 203.0],
+        [113.5, 206.0],
+    ] {
+        let pos = walk_to(&mut game, hero, waypoint, 80);
+        assert!(
+            (pos[0] - waypoint[0]).hypot(pos[1] - waypoint[1]) <= 1.2,
+            "герой застрял у обоза на пути к {waypoint:?}: {pos:?}"
+        );
+    }
 }
 
 fn assert_new_hero_motion_on_stand(game: &Game, motion_name: &str) -> Stand {

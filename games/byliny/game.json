@@ -218,6 +218,29 @@
       },
       "spruce_snag_01": {
         "path": "models/spruce_snag_01.glb"
+      },
+      "wooden_bridge": {
+        "path": "models/wooden_bridge.glb"
+      },
+      "merchant_wagon": {
+        "path": "models/merchant_wagon.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "oak_barrel": {
+        "path": "models/oak_barrel.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "wooden_crate": {
+        "path": "models/wooden_crate.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "burlap_sack": {
+        "path": "models/burlap_sack.glb",
+        "solid": true,
+        "walkable": false
       }
     },
     "motions": "motions.json"
