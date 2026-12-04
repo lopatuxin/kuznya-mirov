@@ -18,6 +18,11 @@
     "fonts": {},
     "images": {
       "clearing_bg": { "path": "images/clearing_bg.png", "smooth": true },
+      "doorstep": { "path": "images/doorstep.png", "smooth": true },
+      "hut_shadow": { "path": "images/hut_shadow.png", "smooth": true },
+      "cauldron_shadow": { "path": "images/cauldron_shadow.png", "smooth": true },
+      "straw_hut": { "path": "images/straw_hut.png", "smooth": true },
+      "cauldron": { "path": "images/cauldron.png", "smooth": true },
       "stump": { "path": "images/stump.png", "smooth": true },
       "front_edge_right": { "path": "images/front_edge_right.png", "smooth": true }
     }

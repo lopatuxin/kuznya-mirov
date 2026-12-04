@@ -66,5 +66,5 @@ fn three_pigs_map_loads_without_errors_or_warnings() {
 
     warnings.extend(rest_warnings);
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(packed_images.len(), 3);
+    assert_eq!(packed_images.len(), 8);
 }
