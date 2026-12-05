@@ -266,6 +266,62 @@
         "path": "models/farmstead_fence.glb",
         "solid": true,
         "walkable": false
+      },
+      "enemy_bandit_stocky": {
+        "path": "models/enemy_bandit_stocky_base.glb",
+        "walk": "ходьба_пузатого_разбойника",
+        "run": "бег_пузатого_разбойника",
+        "feet": [
+          "mixamorig:LeftFoot",
+          "mixamorig:RightFoot"
+        ],
+        "spine": "mixamorig:Spine",
+        "hands": [
+          "mixamorig:LeftHand",
+          "mixamorig:RightHand"
+        ]
+      },
+      "enemy_upyr": {
+        "path": "models/enemy_upyr_base.glb",
+        "walk": "ходьба_упыря",
+        "run": "бег_упыря",
+        "feet": [
+          "mixamorig:LeftFoot",
+          "mixamorig:RightFoot"
+        ],
+        "spine": "mixamorig:Spine",
+        "hands": [
+          "mixamorig:LeftHand",
+          "mixamorig:RightHand"
+        ]
+      },
+      "enemy_bandit_lean": {
+        "path": "models/enemy_bandit_lean_base.glb",
+        "walk": "ходьба_жилистого_разбойника",
+        "run": "бег_жилистого_разбойника",
+        "feet": [
+          "mixamorig:LeftFoot",
+          "mixamorig:RightFoot"
+        ],
+        "spine": "mixamorig:Spine",
+        "hands": [
+          "mixamorig:LeftHand",
+          "mixamorig:RightHand"
+        ]
+      },
+      "enemy_brute": {
+        "path": "models/enemy_brute_base.glb",
+        "walk": "ходьба_громилы",
+        "run": "бег_громилы",
+        "feet": [
+          "mixamorig:LeftFoot",
+          "mixamorig:RightFoot"
+        ],
+        "spine": "mixamorig:Spine",
+        "hands": [
+          "mixamorig:LeftHand",
+          "mixamorig:RightHand"
+        ]
       }
     },
     "motions": "motions.json"

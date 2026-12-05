@@ -1541,3 +1541,137 @@ fn mountain_forest_sways_in_wind_and_static_cliffs_stay_still() {
         assert_eq!(inst.wind_sway, [0.0; 4]);
     }
 }
+
+#[test]
+fn enemy_base_models_load_with_regions_and_clean_walk_run_on_stand() {
+    let game = start();
+    let models = game.world.models();
+    let motions = read("motions.json");
+    let expected_regions = [
+        "body_head",
+        "body_torso",
+        "body_upper_arms",
+        "body_forearms",
+        "body_hands",
+        "body_pelvis",
+        "body_thighs",
+        "body_calves",
+        "body_feet",
+    ];
+
+    let cases = [
+        (
+            "enemy_bandit_stocky",
+            "ходьба_пузатого_разбойника",
+            "бег_пузатого_разбойника",
+        ),
+        ("enemy_upyr", "ходьба_упыря", "бег_упыря"),
+        (
+            "enemy_bandit_lean",
+            "ходьба_жилистого_разбойника",
+            "бег_жилистого_разбойника",
+        ),
+        ("enemy_brute", "ходьба_громилы", "бег_громилы"),
+    ];
+
+    for (model_name, walk_name, run_name) in cases {
+        let idx = models
+            .index_of(model_name)
+            .unwrap_or_else(|| panic!("модель {model_name} не объявлена в game.json"));
+        let model = models.get(idx).expect("модель врага");
+        let region_names: Vec<&str> = model.materials.iter().map(|m| m.name.as_str()).collect();
+        for region in expected_regions {
+            assert!(
+                region_names.contains(&region),
+                "в модели {model_name} не хватает области тела {region}: {region_names:?}"
+            );
+        }
+
+        let skeleton = model.skeleton.as_ref().expect("скелет врага");
+        assert!(skeleton.walk.is_some(), "{model_name}: нет walk");
+        assert!(skeleton.run.is_some(), "{model_name}: нет run");
+        assert!(skeleton.legs.is_some(), "{model_name}: нет feet");
+        assert!(skeleton.spine.is_some(), "{model_name}: нет spine");
+        assert!(skeleton.hands.is_some(), "{model_name}: нет hands");
+
+        for motion_name in [walk_name, run_name] {
+            for view in [StandView::Side, StandView::Front, StandView::Game] {
+                let stand = Stand::build(&game, &motions, motion_name, view, [800.0, 600.0])
+                    .unwrap_or_else(|e| {
+                        panic!("{motion_name} ({view:?}) не собрался на стенде: {e:?}")
+                    });
+                assert!(
+                    stand.frames > 20,
+                    "{motion_name}: мало кадров {}",
+                    stand.frames
+                );
+                assert!(
+                    stand.bones.len() >= 65,
+                    "{motion_name}: костей {}",
+                    stand.bones.len()
+                );
+                assert!(
+                    stand.analysis.end_gap.is_none(),
+                    "шов цикла {motion_name}: {:?}",
+                    stand.analysis.end_gap
+                );
+                if matches!(view, StandView::Side) {
+                    let clip = skeleton
+                        .clip_named(motion_name)
+                        .unwrap_or_else(|| panic!("клип {motion_name} не найден"));
+                    let length = skeleton.clips[clip].length;
+                    let hips = skeleton.bone_named("mixamorig:Hips").expect("Hips");
+                    let head = skeleton.bone_named("mixamorig:Head").expect("Head");
+                    let lhand = skeleton.bone_named("mixamorig:LeftHand").expect("LeftHand");
+                    let rhand = skeleton
+                        .bone_named("mixamorig:RightHand")
+                        .expect("RightHand");
+                    let samples = 64usize;
+                    let mut scratch = PoseScratch::default();
+                    let mut pts = Vec::with_capacity(samples);
+                    for step in 0..samples {
+                        skeleton.pose(
+                            &Blend::single(Playing {
+                                clip: Some(clip),
+                                time: length * (step as f32 / samples as f32),
+                                looped: true,
+                            }),
+                            &mut scratch,
+                        );
+                        let g = scratch.globals();
+                        let pos = |b: usize| [g[b][3][0], g[b][3][1], g[b][3][2]];
+                        pts.push((pos(hips), pos(head), pos(lhand), pos(rhand)));
+                    }
+                    let dist = |a: [f32; 3], b: [f32; 3]| {
+                        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2))
+                            .sqrt()
+                    };
+                    let mut max_hips = 0.0f32;
+                    let mut max_head = 0.0f32;
+                    let mut max_hand = 0.0f32;
+                    for i in 0..samples {
+                        let j = (i + 1) % samples;
+                        max_hips = max_hips.max(dist(pts[i].0, pts[j].0));
+                        max_head = max_head.max(dist(pts[i].1, pts[j].1));
+                        max_hand = max_hand
+                            .max(dist(pts[i].2, pts[j].2))
+                            .max(dist(pts[i].3, pts[j].3));
+                    }
+                    println!(
+                        "STAND_PROBE {motion_name}: frames={} length={:.3}s slips={} end_gap={:?} max_jump(hips={:.4}, head={:.4}, hand={:.4})",
+                        stand.frames,
+                        stand.length,
+                        stand.analysis.slips.len(),
+                        stand.analysis.end_gap,
+                        max_hips,
+                        max_head,
+                        max_hand
+                    );
+                    assert!(max_hips < 0.05, "{motion_name}: рывок таза {max_hips}");
+                    assert!(max_head < 0.06, "{motion_name}: рывок головы {max_head}");
+                    assert!(max_hand < 0.12, "{motion_name}: рывок кисти {max_hand}");
+                }
+            }
+        }
+    }
+}

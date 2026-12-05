@@ -567,5 +567,53 @@
       "mixamorig:RightHandThumb2": [-27.0, 0.0, -49.0],
       "mixamorig:RightHandThumb3": [-58.86, 54.0, -63.67]
     }
+  },
+  "ходьба_пузатого_разбойника": {
+    "model": "enemy_bandit_stocky",
+    "clip": "Ходьба",
+    "loop": true,
+    "speed": 1.042
+  },
+  "бег_пузатого_разбойника": {
+    "model": "enemy_bandit_stocky",
+    "clip": "Бег",
+    "loop": true,
+    "speed": 1.261
+  },
+  "ходьба_упыря": {
+    "model": "enemy_upyr",
+    "clip": "Ходьба",
+    "loop": true,
+    "speed": 1.19
+  },
+  "бег_упыря": {
+    "model": "enemy_upyr",
+    "clip": "Бег",
+    "loop": true,
+    "speed": 1.414
+  },
+  "ходьба_жилистого_разбойника": {
+    "model": "enemy_bandit_lean",
+    "clip": "Ходьба",
+    "loop": true,
+    "speed": 1.149
+  },
+  "бег_жилистого_разбойника": {
+    "model": "enemy_bandit_lean",
+    "clip": "Бег",
+    "loop": true,
+    "speed": 1.373
+  },
+  "ходьба_громилы": {
+    "model": "enemy_brute",
+    "clip": "Ходьба",
+    "loop": true,
+    "speed": 1.01
+  },
+  "бег_громилы": {
+    "model": "enemy_brute",
+    "clip": "Бег",
+    "loop": true,
+    "speed": 1.197
   }
 }
