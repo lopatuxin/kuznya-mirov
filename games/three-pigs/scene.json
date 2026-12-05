@@ -3,7 +3,7 @@
     { "name": "поляна", "position": [0, 0], "size": [32, 18], "image": "clearing_bg", "layer": 10 },
     { "name": "пятачок", "position": [6.0, 8.73], "size": [3.53, 1.67], "image": "doorstep", "layer": 15 },
     { "name": "тень_хижины", "position": [0.55, 8.18], "size": [7.6, 2.2], "image": "hut_shadow", "layer": 20 },
-    { "name": "тень_чугунка", "position": [8.97, 8.99], "size": [2.0, 0.86], "image": "cauldron_shadow", "layer": 20 },
+    { "name": "тень_чугунка", "position": [8.8, 8.99], "size": [2.0, 0.86], "image": "cauldron_shadow", "opacity": 0.55, "layer": 20 },
     {
       "name": "соломенная_хижина",
       "position": [0.7, 2.24],
@@ -15,10 +15,7 @@
       "max_hp": 100,
       "hp_high": true,
       "spawn_timer": 0.25,
-      "next_id": 1,
-      "shake_time": 0,
-      "base_x": 0.7,
-      "base_y": 2.24
+      "next_id": 1
     },
     {
       "name": "поросёнок",
@@ -31,9 +28,7 @@
       "anim_time": -1,
       "shoot_cooldown": 0.35,
       "shot_fired": 0,
-      "target_wolf_id": 0,
-      "base_x": 5.21,
-      "base_y": 5.06
+      "target_wolf_id": 0
     },
     {
       "name": "подоконник_хижины",
@@ -41,11 +36,9 @@
       "size": [3.3547, 3.1904],
       "image": "straw_hut_sill",
       "layer": 42,
-      "sill": true,
-      "base_x": 4.5496,
-      "base_y": 4.5503
+      "sill": true
     },
-    { "name": "чугунок", "position": [8.84, 2.98], "size": [2.08, 5.44], "image": "cauldron", "layer": 45 },
+    { "name": "чугунок", "position": [7.1, 2.5305], "size": [3.7317, 3.1463], "image": "cauldron", "layer": 45 },
     { "name": "пенёк", "position": [27.6, 8.45], "size": [2.2, 1.67], "image": "stump", "layer": 43 },
     { "name": "опушка_справа", "position": [23.73, 5.6], "size": [8.27, 12.4], "image": "front_edge_right", "layer": 60 }
   ]

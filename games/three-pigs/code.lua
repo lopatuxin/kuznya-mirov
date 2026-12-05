@@ -20,6 +20,12 @@ local STONE_SIZE = 0.42
 local STONE_SPEED = 24.0
 local STONE_DAMAGE = 1
 
+local SPLINTER_FRAMES = 12
+local SPLINTER_GRAVITY = 19.5
+local SPLINTER_FADE_TIME = 0.24
+local MAX_SPLINTERS = 40
+local WOLF_RECOIL_RECOVER_SPEED = 0.65
+
 local function find_hut()
   local list = find({ has = { "hut" } })
   return list[1]
@@ -46,18 +52,48 @@ local function find_wolf_by_id(id)
   return nil
 end
 
-local function find_closest_wolf()
+local function incoming_damage_by_wolf()
+  local stones = find({ has = { "stone" } })
+  local dmg = {}
+  for i = 1, #stones do
+    local wid = stones[i].target_wolf_id
+    if wid ~= nil and wid > 0 then
+      local key = math.floor(wid + 0.5)
+      dmg[key] = (dmg[key] or 0) + STONE_DAMAGE
+    end
+  end
+  return dmg
+end
+
+local function needs_more_hits(wolf, dmg_map)
+  if wolf == nil or wolf.hp <= 0 then
+    return false
+  end
+  local key = math.floor(wolf.wolf_id + 0.5)
+  return wolf.hp - (dmg_map[key] or 0) > 0
+end
+
+local function find_closest_wolf(dmg_map)
   local wolves = find({ has = { "wolf" } })
   local best = nil
   local best_x = 1e9
   for i = 1, #wolves do
     local w = wolves[i]
-    if w.hp > 0 and w.position.x < 29.2 and w.position.x < best_x then
+    if w.position.x < 29.2 and w.position.x < best_x and needs_more_hits(w, dmg_map) then
       best_x = w.position.x
       best = w
     end
   end
   return best
+end
+
+local function pick_pig_target(pig)
+  local dmg_map = incoming_damage_by_wolf()
+  local current = find_wolf_by_id(pig.target_wolf_id)
+  if needs_more_hits(current, dmg_map) then
+    return current
+  end
+  return find_closest_wolf(dmg_map)
 end
 
 local function spawn_wolf(hut)
@@ -67,8 +103,11 @@ local function spawn_wolf(hut)
   local start_x = 30.8
   local start_y = 6.5 + math.random() * 8.8
   local along = math.random()
-  local target_x = 6.95 + along * 1.55 + (math.random() - 0.5) * 0.25
-  local target_y = 10.15 - along * 1.15 + (math.random() - 0.5) * 0.35
+  local wall_x = 5.70 + along * 2.25
+  local wall_y = 9.63 - along * 0.80
+  local depth = math.random() * 0.22
+  local target_x = wall_x + 0.40 + depth * 0.75
+  local target_y = wall_y - 0.66 + depth * 0.65
   local spd = 3.4 + math.random() * 0.9
   local phase = math.random() * (WOLF_RUN_FRAMES / WOLF_RUN_FPS)
 
@@ -103,26 +142,118 @@ local function spawn_wolf(hut)
   })
 end
 
-function tick_hut(hut)
-  if hut.shake_time > 0 then
-    hut.shake_time = hut.shake_time - DT
-    local dx = 0
-    if hut.shake_time > 0 then
-      dx = math.sin(hut.shake_time * 95) * 0.085
+local function pick_splinter_image(impact_x)
+  local on_door = impact_x >= 5.65 and impact_x <= 7.40
+  local r = math.random()
+  if on_door then
+    if r < 0.42 then
+      return "splinter_wood_a"
+    elseif r < 0.78 then
+      return "splinter_wood_b"
     else
-      hut.shake_time = 0
+      return "splinter_straw"
     end
-    hut.position.x = hut.base_x + dx
-    local pigs = find({ has = { "pig" } })
-    for i = 1, #pigs do
-      pigs[i].position.x = pigs[i].base_x + dx
+  else
+    if r < 0.28 then
+      return "splinter_wood_a"
+    elseif r < 0.52 then
+      return "splinter_wood_b"
+    else
+      return "splinter_straw"
     end
-    local sills = find({ has = { "sill" } })
-    for i = 1, #sills do
-      sills[i].position.x = sills[i].base_x + dx
+  end
+end
+
+local function spawn_splinters(wolf)
+  local active = find({ has = { "splinter" } })
+  local room = MAX_SPLINTERS - #active
+  if room <= 0 then
+    return
+  end
+
+  local count = math.min(room, 3 + math.floor(math.random() * 3))
+  local origin_x = math.min(7.85, wolf.position.x - 0.85)
+  local origin_y = wolf.position.y - 0.28
+  local base_ground_y = wolf.position.y + 0.65
+
+  for _ = 1, count do
+    local ix = origin_x + (math.random() - 0.5) * 0.36
+    local iy = origin_y + (math.random() - 0.5) * 0.50
+    local sz = 0.30 + math.random() * 0.18
+    local vx
+    if math.random() < 0.22 then
+      vx = -0.9 + math.random() * 1.8
+    else
+      vx = 1.4 + math.random() * 2.8
+    end
+    local vy = -(2.6 + math.random() * 3.0)
+    local spin_mag = 16.0 + math.random() * 14.0
+    local spin = (math.random() < 0.5) and spin_mag or -spin_mag
+    local start_frame = math.floor(math.random() * SPLINTER_FRAMES) % SPLINTER_FRAMES
+    local ground_y = base_ground_y + (math.random() - 0.35) * 0.55
+    local life_max = 0.55 + math.random() * 0.27
+
+    create({
+      name = "щепка",
+      position = { ix - sz / 2, iy - sz / 2 },
+      size = { sz, sz },
+      image = pick_splinter_image(ix),
+      opacity = 1,
+      layer = 44,
+      splinter = true,
+      vx = vx,
+      vy = vy,
+      spin = spin,
+      life = 0,
+      life_max = life_max,
+      ground_y = ground_y,
+      anim_time = start_frame,
+      anim_frame = start_frame,
+    })
+  end
+end
+
+function tick_splinter(sp)
+  sp.life = sp.life + DT
+  if sp.life >= sp.life_max then
+    delete(sp)
+    return
+  end
+
+  local at_ground = sp.position.y + sp.size.y >= sp.ground_y - 0.001
+  local settled = at_ground and sp.vx == 0 and sp.vy == 0
+  if not settled then
+    sp.vy = sp.vy + SPLINTER_GRAVITY * DT
+    sp.position.x = sp.position.x + sp.vx * DT
+    sp.position.y = sp.position.y + sp.vy * DT
+
+    local bottom = sp.position.y + sp.size.y
+    if bottom >= sp.ground_y and sp.vy > 0 then
+      sp.position.y = sp.ground_y - sp.size.y
+      if sp.vy > 1.8 then
+        sp.vy = -sp.vy * 0.32
+        sp.vx = sp.vx * 0.45
+        sp.spin = sp.spin * 0.35
+      else
+        sp.vy = 0
+        sp.vx = 0
+        sp.spin = 0
+      end
+    end
+
+    if sp.spin ~= 0 then
+      sp.anim_time = sp.anim_time + sp.spin * DT
+      sp.anim_frame = ((math.floor(sp.anim_time) % SPLINTER_FRAMES) + SPLINTER_FRAMES) % SPLINTER_FRAMES
     end
   end
 
+  local remaining = sp.life_max - sp.life
+  if remaining < SPLINTER_FADE_TIME then
+    sp.opacity = math.max(0, remaining / SPLINTER_FADE_TIME)
+  end
+end
+
+function tick_hut(hut)
   if hut.hp <= 0 then
     hut.hp = hut.max_hp
   end
@@ -160,7 +291,7 @@ function tick_wolf(wolf)
     local dist = math.sqrt(dx * dx + dy * dy)
     local step = wolf.speed * DT
 
-    if dist <= step + 0.12 then
+    if dist <= step + 0.08 then
       wolf.position.x = wolf.target_x
       wolf.position.y = wolf.target_y
       wolf.attacking = true
@@ -177,6 +308,10 @@ function tick_wolf(wolf)
       wolf.anim_frame = math.floor(wolf.anim_time * WOLF_RUN_FPS) % WOLF_RUN_FRAMES
     end
   else
+    if wolf.position.x > wolf.target_x then
+      wolf.position.x = math.max(wolf.target_x, wolf.position.x - WOLF_RECOIL_RECOVER_SPEED * DT)
+    end
+
     local cycle = WOLF_ATTACK_FRAMES / WOLF_ATTACK_FPS
     local next_t = wolf.anim_time + DT
     if next_t >= cycle then
@@ -192,7 +327,7 @@ function tick_wolf(wolf)
       local hut = find_hut()
       if hut ~= nil then
         hut.hp = math.max(0, hut.hp - WOLF_DAMAGE)
-        hut.shake_time = 0.16
+        spawn_splinters(wolf)
         sync_hut_hp_band(hut)
       end
     end
@@ -247,7 +382,7 @@ function tick_pig(pig)
       pig.shoot_cooldown = pig.shoot_cooldown - DT
       return
     end
-    local target = find_closest_wolf()
+    local target = pick_pig_target(pig)
     if target ~= nil then
       pig.anim_time = 0
       pig.shot_fired = 0
@@ -274,11 +409,11 @@ function tick_pig(pig)
 
   if frame >= PIG_RELEASE_FRAME and pig.shot_fired == 0 then
     pig.shot_fired = 1
-    local target = find_wolf_by_id(pig.target_wolf_id)
-    if target == nil then
-      target = find_closest_wolf()
+    local target = pick_pig_target(pig)
+    if target ~= nil then
+      pig.target_wolf_id = target.wolf_id
+      launch_stone(target)
     end
-    launch_stone(target)
   end
 end
 

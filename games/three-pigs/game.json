@@ -28,7 +28,13 @@
       "doorstep": { "path": "images/doorstep.png", "smooth": true },
       "hut_shadow": { "path": "images/hut_shadow.png", "smooth": true },
       "cauldron_shadow": { "path": "images/cauldron_shadow.png", "smooth": true },
-      "straw_hut": { "path": "images/straw_hut.png", "smooth": true },
+      "straw_hut": {
+        "path": "images/straw_hut.png",
+        "smooth": true,
+        "size": [10.0, 8.05],
+        "anchor": "bottom",
+        "offset": [0.1, 0]
+      },
       "straw_hut_sill": { "path": "images/straw_hut_sill.png", "smooth": true },
       "cauldron": { "path": "images/cauldron.png", "smooth": true },
       "stump": { "path": "images/stump.png", "smooth": true },
@@ -69,7 +75,28 @@
         "anchor": "bottom",
         "offset": [-0.295, 0.02]
       },
-      "stone": { "path": "images/stone.png", "smooth": true }
+      "stone": { "path": "images/stone.png", "smooth": true },
+      "splinter_wood_a": {
+        "path": "images/splinter_wood_a.png",
+        "smooth": true,
+        "frames": 12,
+        "columns": 6,
+        "frame_by": "anim_frame"
+      },
+      "splinter_wood_b": {
+        "path": "images/splinter_wood_b.png",
+        "smooth": true,
+        "frames": 12,
+        "columns": 6,
+        "frame_by": "anim_frame"
+      },
+      "splinter_straw": {
+        "path": "images/splinter_straw.png",
+        "smooth": true,
+        "frames": 12,
+        "columns": 6,
+        "frame_by": "anim_frame"
+      }
     }
   }
 }

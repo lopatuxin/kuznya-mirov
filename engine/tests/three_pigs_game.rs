@@ -100,9 +100,26 @@ fn load_three_pigs() -> (
 
 #[test]
 fn three_pigs_map_loads_without_errors_or_warnings() {
-    let (_game, _screens, warnings, image_names) = load_three_pigs();
+    let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 22);
+    assert_eq!(image_names.len(), 25);
+
+    let cauldron_id = game
+        .world
+        .ids()
+        .find(|&id| {
+            game.world
+                .image(id, property::IMAGE)
+                .is_some_and(|img| image_names[img] == "cauldron")
+        })
+        .expect("чугунок не найден");
+    let pos = game.world.vec2(cauldron_id, property::POSITION).unwrap();
+    let size = game.world.vec2(cauldron_id, property::SIZE).unwrap();
+    let cauldron_bottom = pos[1] + size[1];
+    assert!(
+        cauldron_bottom < 6.0,
+        "чугунок висит слишком низко и перекроет волков: низ={cauldron_bottom:.2}"
+    );
 }
 
 #[test]
@@ -328,4 +345,242 @@ fn hut_and_wolf_health_bars_track_damage_and_color_bands() {
         "не все цветовые ступени дома сработали: high={saw_high}, mid={saw_mid}, low={saw_low}"
     );
     assert!(saw_wolf_bar, "полоска волка ни разу не появилась");
+}
+
+#[test]
+fn hut_stands_still_while_close_wolves_knock_off_splinters() {
+    let (mut game, _screens, warnings, image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_pig = prop(&game, "pig");
+    let p_sill = prop(&game, "sill");
+    let p_wolf = prop(&game, "wolf");
+    let p_attacking = prop(&game, "attacking");
+    let p_target_x = prop(&game, "target_x");
+    let p_splinter = prop(&game, "splinter");
+    let p_anim_frame = prop(&game, "anim_frame");
+    let p_hp = prop(&game, "hp");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+    let pig_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_pig))
+        .expect("поросёнок не найден");
+    let sill_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_sill))
+        .expect("подоконник не найден");
+
+    let hut_start = game.world.vec2(hut_id, property::POSITION).unwrap();
+    let pig_start = game.world.vec2(pig_id, property::POSITION).unwrap();
+    let sill_start = game.world.vec2(sill_id, property::POSITION).unwrap();
+
+    let mut saw_attacking_wolf = false;
+    let mut saw_hut_hit = false;
+    let mut splinter_images = BTreeSet::new();
+    let mut splinter_frames = BTreeSet::new();
+    let mut saw_fading_splinter = false;
+    let mut max_active_splinters = 0usize;
+    let mut saw_splinter_cleanup = false;
+    let mut prev_splinters = 0usize;
+    let mut prev_hut_hp = game.world.number_like(hut_id, p_hp).unwrap();
+
+    for _ in 0..1800 {
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua: {}", error.message);
+        }
+
+        assert_eq!(
+            game.world.vec2(hut_id, property::POSITION).unwrap(),
+            hut_start,
+            "хижина сдвинулась от удара"
+        );
+        assert_eq!(
+            game.world.vec2(pig_id, property::POSITION).unwrap(),
+            pig_start,
+            "поросёнок сдвинулся от удара"
+        );
+        assert_eq!(
+            game.world.vec2(sill_id, property::POSITION).unwrap(),
+            sill_start,
+            "подоконник сдвинулся от удара"
+        );
+
+        let cur_hp = game.world.number_like(hut_id, p_hp).unwrap();
+        if cur_hp < prev_hut_hp {
+            saw_hut_hit = true;
+        }
+        prev_hut_hp = cur_hp;
+
+        let mut active_splinters = 0usize;
+        for id in game.world.ids() {
+            if game.world.flag(id, p_wolf) && game.world.flag(id, p_attacking) {
+                saw_attacking_wolf = true;
+                let pos = game.world.vec2(id, property::POSITION).unwrap();
+                let target_x = game.world.number_like(id, p_target_x).unwrap();
+                assert!(
+                    pos[0] - target_x <= 0.12,
+                    "атакующего волка оттолкнуло от стены: x={}, target_x={target_x}",
+                    pos[0]
+                );
+                let claw_x = pos[0] - 0.85;
+                let claw_y = pos[1] - 0.28;
+                assert!(
+                    (4.8..=7.95).contains(&claw_x) && (7.4..=9.2).contains(&claw_y),
+                    "удар волка мимо стены хижины: claw=({claw_x:.2}, {claw_y:.2}), pos={pos:?}"
+                );
+                let front_foot_x = pos[0] - 0.22;
+                let feet_y = pos[1] + 0.79;
+                let wall_base_y = 9.97 - (front_foot_x - 4.75) * 0.3545;
+                assert!(
+                    feet_y >= wall_base_y,
+                    "лапы волка зашли внутрь стены: foot=({front_foot_x:.2}, {feet_y:.2}), wall_y={wall_base_y:.2}"
+                );
+                assert!(
+                    feet_y <= wall_base_y + 0.65,
+                    "волк стоит слишком далеко перед стеной: foot=({front_foot_x:.2}, {feet_y:.2}), wall_y={wall_base_y:.2}"
+                );
+            } else if game.world.flag(id, p_splinter) {
+                active_splinters += 1;
+                if let Some(img) = game.world.image(id, property::IMAGE) {
+                    splinter_images.insert(image_names[img].clone());
+                }
+                if let Some(frame) = game.world.number_like(id, p_anim_frame) {
+                    assert!(
+                        (0.0..12.0).contains(&frame),
+                        "кадр щепки вне диапазона: {frame}"
+                    );
+                    splinter_frames.insert(frame as i64);
+                }
+                if let Some(op) = game.world.number_like(id, property::OPACITY) {
+                    assert!(
+                        (0.0..=1.0).contains(&op),
+                        "неверная прозрачность щепки: {op}"
+                    );
+                    if op < 0.8 {
+                        saw_fading_splinter = true;
+                    }
+                }
+            }
+        }
+
+        if active_splinters < prev_splinters {
+            saw_splinter_cleanup = true;
+        }
+        prev_splinters = active_splinters;
+        max_active_splinters = max_active_splinters.max(active_splinters);
+        assert!(
+            active_splinters <= 40,
+            "слишком много активных щепок: {active_splinters}"
+        );
+    }
+
+    assert!(saw_attacking_wolf, "ни один волк не дошёл до атаки");
+    assert!(saw_hut_hit, "хижина не получила урон");
+    assert!(max_active_splinters >= 3, "щепки не появились при ударах");
+    assert!(
+        splinter_images.contains("splinter_wood_a") || splinter_images.contains("splinter_wood_b"),
+        "деревянные щепки не появились: {splinter_images:?}"
+    );
+    assert!(
+        splinter_images.contains("splinter_straw"),
+        "соломенные щепки не появились: {splinter_images:?}"
+    );
+    assert!(
+        splinter_frames.len() >= 8,
+        "щепки не вращаются в полёте: {splinter_frames:?}"
+    );
+    assert!(saw_fading_splinter, "щепки не гаснут перед исчезновением");
+    assert!(saw_splinter_cleanup, "щепки не удаляются после падения");
+}
+
+#[test]
+fn pig_finishes_current_wolf_before_switching_targets() {
+    let (mut game, _screens, warnings, _image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_wolf = prop(&game, "wolf");
+    let p_wolf_id = prop(&game, "wolf_id");
+    let p_hp = prop(&game, "hp");
+    let p_stone = prop(&game, "stone");
+    let p_target_wolf_id = prop(&game, "target_wolf_id");
+
+    let mut seen_stones = BTreeSet::new();
+    let mut finished_targets = BTreeSet::new();
+    let mut current_target: Option<i64> = None;
+
+    for step in 0..3600 {
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua: {}", error.message);
+        }
+
+        let mut new_targets = Vec::new();
+        for id in game.world.ids() {
+            if game.world.flag(id, p_stone) {
+                let key = (id, game.world.generation(id));
+                if seen_stones.insert(key) {
+                    let target_id = game
+                        .world
+                        .number_like(id, p_target_wolf_id)
+                        .unwrap()
+                        .round() as i64;
+                    assert!(
+                        target_id > 0,
+                        "на шаге {step} поросёнок выстрелил камнем в пустоту"
+                    );
+                    new_targets.push(target_id);
+                }
+            }
+        }
+
+        for target_id in new_targets {
+            if let Some(prev_id) = current_target
+                && prev_id != target_id
+            {
+                let prev_wolf_hp = game.world.ids().find_map(|id| {
+                    if game.world.flag(id, p_wolf)
+                        && game.world.number_like(id, p_wolf_id)?.round() as i64 == prev_id
+                    {
+                        game.world.number_like(id, p_hp)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(hp) = prev_wolf_hp {
+                    let incoming = game
+                        .world
+                        .ids()
+                        .filter(|&id| {
+                            game.world.flag(id, p_stone)
+                                && game
+                                    .world
+                                    .number_like(id, p_target_wolf_id)
+                                    .is_some_and(|w| w.round() as i64 == prev_id)
+                        })
+                        .count() as f64;
+                    assert!(
+                        hp - incoming <= 0.0,
+                        "на шаге {step} поросёнок переключился с волка {prev_id} (hp={hp}, камней в полёте={incoming}) на волка {target_id}"
+                    );
+                }
+                finished_targets.insert(prev_id);
+            }
+            current_target = Some(target_id);
+        }
+    }
+
+    assert!(
+        finished_targets.len() >= 6,
+        "слишком мало добитых целей за прогон: {}",
+        finished_targets.len()
+    );
 }
