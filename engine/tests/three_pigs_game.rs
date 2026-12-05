@@ -203,7 +203,7 @@ fn wolves_run_attack_hut_and_pig_shoots_stones() {
     );
     assert!(run_frames.len() >= 10, "кадры бега волка: {run_frames:?}");
     assert!(
-        pig_frames.contains(&12),
+        pig_frames.contains(&15),
         "поросёнок не дошёл до кадра выстрела: {pig_frames:?}"
     );
     assert!(saw_stone, "рогатка ни разу не выпустила камень");

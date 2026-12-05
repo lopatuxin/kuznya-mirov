@@ -51,8 +51,8 @@
       "pig_shoot": {
         "path": "images/pig_shoot.png",
         "smooth": true,
-        "frames": 16,
-        "columns": 4,
+        "frames": 22,
+        "columns": 6,
         "frame_by": "anim_frame"
       },
       "wolf_run": {
