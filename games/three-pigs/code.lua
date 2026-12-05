@@ -13,8 +13,8 @@ local PIG_SHOOT_FRAMES = 16
 local PIG_SHOOT_FPS = 15
 local PIG_RELEASE_FRAME = 12
 local PIG_COOLDOWN = 0.22
-local LAUNCH_X = 7.89
-local LAUNCH_Y = 6.00
+local LAUNCH_X = 7.07
+local LAUNCH_Y = 5.89
 
 local STONE_SIZE = 0.42
 local STONE_SPEED = 24.0
