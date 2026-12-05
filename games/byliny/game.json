@@ -241,6 +241,31 @@
         "path": "models/burlap_sack.glb",
         "solid": true,
         "walkable": false
+      },
+      "burnt_izba": {
+        "path": "models/burnt_izba.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "burnt_izba_02": {
+        "path": "models/burnt_izba_02.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "farmstead_barn": {
+        "path": "models/farmstead_barn.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "farmstead_gate": {
+        "path": "models/farmstead_gate.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "farmstead_fence": {
+        "path": "models/farmstead_fence.glb",
+        "solid": true,
+        "walkable": false
       }
     },
     "motions": "motions.json"

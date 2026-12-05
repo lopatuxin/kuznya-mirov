@@ -556,6 +556,262 @@ fn convoy_wagons_and_cargo_block_movement_and_leave_wide_routes() {
     }
 }
 
+#[test]
+fn farmstead_burnt_izba_sits_grounded_blocks_movement_and_keeps_routes_open() {
+    let mut game = start();
+    let models = game.world.models();
+    let draws = model_draws(&game);
+    let idx = models
+        .index_of("burnt_izba")
+        .expect("модель burnt_izba не объявлена в game.json");
+    assert_eq!(draws.instances[idx].len(), 1);
+
+    let izba = game
+        .world
+        .ids()
+        .find(|&id| {
+            game.world
+                .model_of(id)
+                .is_some_and(|m| m.name == "burnt_izba")
+        })
+        .expect("объект burnt_izba на сцене");
+    let izba_center = center(&game, izba);
+    let base_z = game.world.base_z(izba);
+    let terrain = game.world.terrain();
+    let rot = 338.0_f64.to_radians();
+    let (sin, cos) = rot.sin_cos();
+    let mut min_corner_z = f64::INFINITY;
+    let mut max_corner_z = f64::NEG_INFINITY;
+    for (lx, ly) in [(-3.53, -2.06), (3.53, -2.06), (3.53, 2.06), (-3.53, 2.06)] {
+        let wx = izba_center[0] + cos * lx - sin * ly;
+        let wy = izba_center[1] + sin * lx + cos * ly;
+        let hz = terrain.height_at(wx, wy);
+        min_corner_z = min_corner_z.min(hz);
+        max_corner_z = max_corner_z.max(hz);
+    }
+    assert!(
+        base_z <= min_corner_z + 0.04 && max_corner_z - base_z <= 0.22,
+        "изба должна плотно стоять фундаментом на террасе без висящих углов: base_z={base_z:.3}, corners=[{min_corner_z:.3}..{max_corner_z:.3}]"
+    );
+
+    let hero = flagged(&game, "hero")[0];
+    game.world.set_vec2(hero, property::POSITION, [48.0, 160.0]);
+    advance(&mut game, 2);
+
+    let into_izba = walk_to(&mut game, hero, izba_center, 45);
+    let dist_center = (into_izba[0] - izba_center[0]).hypot(into_izba[1] - izba_center[1]);
+    assert!(
+        dist_center > 2.5,
+        "герой прошёл внутрь сгоревшей избы: pos={into_izba:?}, dist={dist_center:.2}"
+    );
+
+    for waypoint in [
+        [48.0, 158.0],
+        [48.5, 144.0],
+        [37.0, 142.0],
+        [31.5, 153.0],
+        [38.0, 161.5],
+        [52.0, 165.0],
+    ] {
+        let pos = walk_to(&mut game, hero, waypoint, 90);
+        assert!(
+            (pos[0] - waypoint[0]).hypot(pos[1] - waypoint[1]) <= 1.2,
+            "герой застрял при обходе сгоревшей избы к {waypoint:?}: {pos:?}"
+        );
+    }
+}
+
+#[test]
+fn farmstead_ensemble_sits_grounded_gate_is_passable_and_structures_block() {
+    let mut game = start();
+    let models = game.world.models();
+    let draws = model_draws(&game);
+    for (name, expected) in [
+        ("burnt_izba", 1usize),
+        ("burnt_izba_02", 1usize),
+        ("farmstead_barn", 1usize),
+        ("farmstead_gate", 1usize),
+        ("farmstead_fence", 54usize),
+    ] {
+        let idx = models
+            .index_of(name)
+            .unwrap_or_else(|| panic!("модель {name} не объявлена в game.json"));
+        assert_eq!(
+            draws.instances[idx].len(),
+            expected,
+            "число экземпляров {name} на карте"
+        );
+    }
+
+    let terrain = game.world.terrain();
+    let mut grounding_issues = Vec::new();
+    let mut check_grounding = |id: u32, half_x: f64, half_y: f64, max_drop: f64, label: &str| {
+        let ctr = center(&game, id);
+        let base_z = game.world.base_z(id);
+        let rot = game
+            .world
+            .rotation(id, property::ROTATION)
+            .map_or(0.0, |r| r.angle().to_radians());
+        let (sin, cos) = rot.sin_cos();
+        let mut min_corner_z = f64::INFINITY;
+        let mut max_corner_z = f64::NEG_INFINITY;
+        for (lx, ly) in [
+            (-half_x, -half_y),
+            (half_x, -half_y),
+            (half_x, half_y),
+            (-half_x, half_y),
+        ] {
+            let wx = ctr[0] + cos * lx - sin * ly;
+            let wy = ctr[1] + sin * lx + cos * ly;
+            let hz = terrain.height_at(wx, wy);
+            min_corner_z = min_corner_z.min(hz);
+            max_corner_z = max_corner_z.max(hz);
+        }
+        if base_z > min_corner_z + 0.04 || max_corner_z - base_z > max_drop {
+            grounding_issues.push(format!(
+                "{label} на [{:.2}, {:.2}] rot={:.0}: base_z={base_z:.3}, corners=[{min_corner_z:.3}..{max_corner_z:.3}], drop={:.3}",
+                ctr[0],
+                ctr[1],
+                rot.to_degrees(),
+                max_corner_z - base_z
+            ));
+        }
+    };
+
+    let find_model = |name: &str| -> u32 {
+        game.world
+            .ids()
+            .find(|&id| game.world.model_of(id).is_some_and(|m| m.name == name))
+            .unwrap_or_else(|| panic!("объект {name} не найден на сцене"))
+    };
+
+    let izba2 = find_model("burnt_izba_02");
+    let barn = find_model("farmstead_barn");
+    let gate = find_model("farmstead_gate");
+    check_grounding(izba2, 3.18, 1.82, 0.26, "burnt_izba_02");
+    check_grounding(barn, 3.43, 2.25, 0.26, "farmstead_barn");
+    check_grounding(gate, 2.30, 1.25, 0.26, "farmstead_gate");
+
+    let fences: Vec<u32> = game
+        .world
+        .ids()
+        .filter(|&id| {
+            game.world
+                .model_of(id)
+                .is_some_and(|m| m.name == "farmstead_fence")
+        })
+        .collect();
+    assert_eq!(fences.len(), 54);
+    for (i, &fence_id) in fences.iter().enumerate() {
+        check_grounding(fence_id, 1.20, 0.16, 0.24, &format!("farmstead_fence #{i}"));
+    }
+    assert!(
+        grounding_issues.is_empty(),
+        "постройки хутора плохо сидят на рельефе:\n{}",
+        grounding_issues.join("\n")
+    );
+
+    let hero = flagged(&game, "hero")[0];
+
+    // 1. Герой проходит прямо сквозь открытую арку ворот внутрь двора (через проём [71.2, 177.2]) и обратно наружу
+    game.world.set_vec2(hero, property::POSITION, [78.0, 184.5]);
+    advance(&mut game, 2);
+    press(&mut game, "MouseLeft", [66.0, 171.5]);
+    let mut min_portal_dist = f64::INFINITY;
+    for _ in 0..80 {
+        advance(&mut game, 6);
+        let pos = center(&game, hero);
+        min_portal_dist = min_portal_dist.min((pos[0] - 71.2).hypot(pos[1] - 177.2));
+        if (pos[0] - 66.0).hypot(pos[1] - 171.5) <= 1.2 {
+            break;
+        }
+    }
+    let inside = center(&game, hero);
+    assert!(
+        (inside[0] - 66.0).hypot(inside[1] - 171.5) <= 1.2 && min_portal_dist <= 1.4,
+        "герой не прошёл прямо сквозь открытую арку ворот: inside={inside:?}, min_portal_dist={min_portal_dist:.2}"
+    );
+    let outside = walk_to(&mut game, hero, [78.0, 184.5], 80);
+    assert!(
+        (outside[0] - 78.0).hypot(outside[1] - 184.5) <= 1.2,
+        "герой не вышел обратно сквозь открытые ворота хутора: {outside:?}"
+    );
+
+    // Столбы ворот твёрдые — герой не может встать в центр левого или правого столба
+    for (label, start_pos, post_center) in [
+        ("левый столб ворот", [72.0, 181.0], [69.60, 178.65]),
+        ("правый столб ворот", [75.5, 178.0], [72.81, 175.75]),
+    ] {
+        game.world.set_vec2(hero, property::POSITION, start_pos);
+        advance(&mut game, 2);
+        let pos = walk_to(&mut game, hero, post_center, 35);
+        let dist = (pos[0] - post_center[0]).hypot(pos[1] - post_center[1]);
+        assert!(
+            dist > 0.75,
+            "герой прошёл внутрь ({label}): pos={pos:?}, dist={dist:.2}"
+        );
+    }
+
+    // 2. Вторая изба и амбар твёрдые — герой не может войти внутрь, но свободно обходит вокруг обоих
+    let izba2_center = center(&game, izba2);
+    let barn_center = center(&game, barn);
+
+    game.world.set_vec2(hero, property::POSITION, [52.0, 165.0]);
+    advance(&mut game, 2);
+    let into_izba2 = walk_to(&mut game, hero, izba2_center, 45);
+    let dist_izba2 = (into_izba2[0] - izba2_center[0]).hypot(into_izba2[1] - izba2_center[1]);
+    assert!(
+        dist_izba2 > 2.2,
+        "герой прошёл внутрь второй сгоревшей избы: pos={into_izba2:?}, dist={dist_izba2:.2}"
+    );
+
+    for waypoint in [[50.0, 173.5], [36.0, 170.0], [35.0, 162.0], [52.0, 165.0]] {
+        let pos = walk_to(&mut game, hero, waypoint, 90);
+        assert!(
+            (pos[0] - waypoint[0]).hypot(pos[1] - waypoint[1]) <= 1.2,
+            "герой застрял при обходе второй избы к {waypoint:?}: {pos:?}"
+        );
+    }
+
+    game.world.set_vec2(hero, property::POSITION, [61.0, 156.0]);
+    advance(&mut game, 2);
+    let into_barn = walk_to(&mut game, hero, barn_center, 45);
+    let dist_barn = (into_barn[0] - barn_center[0]).hypot(into_barn[1] - barn_center[1]);
+    assert!(
+        dist_barn > 2.5,
+        "герой прошёл внутрь амбара хутора: pos={into_barn:?}, dist={dist_barn:.2}"
+    );
+
+    for waypoint in [
+        [67.0, 163.0],
+        [79.5, 162.5],
+        [80.5, 151.0],
+        [72.0, 146.5],
+        [58.0, 134.0],
+    ] {
+        let pos = walk_to(&mut game, hero, waypoint, 110);
+        assert!(
+            (pos[0] - waypoint[0]).hypot(pos[1] - waypoint[1]) <= 1.2,
+            "герой застрял при обходе амбара и выходе на север к {waypoint:?}: {pos:?}"
+        );
+    }
+
+    // 3. Южная изгородь не пропускает напрямую сквозь себя (переход возможен только в обход через ворота)
+    game.world.set_vec2(hero, property::POSITION, [50.0, 183.0]);
+    advance(&mut game, 2);
+    press(&mut game, "MouseLeft", [50.0, 174.0]);
+    for _ in 0..45 {
+        advance(&mut game, 1);
+        let p = center(&game, hero);
+        if (46.0..=55.0).contains(&p[0]) {
+            assert!(
+                p[1] > 178.9,
+                "герой прошёл насквозь через южную изгородь на {p:?}"
+            );
+        }
+    }
+}
+
 fn assert_new_hero_motion_on_stand(game: &Game, motion_name: &str) -> Stand {
     let motions = read("motions.json");
     let stand = Stand::build(game, &motions, motion_name, StandView::Side, [800.0, 600.0])

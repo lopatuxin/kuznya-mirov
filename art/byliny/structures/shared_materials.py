@@ -43,6 +43,7 @@ ROLE_SPECS = {
         "tile": 1.85,
         "relief": 1.25,
         "mode": "grain",
+        "metal_override": 0.0,
         "tone_lo": 0.86,
         "tone_hi": 1.12,
         "warm_span": 0.040,
@@ -56,6 +57,7 @@ ROLE_SPECS = {
         "tile": 0.36,
         "relief": 1.30,
         "mode": "end_cap",
+        "metal_override": 0.0,
         "tone_lo": 0.82,
         "tone_hi": 1.06,
         "warm_span": 0.030,
@@ -69,6 +71,7 @@ ROLE_SPECS = {
         "tile": 1.55,
         "relief": 0.72,
         "mode": "grain",
+        "metal_override": 0.0,
         "tone_lo": 0.80,
         "tone_hi": 1.15,
         "warm_span": 0.025,
@@ -82,22 +85,24 @@ ROLE_SPECS = {
         "tile": 1.55,
         "relief": 0.62,
         "mode": "grain",
+        "metal_override": 0.0,
         "tone_lo": 0.80,
         "tone_hi": 1.10,
         "warm_span": 0.025,
     },
     "char_wood": {
-        "folder": "Wood033",
+        "folder": "CharredWood",
         "color": "color.jpg",
-        "arm": "arm_matte.jpg",
+        "arm": "arm.jpg",
         "normal": "normal.jpg",
-        "tint": "#3c3734",
-        "tile": 1.60,
-        "relief": 1.40,
+        "tint": "#ffffff",
+        "tile": 0.78,
+        "relief": 1.65,
         "mode": "grain",
-        "tone_lo": 0.75,
-        "tone_hi": 1.10,
-        "warm_span": 0.030,
+        "metal_override": 0.0,
+        "tone_lo": 0.86,
+        "tone_hi": 1.14,
+        "warm_span": 0.012,
     },
     "iron": {
         "folder": "Metal025",
@@ -150,9 +155,24 @@ ROLE_SPECS = {
         "tile": 0.55,
         "relief": 0.95,
         "mode": "grain",
+        "metal_override": 0.0,
         "tone_lo": 0.90,
         "tone_hi": 1.06,
         "warm_span": 0.018,
+    },
+    "stone": {
+        "folder": "Rock047",
+        "color": "color.jpg",
+        "arm": "arm_matte.jpg",
+        "normal": "normal.jpg",
+        "tint": "#9e9a90",
+        "tile": 1.40,
+        "relief": 1.05,
+        "mode": "box",
+        "metal_override": 0.0,
+        "tone_lo": 0.84,
+        "tone_hi": 1.14,
+        "warm_span": 0.025,
     },
 }
 
@@ -175,6 +195,103 @@ def fbm2(x, y, seed=0):
         amp *= 0.5
         freq *= 2.07
     return v
+
+
+def apply_fire_scorch(r, g, b, soot, n_smoke=1.0):
+    """Physically grounded 3-stage fire-scorch gradient for unburned timber transitioning into char_wood:
+    - Low-to-mid soot (0.05..0.52): warm roasted mahogany/umber pyrolysis halo (wood toasted by heat!)
+    - High soot (0.52..1.00): steep exponential dive to true linear jet-black carbon soot (~0.008..0.014)
+      so adjacent unburned wood joins seamlessly with the alligator-char `char_wood` crust.
+    """
+    s = max(0.0, min(1.0, soot * n_smoke))
+    if s <= 1e-4:
+        return r, g, b
+    # Stage 1: warm roasted-umber heat ring peaking around s = 0.36 (unmistakable fire-scorched timber!)
+    pyro = math.exp(-(((s - 0.36) / 0.25) ** 2)) * min(1.0, s * 3.2)
+    # Darken & warm-toast the wood inside the heat ring (keeps R stronger than G, G stronger than B)
+    r_roast = r * (1.0 - 0.56 * pyro) + 0.14 * pyro * (0.4 + 0.6 * r)
+    g_roast = g * (1.0 - 0.74 * pyro) + 0.042 * pyro * (0.4 + 0.6 * g)
+    b_roast = b * (1.0 - 0.86 * pyro) + 0.012 * pyro * (0.4 + 0.6 * b)
+    # Stage 2: steep exponential carbon-soot darkening (fixes linear-mix grey-brown washout!)
+    black_t = max(0.0, min(1.0, (s - 0.12) / 0.88))
+    keep = (1.0 - black_t) ** 2.35
+    r_out = r_roast * keep + 0.009 * (1.0 - keep)
+    g_out = g_roast * keep + 0.0085 * (1.0 - keep)
+    b_out = b_roast * keep + 0.0085 * (1.0 - keep)
+    return r_out, g_out, b_out
+
+
+def promote_charred_faces(obj, char_score_fn, cuts=2, min_edge=0.22, max_subdiv_edges=950):
+    """Promote genuinely burned wood faces (roof breach tips, collapsed charred gable logs,
+    broken upper wall rims) directly to the `char_wood` material slot so they receive the real
+    2K alligator-cracked charcoal normal/roughness/albedo PBR maps instead of tinted smooth wood!
+    Subdivides only long edges crossing the burn boundary so the fire line stays organic & ragged
+    while staying well within the asset's triangle budget.
+    """
+    me = obj.data
+    slot_roles = [
+        _role_of_material_name(s.material.name if s.material else "")
+        for s in obj.material_slots
+    ]
+    if "char_wood" not in slot_roles:
+        char_mat = bpy.data.materials.get("char_wood") or bpy.data.materials.new("char_wood")
+        me.materials.append(char_mat)
+        slot_roles.append("char_wood")
+    char_idx = slot_roles.index("char_wood")
+
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.edges.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+
+    # Subdivide only long edges near the fire-crust boundary (0.05..0.92) on wood roles
+    cand_edges = []
+    for e in bm.edges:
+        length = e.calc_length()
+        if length < min_edge:
+            continue
+        roles = {
+            slot_roles[min(f.material_index, len(slot_roles) - 1)]
+            for f in e.link_faces
+        } if slot_roles else set()
+        wood_roles = roles & {"log", "plank", "timber", "log_end"}
+        if not wood_roles:
+            continue
+        p0, p1 = e.verts[0].co, e.verts[1].co
+        mid = 0.5 * (p0 + p1)
+        role_probe = "plank" if "plank" in wood_roles else ("log" if "log" in wood_roles else next(iter(wood_roles)))
+        s0 = char_score_fn(p0, role_probe)
+        s1 = char_score_fn(p1, role_probe)
+        sm = char_score_fn(mid, role_probe)
+        s_lo = min(s0, s1, sm)
+        s_hi = max(s0, s1, sm)
+        if s_hi >= 0.30 and s_lo <= 0.85:
+            cand_edges.append((length, e))
+
+    if cand_edges:
+        cand_edges.sort(key=lambda item: item[0], reverse=True)
+        sel = [e for _, e in cand_edges[:max_subdiv_edges]]
+        bmesh.ops.subdivide_edges(bm, edges=sel, cuts=cuts, use_grid_fill=True)
+        ngons = [f for f in bm.faces if len(f.verts) > 4]
+        if ngons:
+            bmesh.ops.triangulate(bm, faces=ngons)
+
+    bm.faces.ensure_lookup_table()
+    promoted = 0
+    for f in bm.faces:
+        role = slot_roles[min(f.material_index, len(slot_roles) - 1)] if slot_roles else "timber"
+        if role not in ("log", "plank", "timber", "log_end"):
+            continue
+        ctr = f.calc_center_median()
+        if char_score_fn(ctr, role) >= 0.50:
+            f.material_index = char_idx
+            promoted += 1
+
+    bm.normal_update()
+    bm.to_mesh(me)
+    me.update()
+    bm.free()
+    return promoted
 
 
 def _gltf_output_group():
@@ -264,7 +381,7 @@ def wire_vc_preview(materials, layer_name="occlusion"):
 
 def _role_of_material_name(name):
     low = (name or "").lower()
-    for role in ("log_end", "char_wood", "plank", "timber", "iron", "burlap", "canvas", "rope", "log"):
+    for role in ("log_end", "char_wood", "plank", "timber", "iron", "burlap", "canvas", "rope", "stone", "log"):
         if low.endswith("_" + role) or low == role:
             return role
     return "timber"
@@ -380,6 +497,29 @@ def surface_object(
             island_verts[isl].append(tuple(v.co))
 
     island_axes = [_island_principal_axis(island_verts[k]) for k in range(n_islands)]
+    island_geom = []
+    for k in range(n_islands):
+        pts = island_verts[k]
+        ax_u, ax_v, ax_w = island_axes[k]
+        if pts:
+            n_p = len(pts)
+            ctr = Vector((
+                sum(p[0] for p in pts) / n_p,
+                sum(p[1] for p in pts) / n_p,
+                sum(p[2] for p in pts) / n_p,
+            ))
+            vs = [(Vector(p) - ctr).dot(ax_v) for p in pts]
+            ws = [(Vector(p) - ctr).dot(ax_w) for p in pts]
+            span_v = max(vs) - min(vs)
+            span_w = max(ws) - min(ws)
+            r_mean = sum(math.hypot(vv, ww) for vv, ww in zip(vs, ws)) / n_p
+            aspect = max(span_v, span_w) / max(1e-4, min(span_v, span_w))
+            is_round = (aspect < 2.25 and min(span_v, span_w) > 0.03)
+        else:
+            ctr = Vector((0.0, 0.0, 0.0))
+            r_mean = 0.10
+            is_round = False
+        island_geom.append((ctr, max(0.03, r_mean), is_round))
     island_uv_off = [(rnd.random(), rnd.random()) for _ in range(n_islands)]
     island_uv_scale = [rnd.uniform(0.90, 1.10) for _ in range(n_islands)]
     island_uv_flip = [(1.0 if rnd.random() < 0.5 else -1.0, 1.0 if rnd.random() < 0.5 else -1.0) for _ in range(n_islands)]
@@ -466,20 +606,44 @@ def surface_object(
                 uvs.append((0.5 + du * ca - dv * sa, 0.5 + du * sa + dv * ca))
             face_uvs[f.index] = uvs
         elif sp["mode"] == "grain":
-            # U runs along longest piece axis (`ax_u`), V runs perpendicular on the face plane!
+            # U runs along longest piece axis (`ax_u`).
+            # Round/square logs, posts, beams & D-rails use seamless cylindrical arc-length V around (ctr, ax_u);
+            # flat thin planks/boards use island-local planar V (zero normal-wobble UV jumps across edges!).
             sc_uv = tile * island_uv_scale[isl]
             fu, fv = island_uv_flip[isl]
+            ctr, r_mean, is_round = island_geom[isl]
             if abs(n.dot(ax_u)) > 0.85:
                 # Sawn cross-cut end face of a squared timber/plank: tight rotated cross-grain UV
                 face_uvs[f.index] = [
-                    (lp.vert.co.dot(ax_w) / (sc_uv * 0.42) + ox, lp.vert.co.dot(ax_v) / (sc_uv * 0.42) + oy)
+                    ((lp.vert.co - ctr).dot(ax_w) / (sc_uv * 0.42) + ox, (lp.vert.co - ctr).dot(ax_v) / (sc_uv * 0.42) + oy)
                     for lp in f.loops
                 ]
-            else:
-                t_v = n.cross(ax_u)
-                t_v = t_v.normalized() if t_v.length > 1e-4 else ax_v
+            elif is_round:
+                # Continuous cylindrical unwrap around (ctr, ax_u), unwrapping per-face across the +-pi seam
+                thetas = []
+                for lp in f.loops:
+                    rel = lp.vert.co - ctr
+                    thetas.append(math.atan2(rel.dot(ax_w), rel.dot(ax_v)))
+                th0 = thetas[0]
+                unwrapped = []
+                for th in thetas:
+                    d = th - th0
+                    while d > math.pi:
+                        th -= math.tau
+                        d -= math.tau
+                    while d < -math.pi:
+                        th += math.tau
+                        d += math.tau
+                    unwrapped.append(th)
                 face_uvs[f.index] = [
-                    (fu * lp.vert.co.dot(ax_u) / sc_uv + ox, fv * lp.vert.co.dot(t_v) / sc_uv + oy)
+                    (fu * (lp.vert.co - ctr).dot(ax_u) / sc_uv + ox, fv * (th * r_mean) / sc_uv + oy)
+                    for lp, th in zip(f.loops, unwrapped)
+                ]
+            else:
+                # Flat board/plank: pick dominant perpendicular island axis cleanly from face normal
+                t_v = ax_v if abs(n.dot(ax_w)) >= abs(n.dot(ax_v)) else ax_w
+                face_uvs[f.index] = [
+                    (fu * (lp.vert.co - ctr).dot(ax_u) / sc_uv + ox, fv * (lp.vert.co - ctr).dot(t_v) / sc_uv + oy)
                     for lp in f.loops
                 ]
         elif r == "canvas" and arch_uv_axis is not None:
@@ -570,6 +734,24 @@ def surface_object(
             if role == "iron":
                 ao_f = max(0.65, ao_floor + 0.08) + (1.0 - max(0.65, ao_floor + 0.08)) * ao_c
                 r, g, b = t_rgb[0] * ao_f, t_rgb[1] * ao_f, t_rgb[2] * ao_f
+            elif role == "char_wood":
+                # Keep full dynamic range of the 2K CharredWood PBR maps: deeper crevice AO (0.34)
+                # for pitch-black charred cavities + subtle pale-grey wood-ash dusting on upward faces
+                # so charred rafters, gables & breach edges read unmistakably from the 55-deg camera!
+                c_floor = 0.34
+                ao_f = c_floor + (1.0 - c_floor) * ao_c
+                wash = 0.88 + 0.24 * max(0.0, min(1.0, fbm2(co.x * 1.15, co.y * 1.15 + co.z * 0.95, seed + 37) * 0.5 + 0.5))
+                r = t_rgb[0] * ao_f * wash
+                g = t_rgb[1] * ao_f * wash
+                b = t_rgb[2] * ao_f * wash
+                # Patchy upward dry wood-ash frost on horizontal tops of charred beams/logs/planks
+                if n.z > 0.38:
+                    up_t = max(0.0, min(1.0, (n.z - 0.38) / 0.52))
+                    ash_n = max(0.0, min(1.0, fbm2(co.x * 1.65, co.y * 1.65 + co.z * 1.2, seed + 149) * 0.72 + 0.44))
+                    ash_lift = 0.36 * up_t * ash_n * ao_f
+                    r = min(1.0, r + ash_lift * 1.00)
+                    g = min(1.0, g + ash_lift * 0.98)
+                    b = min(1.0, b + ash_lift * 0.94)
             else:
                 if role in ("canvas", "burlap"):
                     # Clean dry-cloth shading: smooth Cycles AO + deadzoned fold-valley shadow ONLY on real
