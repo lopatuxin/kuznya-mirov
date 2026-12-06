@@ -9,6 +9,8 @@ local WOLF_DEATH_FPS = 18
 local WOLF_STRIKE_FRAME = 6
 local WOLF_DAMAGE = 5
 local WOLF_MAX_HP = 3
+local WOLF_BASE_REWARD = 5
+local WOLF_REWARD_PER_LEVEL = 2
 local MAX_WOLVES = 10
 local WAVES_PER_LEVEL = 5
 local WAVE_PAUSE_SEC = 2.0
@@ -90,6 +92,13 @@ local function kill_wolf(wolf)
   if wolf == nil or not wolf.wolf then
     return
   end
+  local hut = find_hut()
+  if hut ~= nil then
+    local reward = wolf.reward or WOLF_BASE_REWARD
+    if reward > 0 then
+      hut.coins = hut.coins + reward
+    end
+  end
   wolf.wolf = false
   wolf.attacking = false
   wolf.show_bar = false
@@ -154,6 +163,10 @@ local function wave_wolf_hp(level)
   return WOLF_MAX_HP + math.floor((level - 1) / 2)
 end
 
+local function wave_wolf_reward(level)
+  return WOLF_BASE_REWARD + (level - 1) * WOLF_REWARD_PER_LEVEL
+end
+
 local function wave_spawn_interval(level, wave)
   local base = math.max(0.65, 2.15 - (wave - 1) * 0.14 - (level - 1) * 0.10)
   return base * (0.85 + math.random() * 0.30)
@@ -182,6 +195,7 @@ local function spawn_wolf(hut)
   local id = hut.next_id
   hut.next_id = id + 1
   local max_hp = wave_wolf_hp(hut.level)
+  local reward = wave_wolf_reward(hut.level)
 
   local start_x = 36.8
   local start_y = 6.5 + math.random() * 8.8
@@ -204,6 +218,7 @@ local function spawn_wolf(hut)
     wolf_id = id,
     hp = max_hp,
     max_hp = max_hp,
+    reward = reward,
     speed = spd,
     target_x = target_x,
     target_y = target_y,
@@ -333,6 +348,20 @@ function tick_splinter(sp)
   local remaining = sp.life_max - sp.life
   if remaining < SPLINTER_FADE_TIME then
     sp.opacity = math.max(0, remaining / SPLINTER_FADE_TIME)
+  end
+end
+
+function toggle_pause()
+  local hut = find_hut()
+  if hut == nil then
+    return
+  end
+  if hut.time_scale > 0 then
+    hut.time_scale = 0
+    hut.paused = true
+  else
+    hut.time_scale = 1
+    hut.paused = false
   end
 end
 

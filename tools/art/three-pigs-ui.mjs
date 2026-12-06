@@ -24,6 +24,15 @@ const HUT_FRAME_H = 94;
 const WAVE_PLAQUE_W = 400;
 const WAVE_PLAQUE_H = 140;
 
+// Верхняя плашка монет справа:
+// исходник 1216×487 -> 240×96 (в экранных точках 1920×1080).
+const COIN_PLAQUE_W = 240;
+const COIN_PLAQUE_H = 96;
+
+// Круглая кнопка паузы / продолжения справа:
+// исходник 950×950 -> 108×108 (в экранных точках 1920×1080).
+const ROUND_BTN_SIZE = 108;
+
 // Внутренняя полоска дома (подкладывается ровно под окно рамки с запасом 2–3 px под борта):
 // в исходнике окно 307..1180 × 126..256 -> с нахлёстом 286..1190 × 118..264 = 904×146 -> 222×36 px.
 const HUT_BAR_W = 222;
@@ -132,6 +141,87 @@ function wolfBarFillSvg({ topGloss, mainTop, mainBot, bottomShade }) {
   </svg>`;
 }
 
+// Значок паузы (||) или продолжения (▶) поверх деревянно-чугунной круглой кнопки.
+function roundButtonIconSvg(kind, { topColor, botColor, shiftY = 0 }) {
+  const s = ROUND_BTN_SIZE * SS;
+  const cx = s / 2;
+  const cy = s / 2 + shiftY * SS;
+  const ink = 3.4 * SS;
+
+  let shape;
+  if (kind === "pause") {
+    const bw = 13.5 * SS;
+    const bh = 38 * SS;
+    const gap = 9 * SS;
+    const rx = 4.2 * SS;
+    const lx = cx - gap / 2 - bw;
+    const rxBar = cx + gap / 2;
+    const ty = cy - bh / 2;
+    shape = `
+      <rect x="${lx}" y="${ty}" width="${bw}" height="${bh}" rx="${rx}" fill="url(#ic)" stroke="#1b120e" stroke-width="${ink}" stroke-linejoin="round"/>
+      <rect x="${rxBar}" y="${ty}" width="${bw}" height="${bh}" rx="${rx}" fill="url(#ic)" stroke="#1b120e" stroke-width="${ink}" stroke-linejoin="round"/>
+      <rect x="${lx + 2.5 * SS}" y="${ty + 2.5 * SS}" width="${bw - 5 * SS}" height="${5 * SS}" rx="${2 * SS}" fill="#ffffff" fill-opacity="0.35"/>
+      <rect x="${rxBar + 2.5 * SS}" y="${ty + 2.5 * SS}" width="${bw - 5 * SS}" height="${5 * SS}" rx="${2 * SS}" fill="#ffffff" fill-opacity="0.35"/>
+    `;
+  } else {
+    // Оптически выровненный скруглённый треугольник «Играть» (▶), чуть сдвинут вправо
+    const ox = cx + 3.0 * SS;
+    const x1 = ox - 15.5 * SS;
+    const x2 = ox + 17.5 * SS;
+    const yTop = cy - 19 * SS;
+    const yBot = cy + 19 * SS;
+    const r = 4.5 * SS;
+    // Скруглённые углы треугольника через квадратичные дуги
+    const dx = x2 - x1;
+    const dy = cy - yTop;
+    const len = Math.hypot(dx, dy);
+    const ux = dx / len;
+    const uy = dy / len;
+    const d = [
+      `M ${x1} ${yTop + r}`,
+      `Q ${x1} ${yTop} ${x1 + ux * r} ${yTop + uy * r}`,
+      `L ${x2 - ux * r} ${cy - uy * r}`,
+      `Q ${x2} ${cy} ${x2 - ux * r} ${cy + uy * r}`,
+      `L ${x1 + ux * r} ${yBot - uy * r}`,
+      `Q ${x1} ${yBot} ${x1} ${yBot - r}`,
+      "Z",
+    ].join(" ");
+    shape = `
+      <path d="${d}" fill="url(#ic)" stroke="#1b120e" stroke-width="${ink}" stroke-linejoin="round" stroke-linecap="round"/>
+    `;
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}">
+    <defs>
+      <linearGradient id="ic" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${topColor}"/>
+        <stop offset="0.72" stop-color="${botColor}"/>
+        <stop offset="1" stop-color="#d2b46b"/>
+      </linearGradient>
+    </defs>
+    ${shape}
+  </svg>`;
+}
+
+async function buildRoundButtonVariant(kind, { brightness = 1, topColor = "#fff3c8", botColor = "#f1d791", shiftY = 0 }, outPath) {
+  const iconPng = await sharp(Buffer.from(roundButtonIconSvg(kind, { topColor, botColor, shiftY })))
+    .resize(ROUND_BTN_SIZE, ROUND_BTN_SIZE, { kernel: "lanczos3" })
+    .png()
+    .toBuffer();
+
+  let base = sharp(join(KIT, "round_button.png"))
+    .resize(ROUND_BTN_SIZE, ROUND_BTN_SIZE, { kernel: "lanczos3" });
+  if (brightness !== 1) {
+    base = base.modulate({ brightness });
+  }
+  const baseBuf = await base.png().toBuffer();
+
+  await sharp(baseBuf)
+    .composite([{ input: iconPng, left: 0, top: 0 }])
+    .png()
+    .toFile(outPath);
+}
+
 await mkdir(OUT, { recursive: true });
 
 // 1. Рамка дома со щитом
@@ -145,6 +235,37 @@ await sharp(join(KIT, "wave_plaque.png"))
   .resize(WAVE_PLAQUE_W, WAVE_PLAQUE_H, { kernel: "lanczos3" })
   .png()
   .toFile(join(OUT, "wave_plaque.png"));
+
+// 1в. Верхняя плашка монет
+await sharp(join(KIT, "coin_plaque.png"))
+  .resize(COIN_PLAQUE_W, COIN_PLAQUE_H, { kernel: "lanczos3" })
+  .png()
+  .toFile(join(OUT, "coin_plaque.png"));
+
+// 1г. Круглые кнопки паузы и продолжения (обычная / наведение / нажатие)
+await buildRoundButtonVariant("pause", {}, join(OUT, "pause_btn.png"));
+await buildRoundButtonVariant(
+  "pause",
+  { brightness: 1.12, topColor: "#fff9e0", botColor: "#f7e2a4" },
+  join(OUT, "pause_btn_hover.png"),
+);
+await buildRoundButtonVariant(
+  "pause",
+  { brightness: 0.88, topColor: "#ead89e", botColor: "#d9bc73", shiftY: 1.8 },
+  join(OUT, "pause_btn_pressed.png"),
+);
+
+await buildRoundButtonVariant("play", {}, join(OUT, "play_btn.png"));
+await buildRoundButtonVariant(
+  "play",
+  { brightness: 1.12, topColor: "#fff9e0", botColor: "#f7e2a4" },
+  join(OUT, "play_btn_hover.png"),
+);
+await buildRoundButtonVariant(
+  "play",
+  { brightness: 0.88, topColor: "#ead89e", botColor: "#d9bc73", shiftY: 1.8 },
+  join(OUT, "play_btn_pressed.png"),
+);
 
 // 2. Подложка и заливки полоски дома
 await svgToPng(hutBarBackSvg(), HUT_BAR_W, HUT_BAR_H, join(OUT, "hut_bar_back.png"));

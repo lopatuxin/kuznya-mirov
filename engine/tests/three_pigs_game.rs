@@ -3,11 +3,14 @@ use std::fs;
 use std::path::PathBuf;
 
 use engine::core::game::Game;
-use engine::core::input::StepInput;
+use engine::core::input::{MouseState, StepInput, UiQueue};
 use engine::core::interface::{Part, layout as screen_layout};
 use engine::core::property;
+use engine::core::runner::Runner;
 use engine::core::scene::LayerView;
-use engine::core::screens::{Element, Fill, PanelFill, ScreenState, ScreensConfig, format_text_for};
+use engine::core::screens::{
+    self, Element, Fill, PanelFill, ScreenState, ScreensConfig, format_text_for,
+};
 use engine::core::world_elements::{OverlayRun, compute_world_draws, overlay_runs};
 use engine::data::load::{ImageVerdict, load_rest_with_stamps, read_entry};
 
@@ -105,7 +108,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 27);
+    assert_eq!(image_names.len(), 34);
 
     let cauldron_id = game
         .world
@@ -1028,4 +1031,312 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
     let (_, lv, wv) = read_plaque_texts(&game);
     assert!(lv.iter().all(|t| t == "УРОВЕНЬ 2"));
     assert!(wv.iter().all(|t| t == "ВОЛНА 1 / 5"));
+}
+
+#[test]
+fn coins_awarded_per_killed_wolf_and_displayed_on_plaque_across_levels_and_resets() {
+    let (mut game, screens, warnings, image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_hp = prop(&game, "hp");
+    let p_coins = prop(&game, "coins");
+    let p_level = prop(&game, "level");
+    let p_wave = prop(&game, "wave");
+    let p_wave_remaining = prop(&game, "wave_remaining");
+    let p_wave_pause = prop(&game, "wave_pause");
+    let p_wolf = prop(&game, "wolf");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+
+    let game_screen_id = screens.start_screen;
+    let screen_state = ScreenState::new(game_screen_id);
+    let game_screen = &screens.screens[game_screen_id];
+
+    struct CoinUi {
+        plaques: Vec<[f32; 4]>,
+        labels: Vec<([f32; 4], String)>,
+    }
+
+    let read_coin_ui = |game: &Game| -> CoinUi {
+        let parts = screen_layout(
+            game_screen,
+            game_screen_id,
+            &game.world,
+            &screen_state,
+            [1920.0, 1080.0],
+        );
+        let mut plaques = Vec::new();
+        let mut labels = Vec::new();
+        for part in parts {
+            let Part::Element(placed) = part else {
+                continue;
+            };
+            match placed.element {
+                Element::Panel { fill, .. } => {
+                    if let PanelFill::Fixed(Fill::Image { image, .. }) = fill
+                        && image_names[*image] == "coin_plaque"
+                    {
+                        plaques.push(placed.rect);
+                    }
+                }
+                Element::Label { text, .. } => {
+                    let rendered =
+                        format_text_for(text, &game.world, &game.properties, placed.object);
+                    if !rendered.starts_with("УРОВЕНЬ ") && !rendered.starts_with("ВОЛНА ") {
+                        labels.push((placed.rect, rendered));
+                    }
+                }
+                _ => {}
+            }
+        }
+        CoinUi { plaques, labels }
+    };
+
+    let ui = read_coin_ui(&game);
+    assert_eq!(ui.plaques, vec![[1520.0, 53.0, 240.0, 96.0]]);
+    assert_eq!(ui.labels.len(), 6);
+    assert!(ui.labels.iter().all(|(_, t)| t == "0"));
+    for (rect, _) in &ui.labels {
+        assert!(
+            rect[0] >= 1595.0 && rect[0] + rect[2] <= 1750.0,
+            "подпись монет вышла за правую часть плашки: {rect:?}"
+        );
+    }
+
+    let mut reached_wave2 = false;
+    for step in 0..2400 {
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua на шаге {step}: {}", error.message);
+        }
+        let wave = game.world.number_like(hut_id, p_wave).unwrap().round() as i64;
+        if wave == 2 {
+            reached_wave2 = true;
+            break;
+        }
+    }
+    assert!(reached_wave2, "не дошли до второй волны");
+    assert_eq!(
+        game.world.number_like(hut_id, p_coins),
+        Some(15.0),
+        "за 3 волков 1 уровня должно начислиться ровно 15 монет"
+    );
+    let ui = read_coin_ui(&game);
+    assert!(ui.labels.iter().all(|(_, t)| t == "15"));
+
+    // Переход на 2 уровень и убийство одного волка 2 уровня (+7 монет)
+    let live_ids: Vec<u32> = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf))
+        .collect();
+    let coins_before_clear = game.world.number_like(hut_id, p_coins).unwrap();
+    for id in &live_ids {
+        game.world.set_number(*id, p_hp, 0.0);
+    }
+    game.world.set_number(hut_id, p_wave, 5.0);
+    game.world.set_number(hut_id, p_wave_remaining, 0.0);
+    game.world.set_number(hut_id, p_wave_pause, 0.0);
+
+    let mut reached_level2 = false;
+    for _ in 0..240 {
+        game.step(StepInput::empty());
+        if game.world.number_like(hut_id, p_level).unwrap().round() as i64 == 2 {
+            reached_level2 = true;
+            break;
+        }
+    }
+    assert!(reached_level2, "не перешли на 2 уровень");
+    let expected_at_level2 = coins_before_clear + (live_ids.len() as f64) * 5.0;
+    assert_eq!(
+        game.world.number_like(hut_id, p_coins),
+        Some(expected_at_level2)
+    );
+
+    let mut level2_wolf = None;
+    for _ in 0..120 {
+        game.step(StepInput::empty());
+        if let Some(id) = game.world.ids().find(|&id| game.world.flag(id, p_wolf)) {
+            level2_wolf = Some(id);
+            break;
+        }
+    }
+    let w2 = level2_wolf.expect("на 2 уровне не появился волк");
+    game.world.set_number(w2, p_hp, 0.0);
+    game.step(StepInput::empty());
+    let expected_after_w2 = expected_at_level2 + 7.0;
+    assert_eq!(
+        game.world.number_like(hut_id, p_coins),
+        Some(expected_after_w2),
+        "волк 2 уровня должен давать 7 монет"
+    );
+    let expected_str = format!("{}", expected_after_w2 as i64);
+    let ui = read_coin_ui(&game);
+    assert!(ui.labels.iter().all(|(_, t)| t == &expected_str));
+
+    // Разрушение хижины при живом волке не сжигает монеты и не начисляет за убранных волков
+    let mut spawned_live = false;
+    for _ in 0..200 {
+        game.step(StepInput::empty());
+        if game.world.ids().any(|id| game.world.flag(id, p_wolf)) {
+            spawned_live = true;
+            break;
+        }
+    }
+    assert!(
+        spawned_live,
+        "на 2 уровне не дождались живого волка перед сбросом"
+    );
+    let coins_before_loss = game.world.number_like(hut_id, p_coins).unwrap();
+    game.world.set_number(hut_id, p_hp, 0.0);
+    game.step(StepInput::empty());
+    assert_eq!(
+        game.world.number_like(hut_id, p_coins),
+        Some(coins_before_loss),
+        "при разрушении хижины накопленные монеты должны сохраняться без лишних начислений"
+    );
+}
+
+#[test]
+fn pause_button_and_escape_freeze_simulation_and_toggle_icon() {
+    let (mut game, screens, warnings, image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_paused = prop(&game, "paused");
+    let p_wolf = prop(&game, "wolf");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+
+    let viewport = [1920.0_f32, 1080.0_f32];
+    let mut screen_state = ScreenState::from_config(&screens);
+    let mut runner = Runner::new();
+    let mut mouse = MouseState::default();
+    let mut queue = UiQueue::new();
+
+    let visible_buttons = |game: &Game, state: &ScreenState| -> Vec<(String, [f32; 4])> {
+        let screen_id = state.active();
+        let parts = screen_layout(
+            &screens.screens[screen_id],
+            screen_id,
+            &game.world,
+            state,
+            viewport,
+        );
+        let mut buttons = Vec::new();
+        for part in parts {
+            let Part::Element(placed) = part else {
+                continue;
+            };
+            if let Element::Button { fill, .. } = placed.element
+                && let Fill::Image { image, .. } = fill
+            {
+                buttons.push((image_names[*image].clone(), placed.rect));
+            }
+        }
+        buttons
+    };
+
+    let click_at = |x: f32,
+                    y: f32,
+                    queue: &mut UiQueue,
+                    mouse: &mut MouseState,
+                    game: &mut Game,
+                    state: &mut ScreenState| {
+        queue.push_mouse_move(x, y);
+        queue.push_mouse_down();
+        screens::process_ui_queue(queue, mouse, game, &screens, state, viewport);
+        queue.push_mouse_up();
+        screens::process_ui_queue(queue, mouse, game, &screens, state, viewport);
+    };
+
+    let press_escape =
+        |queue: &mut UiQueue, mouse: &mut MouseState, game: &mut Game, state: &mut ScreenState| {
+            queue.push_key_down("Escape");
+            queue.push_key_up("Escape");
+            screens::process_ui_queue(queue, mouse, game, &screens, state, viewport);
+        };
+
+    // 1. В начале игра идёт и видна ровно одна кнопка — пауза
+    let btns = visible_buttons(&game, &screen_state);
+    assert_eq!(btns.len(), 1);
+    assert_eq!(btns[0].0, "pause_btn");
+    assert_eq!(btns[0].1, [1780.0, 47.0, 108.0, 108.0]);
+    assert!(!game.world.flag(hut_id, p_paused));
+    assert!(!game.time_is_stopped());
+
+    // Прогоняем секунду боя — появляются волки и шаги идут
+    for _ in 0..60 {
+        runner.advance_or_reset(&mut game, 1.0 / 60.0, screen_state.is_live(&screens));
+    }
+    assert!(game.step_count() >= 59);
+    let wolf_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_wolf))
+        .expect("за секунду должен выйти волк");
+    let wolf_pos_before = game.world.vec2(wolf_id, property::POSITION).unwrap();
+    let step_before_pause = game.step_count();
+
+    // 2. Щелчок по кнопке паузы останавливает время и меняет значок на треугольник
+    let cx = btns[0].1[0] + btns[0].1[2] / 2.0;
+    let cy = btns[0].1[1] + btns[0].1[3] / 2.0;
+    click_at(cx, cy, &mut queue, &mut mouse, &mut game, &mut screen_state);
+
+    assert!(game.world.flag(hut_id, p_paused));
+    assert!(game.time_is_stopped());
+    assert_eq!(game.time_scale(), 0.0);
+    let btns = visible_buttons(&game, &screen_state);
+    assert_eq!(btns.len(), 1);
+    assert_eq!(btns[0].0, "play_btn");
+
+    // 3. Три секунды реального времени на паузе не двигают мир
+    for _ in 0..180 {
+        runner.advance_or_reset(&mut game, 1.0 / 60.0, screen_state.is_live(&screens));
+    }
+    assert_eq!(game.step_count(), step_before_pause);
+    assert_eq!(
+        game.world.vec2(wolf_id, property::POSITION).unwrap(),
+        wolf_pos_before
+    );
+
+    // 4. Повторный щелчок снимает паузу без рывка-навёрстывания
+    click_at(cx, cy, &mut queue, &mut mouse, &mut game, &mut screen_state);
+    assert!(!game.world.flag(hut_id, p_paused));
+    assert!(!game.time_is_stopped());
+    assert_eq!(game.time_scale(), 1.0);
+    let btns = visible_buttons(&game, &screen_state);
+    assert_eq!(btns.len(), 1);
+    assert_eq!(btns[0].0, "pause_btn");
+
+    runner.advance_or_reset(&mut game, 1.0 / 60.0, screen_state.is_live(&screens));
+    assert_eq!(
+        game.step_count(),
+        step_before_pause + 1,
+        "после паузы игра должна сделать ровно 1 шаг, без скачка"
+    );
+    assert_ne!(
+        game.world.vec2(wolf_id, property::POSITION).unwrap(),
+        wolf_pos_before
+    );
+
+    // 5. Клавиша Escape работает так же: ставит на паузу и снимает с паузы
+    press_escape(&mut queue, &mut mouse, &mut game, &mut screen_state);
+    assert!(game.world.flag(hut_id, p_paused));
+    assert!(game.time_is_stopped());
+    assert_eq!(visible_buttons(&game, &screen_state)[0].0, "play_btn");
+
+    press_escape(&mut queue, &mut mouse, &mut game, &mut screen_state);
+    assert!(!game.world.flag(hut_id, p_paused));
+    assert!(!game.time_is_stopped());
+    assert_eq!(visible_buttons(&game, &screen_state)[0].0, "pause_btn");
 }

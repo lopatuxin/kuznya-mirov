@@ -134,6 +134,9 @@
     {
       "name": "game",
       "world_runs": true,
+      "keys": {
+        "Escape": ["run", "toggle_pause"]
+      },
       "elements": [
         {
           "kind": "panel",
@@ -285,6 +288,111 @@
           "font_size": 34,
           "color": "#fff8e8",
           "align": "center"
+        },
+        {
+          "kind": "panel",
+          "anchor": "top_right",
+          "offset": [160, 53],
+          "size": [240, 96],
+          "image": "coin_plaque"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top_right",
+          "offset": [182.4, 73.6],
+          "size": [132, 50],
+          "text": "{coins}",
+          "font": "ui",
+          "font_size": 38,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top_right",
+          "offset": [177.6, 73.6],
+          "size": [132, 50],
+          "text": "{coins}",
+          "font": "ui",
+          "font_size": 38,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top_right",
+          "offset": [182.4, 78.4],
+          "size": [132, 50],
+          "text": "{coins}",
+          "font": "ui",
+          "font_size": 38,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top_right",
+          "offset": [177.6, 78.4],
+          "size": [132, 50],
+          "text": "{coins}",
+          "font": "ui",
+          "font_size": 38,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top_right",
+          "offset": [180, 79.4],
+          "size": [132, 50],
+          "text": "{coins}",
+          "font": "ui",
+          "font_size": 38,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top_right",
+          "offset": [180, 76],
+          "size": [132, 50],
+          "text": "{coins}",
+          "font": "ui",
+          "font_size": 38,
+          "color": "#fff8e8",
+          "align": "center"
+        },
+        {
+          "kind": "button",
+          "for": { "has": ["hut"], "without": ["paused"] },
+          "anchor": "top_right",
+          "offset": [32, 47],
+          "size": [108, 108],
+          "text": "",
+          "font": "ui",
+          "image": "pause_btn",
+          "image_hover": "pause_btn_hover",
+          "image_pressed": "pause_btn_pressed",
+          "on_click": ["run", "toggle_pause"]
+        },
+        {
+          "kind": "button",
+          "for": { "has": ["hut", "paused"] },
+          "anchor": "top_right",
+          "offset": [32, 47],
+          "size": [108, 108],
+          "text": "",
+          "font": "ui",
+          "image": "play_btn",
+          "image_hover": "play_btn_hover",
+          "image_pressed": "play_btn_pressed",
+          "on_click": ["run", "toggle_pause"]
         }
       ]
     }

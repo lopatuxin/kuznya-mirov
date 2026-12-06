@@ -51,6 +51,13 @@
       "wolf_bar_fill": { "path": "images/ui/wolf_bar_fill.png", "slice": [7, 7, 7, 7], "smooth": true },
       "wolf_bar_trail": { "path": "images/ui/wolf_bar_trail.png", "slice": [7, 7, 7, 7], "smooth": true },
       "wave_plaque": { "path": "images/ui/wave_plaque.png", "smooth": true },
+      "coin_plaque": { "path": "images/ui/coin_plaque.png", "smooth": true },
+      "pause_btn": { "path": "images/ui/pause_btn.png", "smooth": true },
+      "pause_btn_hover": { "path": "images/ui/pause_btn_hover.png", "smooth": true },
+      "pause_btn_pressed": { "path": "images/ui/pause_btn_pressed.png", "smooth": true },
+      "play_btn": { "path": "images/ui/play_btn.png", "smooth": true },
+      "play_btn_hover": { "path": "images/ui/play_btn_hover.png", "smooth": true },
+      "play_btn_pressed": { "path": "images/ui/play_btn_pressed.png", "smooth": true },
       "pig_shoot": {
         "path": "images/pig_shoot.png",
         "smooth": true,
