@@ -620,7 +620,7 @@ impl<'a> ModelBuilder<'a> {
                     if look == Look::Picture { 1.0 } else { 0.0 },
                     if model.picture_shadow { 1.0 } else { 0.0 },
                     index as f32,
-                    0.0,
+                    if material.double_sided { 1.0 } else { 0.0 },
                     0.0,
                     0.0,
                 ]),

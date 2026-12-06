@@ -368,6 +368,9 @@
       "bush_autumn_01": {
         "path": "models/bush_autumn_01.glb"
       },
+      "bush_hazel_01": {
+        "path": "models/bush_hazel_01.glb"
+      },
       "weed_clump_tall": {
         "path": "models/weed_clump_tall.glb"
       },

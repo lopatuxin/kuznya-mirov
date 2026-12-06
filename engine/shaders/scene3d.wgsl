@@ -252,7 +252,12 @@ fn sun_glint(
     let to_sun = globals.sun.xyz;
     let n_l = max(dot(normal, to_sun), 0.0);
     let to_eye = to_camera(world);
-    let half_way = normalize(to_sun + to_eye);
+    let half_sum = to_sun + to_eye;
+    let half_len2 = dot(half_sum, half_sum);
+    if (half_len2 < 1e-8) {
+        return vec3<f32>(0.0);
+    }
+    let half_way = half_sum * inverseSqrt(half_len2);
     let n_v = max(dot(normal, to_eye), 0.0);
     let n_h = max(dot(normal, half_way), 0.0);
     let v_h = max(dot(to_eye, half_way), 0.0);
@@ -1043,7 +1048,8 @@ struct ModelMaterial {
     // x — `alphaMode`: 0 — `OPAQUE`, 1 — `MASK`, 2 — `BLEND`; y — `alphaCutoff`; z — единица у модели с `look`
     // `picture`; w — единица у картины с `shadow: true`.
     alpha: vec4<f32>,
-    // x — номер материала части в модели (для побитовой маски скрытия одежды).
+    // x — номер материала части в модели (для побитовой маски скрытия одежды);
+    // y — 1.0 для двустороннего материала.
     part: vec4<f32>,
 };
 
@@ -1325,16 +1331,15 @@ fn fs_picture_shadow_mask(in: ShadowMaskOutput) {
 }
 
 // На сколько поднимается прозрачность выреза `MASK` за каждую ступень уменьшения картинки цвета, которую берёт
-// видеокарта: издали листья с просветами усредняются ниже порога, и листва дерева пропала бы целиком, а с подъёмом
-// карточка веточки становится пятном цвета листвы и крона читается сплошной. Вблизи, на первой ступени, прозрачность
-// прежняя. Тень не поднимается: с подъёмом крона сплошь затеняла сама себя и темнела, а без него тень листвы
-// видна на ближнем и среднем виде игры.
-const MASK_BOOST_PER_LEVEL: f32 = 0.25;
+// видеокарта: издали листья с просветами усредняются ниже порога, и листва дерева пропала бы целиком, а с умеренным
+// подъёмом крона остаётся цельной, не склеивая мелкие просветы между листьями в сплошную лепёшку на игровой камере.
+const MASK_BOOST_PER_LEVEL: f32 = 0.13;
+const MASK_BOOST_MAX_LEVEL: f32 = 3.0;
 
 // Прозрачность выреза в точке `uv`, поднятая по ступени уменьшения картинки цвета — её видеокарта выбирает по тому,
 // сколько точек картинки ложится в одну точку экрана. Производные — до любых ветвлений.
 fn mask_alpha_grad(alpha: f32, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
-    let level = max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)));
+    let level = clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)), 0.0, MASK_BOOST_MAX_LEVEL);
     return alpha * (1.0 + level * MASK_BOOST_PER_LEVEL);
 }
 
@@ -1404,7 +1409,9 @@ fn shade_pbr(
     let sky = globals.sky_light.rgb * ((1.0 + normal.z) * 0.5 * ao);
 
     let to_eye = to_camera(world);
-    let half_way = normalize(to_sun + to_eye);
+    let half_sum = to_sun + to_eye;
+    let half_len2 = dot(half_sum, half_sum);
+    let half_way = select(normal, half_sum * inverseSqrt(max(half_len2, 1e-8)), half_len2 >= 1e-8);
     let n_v = max(dot(normal, to_eye), 0.0);
     let n_h = max(dot(normal, half_way), 0.0);
     let v_h = max(dot(to_eye, half_way), 0.0);
@@ -1416,10 +1423,50 @@ fn shade_pbr(
     let visibility = 0.25 / ((n_l * (1.0 - k) + k) * (n_v * (1.0 - k) + k));
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(clamp(1.0 - v_h, 0.0, 1.0), 5.0);
-    let glint = globals.sun_light.rgb * fresnel * (PI * distribution * visibility * n_l * visible);
+    let glint = select(
+        vec3<f32>(0.0),
+        globals.sun_light.rgb * fresnel * (PI * distribution * visibility * n_l * visible),
+        half_len2 >= 1e-8,
+    );
     let reflected_sky = globals.sky_light.rgb * f0 * ((1.0 + normal.z) * 0.5 * ao * (1.0 - roughness));
 
     return albedo * (1.0 - metallic) * (sun + sky) + glint + reflected_sky;
+}
+
+// Листва (`MASK` с освещением): мягкое обтекание кроны солнцем, тёплое просвечивание тонких листьев насквозь,
+// ослабленное самозатенение карточек внутри куста (тень на земле остаётся полной) и тёплый отсвет земли снизу.
+fn shade_foliage(
+    albedo: vec3<f32>,
+    roughness: f32,
+    ao: f32,
+    world: vec3<f32>,
+    normal: vec3<f32>,
+    visible: f32,
+) -> vec3<f32> {
+    let to_sun = globals.sun.xyz;
+    let to_eye = to_camera(world);
+    let sun_vis = mix(0.24, 1.0, visible);
+    let n_dot_l = dot(normal, to_sun);
+    let wrap = 0.35;
+    let n_l_wrap = max((n_dot_l + wrap) / (1.0 + wrap), 0.0);
+    let sun = globals.sun_light.rgb * (n_l_wrap * sun_vis);
+
+    let sss_dir = normalize(-to_sun + normal * 0.45);
+    let sss_view = pow(clamp(dot(to_eye, sss_dir), 0.0, 1.0), 3.0);
+    let back_l = max(-n_dot_l, 0.0);
+    let sss_strength = (back_l * 0.32 + sss_view * 0.48) * ao * mix(0.35, 1.0, visible);
+    let sss_tint = albedo * vec3<f32>(1.25, 1.12, 0.45);
+    let translucency = globals.sun_light.rgb * sss_tint * sss_strength;
+
+    let sky_w = (0.55 + 0.45 * normal.z) * ao;
+    let ground_w = (0.45 - 0.45 * normal.z) * ao;
+    let sky = globals.sky_light.rgb * sky_w;
+    let bounce = globals.sun_light.rgb * vec3<f32>(0.24, 0.21, 0.14) * ground_w;
+
+    let glint = sun_glint(normal, world, max(roughness, 0.2), 0.035, sun_vis * 0.55);
+    let reflected_sky = globals.sky_light.rgb * vec3<f32>(0.035) * (sky_w * (1.0 - roughness) * 0.55);
+
+    return albedo * (sun + sky + bounce) + translucency + glint + reflected_sky;
 }
 
 // «Рисованный свет и картины»: картина без света. Её цвет, а в тени он умножен на `shade_color` с мягким краем тени;
@@ -1430,6 +1477,7 @@ fn picture_color(albedo: vec3<f32>, visible: f32) -> vec3<f32> {
 
 fn shade_model_point(
     in: ModelOutput,
+    front_facing: bool,
     base_sample: vec4<f32>,
     metal_sample: vec4<f32>,
     normal_sample: vec4<f32>,
@@ -1439,6 +1487,8 @@ fn shade_model_point(
     let metallic = clamp(model_material.factors.x * metal_sample.b, 0.0, 1.0);
     let roughness = clamp(model_material.factors.y * metal_sample.g, 0.0, 1.0);
     let ao = 1.0 + model_material.factors.w * (occlusion_sample.r - 1.0);
+    let is_mask = model_material.alpha.x > 0.5 && model_material.alpha.x < 1.5;
+    let is_double_sided = model_material.part.y > 0.5;
 
     let n = normalize(in.normal);
     var tangent = in.tangent.xyz - n * dot(n, in.tangent.xyz);
@@ -1451,12 +1501,20 @@ fn shade_model_point(
     // Карта хранит X и Y мелкого рельефа в красном и зелёном каналах (BC5 синего не имеет): Z досчитывается, `scale` растягивает X и Y.
     let raw_tilt = normal_sample.xy * 2.0 - vec2<f32>(1.0);
     let tilt = vec3<f32>(raw_tilt * model_material.factors.z, sqrt(max(0.0, 1.0 - dot(raw_tilt, raw_tilt))));
-    let normal = normalize(tangent * tilt.x + bitangent * tilt.y + n * tilt.z);
+    var normal = normalize(tangent * tilt.x + bitangent * tilt.y + n * tilt.z);
+    if ((is_double_sided || is_mask) && !front_facing) {
+        if (!is_mask || normal.z < 0.0) {
+            normal = -normal;
+        }
+    }
 
     let visible = shadow_seen(in.world, normal, 1.0 - model_material.alpha.w);
     let alpha = model_material.base.a * in.color.a * base_sample.a;
     if (model_material.alpha.z > 0.5) {
         return vec4<f32>(picture_color(albedo, visible), alpha);
+    }
+    if (is_mask) {
+        return vec4<f32>(finish(shade_foliage(albedo, roughness, ao, in.world, normal, visible)), alpha);
     }
     var final_albedo = albedo;
     var final_roughness = roughness;
@@ -1480,17 +1538,18 @@ fn shade_model_point(
 
 // Точка модели: освещённый цвет после кривой яркости и прозрачность точки — `baseColorFactor` на картинку цвета
 // на цвет вершины, все три по альфе. Режим материала решает, что с прозрачностью делать, точка входа.
-fn model_point(in: ModelOutput) -> vec4<f32> {
+fn model_point(in: ModelOutput, front_facing: bool) -> vec4<f32> {
     // Выборки до любых ветвлений: одна текстура — одна выборка.
     let base_sample = textureSample(model_base_texture, model_base_sampler, in.uv);
     let metal_sample = textureSample(model_metal_texture, model_metal_sampler, in.uv);
     let normal_sample = textureSample(model_normal_texture, model_normal_sampler, in.uv);
     let occlusion_sample = textureSample(model_occlusion_texture, model_occlusion_sampler, in.uv);
-    return shade_model_point(in, base_sample, metal_sample, normal_sample, occlusion_sample);
+    return shade_model_point(in, front_facing, base_sample, metal_sample, normal_sample, occlusion_sample);
 }
 
 fn model_point_grad(
     in: ModelOutput,
+    front_facing: bool,
     base_sample: vec4<f32>,
     duv_dx: vec2<f32>,
     duv_dy: vec2<f32>,
@@ -1498,7 +1557,7 @@ fn model_point_grad(
     let metal_sample = textureSampleGrad(model_metal_texture, model_metal_sampler, in.uv, duv_dx, duv_dy);
     let normal_sample = textureSampleGrad(model_normal_texture, model_normal_sampler, in.uv, duv_dx, duv_dy);
     let occlusion_sample = textureSampleGrad(model_occlusion_texture, model_occlusion_sampler, in.uv, duv_dx, duv_dy);
-    return shade_model_point(in, base_sample, metal_sample, normal_sample, occlusion_sample);
+    return shade_model_point(in, front_facing, base_sample, metal_sample, normal_sample, occlusion_sample);
 }
 
 // «Здания», срез: у точки экрана свой шум от 0 до 1, одинаковый у обеих моделей. Основная модель отдаёт срезу точки, где
@@ -1512,29 +1571,29 @@ fn dissolved(in: ModelOutput) -> bool {
 
 // `OPAQUE`: прозрачность не учитывается.
 @fragment
-fn fs_model(in: ModelOutput) -> @location(0) vec4<f32> {
-    let point = model_point(in);
+fn fs_model(in: ModelOutput, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+    let point = model_point(in, front_facing);
     return vec4<f32>(point.rgb, 1.0);
 }
 
 // `OPAQUE` у объектов, чьи точки делят основная модель и модель среза: те же сплошные точки, но отданные другой
 // модели не рисуются. Отдельная точка входа держит остальные сплошные модели без `discard`.
 @fragment
-fn fs_model_dissolve(in: ModelOutput) -> @location(0) vec4<f32> {
+fn fs_model_dissolve(in: ModelOutput, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let duv_dx = dpdx(in.uv);
     let duv_dy = dpdy(in.uv);
     if (dissolved(in)) {
         discard;
     }
     let base_sample = textureSampleGrad(model_base_texture, model_base_sampler, in.uv, duv_dx, duv_dy);
-    let point = model_point_grad(in, base_sample, duv_dx, duv_dy);
+    let point = model_point_grad(in, front_facing, base_sample, duv_dx, duv_dy);
     return vec4<f32>(point.rgb, 1.0);
 }
 
 // `MASK`: точки с прозрачностью меньше порога не рисуются, остальные сплошные; издали прозрачность поднята —
 // `mask_alpha_grad`. Отброшенные точки не читают остальные карты материала, тени и свет.
 @fragment
-fn fs_model_mask(in: ModelOutput) -> @location(0) vec4<f32> {
+fn fs_model_mask(in: ModelOutput, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let duv_dx = dpdx(in.uv);
     let duv_dy = dpdy(in.uv);
     let texels = vec2<f32>(textureDimensions(model_base_texture));
@@ -1546,7 +1605,7 @@ fn fs_model_mask(in: ModelOutput) -> @location(0) vec4<f32> {
     if (mask_alpha_grad(alpha, duv_dx * texels, duv_dy * texels) < model_material.alpha.y) {
         discard;
     }
-    let point = model_point_grad(in, base_sample, duv_dx, duv_dy);
+    let point = model_point_grad(in, front_facing, base_sample, duv_dx, duv_dy);
     return vec4<f32>(point.rgb, 1.0);
 }
 
@@ -1554,8 +1613,8 @@ fn fs_model_mask(in: ModelOutput) -> @location(0) vec4<f32> {
 // альфе. Так же рисуются куски дорог, у чьих материалов любой режим: `OPAQUE` ложится сплошным, `MASK` с
 // вырезом.
 @fragment
-fn fs_model_blend(in: ModelOutput) -> @location(0) vec4<f32> {
-    let point = model_point(in);
+fn fs_model_blend(in: ModelOutput, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+    let point = model_point(in, front_facing);
     if (dissolved(in)) {
         discard;
     }

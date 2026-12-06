@@ -3,6 +3,7 @@
   "objects": [
     {"name":"hero","model":"hero_base","hold":["palitsa","shield_teardrop"],"outfit":["kosovorotka","portki","lapti"],"position":[103.57,241.57],"size":[0.86,0.86],"height":1.74,"hero":true,"camera_follows":true,"walk_speed":6.5,"keys":{"MouseLeft":{"press":[["move_request",true],["walk_to","cursor"]]},"ShiftLeft":{"press":[["run_held",true]],"release":[["run_held",false]]},"ShiftRight":{"press":[["run_held",true]],"release":[["run_held",false]]},"KeyF":{"press":[["sweep_request",true]]},"Space":{"press":[["dash_request",true]]},"KeyQ":{"press":[["potion_request",true]]},"KeyE":{"press":[["loot_request",true]]},"KeyI":{"press":[["bag_request",true]]},"Digit1":{"press":[["first_request",true]]},"Digit2":{"press":[["second_request",true]]},"KeyR":{"press":[["restart_request",true]]}}},
     {"name":"aim","aim_marker":true,"position":[104,241],"size":[0.04,0.04],"keys":{"KeyF":{"press":[["position","cursor"]]},"Space":{"press":[["position","cursor"]]}}},
+    {"name":"Образцовый куст орешника","model":"bush_hazel_01","position":[106.4,239.2],"size":[1.73,1.55],"height":1.38,"rotation":18,"sway":0.42},
     {"name":"Левый край","position":[0,0],"size":[1.5,260],"obstacle":true},
     {"name":"Правый край","position":[218.5,0],"size":[1.5,260],"obstacle":true},
     {"name":"Северный край","position":[0,0],"size":[220,1.5],"obstacle":true},
