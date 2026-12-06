@@ -90,9 +90,9 @@ impl CameraHeight {
 
 /// «Камера», требование 3–4, 118–120: масштаб и сдвиг (тем же видом, что и `letterbox`) для
 /// отрисовки/мыши/выбора по камере. Без `view_height` — прежнее вписывание сцены целиком, центр
-/// камеры не влияет ни на что. С ним — масштаб только по высоте окна, а по каждой оси отдельно:
-/// сцена не меньше видимой части — центр прижат так, чтобы видимая часть не вышла за край сцены;
-/// сцена меньше — по центру, с полями по краям.
+/// камеры не влияет ни на что. С ним — масштаб по высоте окна (и не крупнее, чем вмещает
+/// `view_width`, если оно задано), а по каждой оси отдельно: сцена не меньше видимой части — центр
+/// прижат так, чтобы видимая часть не вышла за край сцены; сцена меньше — по центру, с полями.
 pub fn frame(scene: &SceneConfig, center: Vec2, viewport: [f32; 2]) -> (f32, [f32; 2]) {
     match scene.view_height {
         Some(view_height) => frame_at(scene, view_height, center, viewport),
@@ -107,10 +107,21 @@ pub fn frame_at(
     center: Vec2,
     viewport: [f32; 2],
 ) -> (f32, [f32; 2]) {
-    if viewport[1] <= 0.0 {
+    if !(viewport[0] > 0.0
+        && viewport[1] > 0.0
+        && viewport[0].is_finite()
+        && viewport[1].is_finite())
+    {
         return (1.0, [0.0, 0.0]);
     }
-    let scale = viewport[1] / view_height as f32;
+    let height_scale = viewport[1] as f64 / view_height;
+    let scale = match scene.view_width {
+        Some(view_width) => height_scale.min(viewport[0] as f64 / view_width),
+        None => height_scale,
+    } as f32;
+    if !(scale > 0.0 && scale.is_finite()) {
+        return (1.0, [0.0, 0.0]);
+    }
     let offset_x = axis_offset(scene.width as f32, center[0] as f32, scale, viewport[0]);
     let offset_y = axis_offset(scene.height as f32, center[1] as f32, scale, viewport[1]);
     (scale, [offset_x, offset_y])
@@ -1067,12 +1078,61 @@ mod tests {
             height,
             background: [0.0; 4],
             view_height,
+            view_width: None,
             y_sort: false,
             camera: None,
             light: Default::default(),
             cell_pixels: None,
             player_camera: None,
         }
+    }
+
+    #[test]
+    fn view_width_expands_on_wide_windows_and_protects_width_on_narrow_windows() {
+        let s = SceneConfig {
+            view_width: Some(32.0),
+            ..scene(44, 18, Some(18.0))
+        };
+        let center = [22.0, 9.0];
+
+        let (scale, offset) = frame(&s, center, [1920.0, 910.0]);
+        assert!((scale - 910.0 / 18.0).abs() < 1e-4, "{scale}");
+        assert!(
+            offset[0] < 0.0,
+            "scene overflows left/right cleanly: {offset:?}"
+        );
+        assert!(offset[1].abs() < 1e-3, "no vertical bars: {offset:?}");
+        let left = s.window_to_scene_frame([0.0, 455.0], scale, offset);
+        let right = s.window_to_scene_frame([1920.0, 455.0], scale, offset);
+        assert!(
+            left[0] < 6.0 && right[0] > 38.0,
+            "shows extra side art: {left:?}..{right:?}"
+        );
+
+        let (scale, offset) = frame(&s, center, [1920.0, 1080.0]);
+        assert!((scale - 60.0).abs() < 1e-4, "{scale}");
+        assert!((offset[0] + 360.0).abs() < 1e-3, "{offset:?}");
+        assert!(offset[1].abs() < 1e-3, "{offset:?}");
+
+        let (scale, offset) = frame(&s, center, [1200.0, 900.0]);
+        assert!((scale - 1200.0 / 32.0).abs() < 1e-4, "{scale}");
+        let left = s.window_to_scene_frame([0.0, 450.0], scale, offset);
+        let right = s.window_to_scene_frame([1200.0, 450.0], scale, offset);
+        assert!(
+            (left[0] - 6.0).abs() < 1e-3,
+            "safe left edge visible: {left:?}"
+        );
+        assert!(
+            (right[0] - 38.0).abs() < 1e-3,
+            "safe right edge visible: {right:?}"
+        );
+        assert!(
+            offset[1] > 0.0,
+            "centered vertically with background bars: {offset:?}"
+        );
+
+        assert_eq!(frame(&s, center, [0.0, 900.0]), (1.0, [0.0, 0.0]));
+        assert_eq!(frame(&s, center, [f32::NAN, 900.0]), (1.0, [0.0, 0.0]));
     }
 
     #[test]

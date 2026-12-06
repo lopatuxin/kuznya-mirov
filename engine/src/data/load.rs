@@ -2714,6 +2714,7 @@ struct SceneJsonConfig {
     height: u32,
     background: [f32; 4],
     view_height: Option<f64>,
+    view_width: Option<f64>,
     y_sort: bool,
     camera: Option<CameraConfig>,
     light: LightConfig,
@@ -2941,6 +2942,7 @@ fn parse_scene_config(value: &Json, errors: &mut ErrorSink) -> Option<SceneJsonC
             "height",
             "background",
             "view_height",
+            "view_width",
             "y_sort",
             "camera",
             "light",
@@ -2970,21 +2972,29 @@ fn parse_scene_config(value: &Json, errors: &mut ErrorSink) -> Option<SceneJsonC
             })
         });
     // «Камера», требование 1: необязательный, число больше нуля.
-    let view_height = match obj.get("view_height") {
-        None => Some(None),
-        Some(v) => match expect_number(v, "game.json", "scene → view_height", errors) {
-            Some(n) if n > 0.0 => Some(Some(n)),
-            Some(n) => {
-                errors.push(
-                    "game.json",
-                    "scene → view_height",
-                    format!("view_height должен быть больше нуля, получено {n}"),
-                );
-                None
-            }
-            None => None,
-        },
-    };
+    let view_height = parse_positive_scene_number(obj, "view_height", errors);
+    let view_width = parse_positive_scene_number(obj, "view_width", errors);
+    if obj.contains_key("view_width") && !obj.contains_key("view_height") {
+        errors.push(
+            "game.json",
+            "scene → view_width",
+            "view_width без view_height: задайте view_height вместе с view_width",
+        );
+    }
+    if obj.contains_key("view_width") && obj.contains_key("camera") {
+        errors.push(
+            "game.json",
+            "scene → view_width",
+            "view_width вместе с camera: минимальная видимая ширина работает только в плоской сцене",
+        );
+    }
+    if obj.contains_key("view_width") && obj.contains_key("player_camera") {
+        errors.push(
+            "game.json",
+            "scene → view_width",
+            "view_width вместе с player_camera: камера игрока сама меняет приближение",
+        );
+    }
     // «Порядок рисования», требование 9: необязательный, true/false.
     let y_sort = match obj.get("y_sort") {
         None => Some(false),
@@ -3030,7 +3040,7 @@ fn parse_scene_config(value: &Json, errors: &mut ErrorSink) -> Option<SceneJsonC
             "y_sort вместе с camera: порядок рисования в трёхмерной сцене задаёт глубина",
         );
     }
-    let cell_pixels = parse_cell_pixels(obj, errors);
+    let cell_pixels = parse_positive_scene_number(obj, "cell_pixels", errors);
     let player_camera = match obj.get("player_camera") {
         None => Some(None),
         Some(_) if !obj.contains_key("view_height") => {
@@ -3057,6 +3067,7 @@ fn parse_scene_config(value: &Json, errors: &mut ErrorSink) -> Option<SceneJsonC
         height: height?,
         background: background?,
         view_height: view_height?,
+        view_width: view_width?,
         y_sort: y_sort?,
         camera: camera?,
         light: light?,
@@ -3067,23 +3078,24 @@ fn parse_scene_config(value: &Json, errors: &mut ErrorSink) -> Option<SceneJsonC
     })
 }
 
-/// «Редактор», «Формат игры»: `cell_pixels` — необязательное число больше нуля. Редактор читает его из
-/// текста `game.json`; движку оно нужно для размера облака по точкам его картинки. Внешний `None` —
-/// значение не годится, внутренний — поля нет.
-fn parse_cell_pixels(
+/// Необязательное положительное число в `scene` (`view_height`, `view_width`, `cell_pixels`).
+/// Внешний `None` — значение не годится, внутренний — поля нет.
+fn parse_positive_scene_number(
     scene: &serde_json::Map<String, Json>,
+    key: &str,
     errors: &mut ErrorSink,
 ) -> Option<Option<f64>> {
-    let Some(value) = scene.get("cell_pixels") else {
+    let Some(value) = scene.get(key) else {
         return Some(None);
     };
-    match expect_number(value, "game.json", "scene → cell_pixels", errors) {
+    let path = format!("scene → {key}");
+    match expect_number(value, "game.json", &path, errors) {
         Some(n) if n > 0.0 => Some(Some(n)),
         Some(n) => {
             errors.push(
                 "game.json",
-                "scene → cell_pixels",
-                format!("cell_pixels должен быть больше нуля, получено {n}"),
+                &path,
+                format!("{key} должен быть больше нуля, получено {n}"),
             );
             None
         }
@@ -3885,6 +3897,7 @@ fn parse_game_json(text: &str, errors: &mut ErrorSink) -> Option<GameConfig> {
             height: scene.height,
             background: scene.background,
             view_height: scene.view_height,
+            view_width: scene.view_width,
             y_sort: scene.y_sort,
             camera: scene.camera,
             light: scene.light,

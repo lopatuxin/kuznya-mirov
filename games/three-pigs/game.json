@@ -1,8 +1,10 @@
 {
   "name": "Три поросёнка",
   "scene": {
-    "width": 32,
+    "width": 44,
     "height": 18,
+    "view_height": 18,
+    "view_width": 32,
     "y_sort": true,
     "background": "#273a1e",
     "cell_pixels": 60

@@ -13,7 +13,7 @@ local PIG_SHOOT_FRAMES = 22
 local PIG_SHOOT_FPS = 21
 local PIG_RELEASE_FRAME = 15
 local PIG_COOLDOWN = 0.22
-local LAUNCH_X = 7.34
+local LAUNCH_X = 13.34
 local LAUNCH_Y = 5.62
 
 local STONE_SIZE = 0.42
@@ -79,7 +79,7 @@ local function find_closest_wolf(dmg_map)
   local best_x = 1e9
   for i = 1, #wolves do
     local w = wolves[i]
-    if w.position.x < 29.2 and w.position.x < best_x and needs_more_hits(w, dmg_map) then
+    if w.position.x < 35.2 and w.position.x < best_x and needs_more_hits(w, dmg_map) then
       best_x = w.position.x
       best = w
     end
@@ -100,10 +100,10 @@ local function spawn_wolf(hut)
   local id = hut.next_id
   hut.next_id = id + 1
 
-  local start_x = 30.8
+  local start_x = 36.8
   local start_y = 6.5 + math.random() * 8.8
   local along = math.random()
-  local wall_x = 5.70 + along * 2.25
+  local wall_x = 11.70 + along * 2.25
   local wall_y = 9.63 - along * 0.80
   local depth = math.random() * 0.22
   local target_x = wall_x + 0.40 + depth * 0.75
@@ -143,7 +143,7 @@ local function spawn_wolf(hut)
 end
 
 local function pick_splinter_image(impact_x)
-  local on_door = impact_x >= 5.65 and impact_x <= 7.40
+  local on_door = impact_x >= 11.65 and impact_x <= 13.40
   local r = math.random()
   if on_door then
     if r < 0.42 then
@@ -172,7 +172,7 @@ local function spawn_splinters(wolf)
   end
 
   local count = math.min(room, 3 + math.floor(math.random() * 3))
-  local origin_x = math.min(7.85, wolf.position.x - 0.85)
+  local origin_x = math.min(13.85, wolf.position.x - 0.85)
   local origin_y = wolf.position.y - 0.28
   local base_ground_y = wolf.position.y + 0.65
 
@@ -345,7 +345,7 @@ function tick_wolf_shadow(shadow)
 end
 
 local function launch_stone(target_wolf)
-  local tx = 16.0
+  local tx = 22.0
   local ty = 9.5
   local wid = 0
   if target_wolf ~= nil then

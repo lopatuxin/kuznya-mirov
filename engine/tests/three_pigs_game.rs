@@ -49,8 +49,10 @@ fn load_three_pigs() -> (
     let game_json = read_text("game.json");
     let (config, mut warnings) =
         read_entry(&game_json).unwrap_or_else(|e| panic!("game.json не разобран: {e:?}"));
-    assert_eq!(config.scene.width, 32);
+    assert_eq!(config.scene.width, 44);
     assert_eq!(config.scene.height, 18);
+    assert_eq!(config.scene.view_height, Some(18.0));
+    assert_eq!(config.scene.view_width, Some(32.0));
     assert!(config.scene.y_sort);
 
     let fonts: Vec<(String, Option<Vec<u8>>)> = config
@@ -434,12 +436,12 @@ fn hut_stands_still_while_close_wolves_knock_off_splinters() {
                 let claw_x = pos[0] - 0.85;
                 let claw_y = pos[1] - 0.28;
                 assert!(
-                    (4.8..=7.95).contains(&claw_x) && (7.4..=9.2).contains(&claw_y),
+                    (10.8..=13.95).contains(&claw_x) && (7.4..=9.2).contains(&claw_y),
                     "удар волка мимо стены хижины: claw=({claw_x:.2}, {claw_y:.2}), pos={pos:?}"
                 );
                 let front_foot_x = pos[0] - 0.22;
                 let feet_y = pos[1] + 0.79;
-                let wall_base_y = 9.97 - (front_foot_x - 4.75) * 0.3545;
+                let wall_base_y = 9.97 - (front_foot_x - 10.75) * 0.3545;
                 assert!(
                     feet_y >= wall_base_y,
                     "лапы волка зашли внутрь стены: foot=({front_foot_x:.2}, {feet_y:.2}), wall_y={wall_base_y:.2}"
@@ -583,4 +585,51 @@ fn pig_finishes_current_wolf_before_switching_targets() {
         "слишком мало добитых целей за прогон: {}",
         finished_targets.len()
     );
+}
+
+#[test]
+fn three_pigs_fills_wide_browser_windows_and_keeps_hut_visible_on_narrow_windows() {
+    let (game, _screens, warnings, _image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+    let hut_pos = game.world.vec2(hut_id, property::POSITION).unwrap();
+    let hut_size = game.world.vec2(hut_id, property::SIZE).unwrap();
+
+    for viewport in [
+        [1920.0_f32, 910.0],
+        [1920.0, 1080.0],
+        [2400.0, 1080.0],
+        [2560.0, 1080.0],
+    ] {
+        let (scale, offset) = game.camera_frame(viewport);
+        assert!(
+            offset[0] <= 0.5 && offset[0] + 44.0 * scale >= viewport[0] - 0.5,
+            "боковые полосы в окне {viewport:?}: scale={scale}, offset={offset:?}"
+        );
+        assert!(
+            offset[1].abs() < 0.5 && (18.0 * scale - viewport[1]).abs() < 0.5,
+            "вертикальные полосы в окне {viewport:?}: scale={scale}, offset={offset:?}"
+        );
+        let hut_left_px = offset[0] + hut_pos[0] as f32 * scale;
+        assert!(
+            hut_left_px > 0.0,
+            "хижина обрезана слева в окне {viewport:?}: hut_left_px={hut_left_px}"
+        );
+    }
+
+    for viewport in [[1440.0_f32, 900.0], [1200.0, 900.0]] {
+        let (scale, offset) = game.camera_frame(viewport);
+        let hut_left_px = offset[0] + hut_pos[0] as f32 * scale;
+        let hut_right_px = offset[0] + (hut_pos[0] + hut_size[0]) as f32 * scale;
+        assert!(
+            hut_left_px >= 0.0 && hut_right_px <= viewport[0],
+            "хижина не поместилась в узком окне {viewport:?}: [{hut_left_px}..{hut_right_px}]"
+        );
+    }
 }

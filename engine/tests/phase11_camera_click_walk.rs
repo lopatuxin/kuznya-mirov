@@ -776,6 +776,61 @@ fn view_height_zero_or_negative_is_a_prestart_error() {
 }
 
 #[test]
+fn view_width_expands_wide_window_and_keeps_safe_width_on_narrow_window() {
+    let game = game_json(44, 18, r#","view_height":18,"view_width":32"#);
+    let (loaded, _, warnings) = load_game_from_texts(
+        &game,
+        r#"{"properties":{}}"#,
+        r#"{"objects":[]}"#,
+        r#"{"rules":[]}"#,
+        SCREENS,
+    )
+    .expect("view_width с view_height должен загрузиться");
+    assert!(warnings.is_empty(), "{warnings:?}");
+
+    let (scale_wide, offset_wide) = loaded.camera_frame([1920.0, 910.0]);
+    assert!((scale_wide - 910.0 / 18.0).abs() < 1e-4, "{scale_wide}");
+    assert!(
+        offset_wide[0] < 0.0 && offset_wide[1].abs() < 1e-3,
+        "{offset_wide:?}"
+    );
+
+    let (scale_narrow, offset_narrow) = loaded.camera_frame([1200.0, 900.0]);
+    assert!(
+        (scale_narrow - 1200.0 / 32.0).abs() < 1e-4,
+        "{scale_narrow}"
+    );
+    assert!(offset_narrow[1] > 0.0, "{offset_narrow:?}");
+}
+
+#[test]
+fn view_width_invalid_or_misused_is_a_prestart_error() {
+    for extra in [
+        r#","view_height":18,"view_width":0"#,
+        r#","view_height":18,"view_width":-4"#,
+        r#","view_height":18,"view_width":"32""#,
+        r#","view_width":32"#,
+        r#","view_height":18,"view_width":32,"camera":{"pitch":55}"#,
+        r#","view_height":18,"view_width":32,"player_camera":{"zoom":[10,24]}"#,
+    ] {
+        let game = game_json(44, 18, extra);
+        let result = load_game_from_texts(
+            &game,
+            r#"{"properties":{}}"#,
+            r#"{"objects":[]}"#,
+            r#"{"rules":[]}"#,
+            SCREENS,
+        );
+        assert!(result.is_err(), "ожидалась ошибка для {extra}");
+        assert!(
+            err_text(&result).contains("view_width"),
+            "{extra}: {}",
+            err_text(&result)
+        );
+    }
+}
+
+#[test]
 fn y_sort_not_a_boolean_is_a_prestart_error() {
     let game = game_json(10, 10, r#","y_sort":"yes""#);
     let result = load_game_from_texts(

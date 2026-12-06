@@ -170,6 +170,7 @@ mod tests {
             height: 10,
             background: [0.0; 4],
             view_height: None,
+            view_width: None,
             y_sort: false,
             camera: None,
             light: Default::default(),

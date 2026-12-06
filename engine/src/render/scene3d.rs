@@ -412,6 +412,7 @@ mod tests {
             height: 24,
             background: [0.0; 4],
             view_height: Some(12.0),
+            view_width: None,
             y_sort: false,
             camera: Some(CameraConfig {
                 pitch: 55.0,
