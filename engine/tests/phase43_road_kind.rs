@@ -781,9 +781,15 @@ fn a_road_with_a_kind_lies_flat_is_picked_by_its_rectangle_and_is_not_drawn_itse
     assert_eq!(pick(10.0, 3.0), Some(1), "улица Б");
     assert_eq!(pick(30.0, 30.0), None, "мимо дорог");
 
+    let full_view = engine::core::camera::Camera3d::looking_at(
+        [10.0, 10.0],
+        55.0,
+        30.0,
+        [f64::from(WINDOW[0]), f64::from(WINDOW[1])],
+    );
     let frame = compose_frame3d(
         &game,
-        &camera,
+        &full_view,
         &Motion::default(),
         &[],
         &[],
@@ -796,6 +802,19 @@ fn a_road_with_a_kind_lies_flat_is_picked_by_its_rectangle_and_is_not_drawn_itse
     assert!(frame.models.iter().all(Vec::is_empty));
     let pieces: usize = frame.road_pieces.iter().map(Vec::len).sum();
     assert_eq!((pieces, frame.road_junctions.len()), (17, 5));
+    let zoomed = compose_frame3d(
+        &game,
+        &camera,
+        &Motion::default(),
+        &[],
+        &[],
+        &mut FlatShapes::default(),
+    );
+    let visible_pieces: usize = zoomed.road_pieces.iter().map(Vec::len).sum();
+    assert!(
+        visible_pieces > 0 && visible_pieces < 17,
+        "куски дороги за кадром отсекаются: {visible_pieces}"
+    );
 }
 
 // -------------------------------------------------------------------------------------------
@@ -1184,6 +1203,21 @@ fn the_alpha_shaders_validate_and_translate_to_glsl_es_300() {
             glsl.contains("discard"),
             "{entry}: точки ниже порога отбрасываются"
         );
+    }
+    for entry in [
+        "fs_model",
+        "fs_model_dissolve",
+        "fs_model_mask",
+        "fs_model_blend",
+    ] {
+        let glsl = to_webgl2_glsl(&module, &info, naga::ShaderStage::Fragment, entry, &all);
+        for binding in [3, 10, 11] {
+            let bad = format!("textureLod(_group_0_binding_{binding}_fs");
+            assert!(
+                !glsl.contains(&bad),
+                "{entry}: WebGL2 не поддерживает textureLod на sampler2DShadow ({bad})"
+            );
+        }
     }
     let opaque = to_webgl2_glsl(
         &module,

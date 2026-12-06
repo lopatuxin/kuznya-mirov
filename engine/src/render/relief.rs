@@ -33,21 +33,150 @@ pub struct TerrainVertex {
     pub extra: [f32; 4],
 }
 
-/// Сетка рельефа: треугольники земли, залитые фоном сцены, затем, если в файле есть вода, её гладь
-/// только над землёй ниже глади: под землёй воды нет, иначе она просвечивает под краем
-/// сцены, у которой нет боковой стенки. Вершины у каждого треугольника свои; у земли нормаль — своей
-/// точки сетки, одна у всех треугольников в этой точке, так что свет по склону идёт плавно.
+/// Сторона одного участка сетки рельефа в квадратах: участок отсекается целиком по своей коробке.
+const TERRAIN_CHUNK_SQUARES: usize = 32;
+
+/// Участок сетки земли (диапазон индексов в `land_indices`) или воды (диапазон вершин в `vertices`)
+/// и его коробка в осях мира для отсечения за кадром и за картой теней.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TerrainChunk {
+    pub first: u32,
+    pub count: u32,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+/// Сетка рельефа: индексированные точки земли по узлам сетки `(columns + 1) × (rows + 1)` и их
+/// индексы по участкам `land_chunks`, затем, если в файле есть вода, её треугольники по участкам
+/// `water_chunks` только над землёй ниже глади. У земли нормаль — своей точки сетки, одна у всех
+/// треугольников в этой точке, так что свет по склону идёт плавно.
 #[derive(Debug, Clone)]
 pub struct TerrainMesh {
     /// Один на каждую построенную сетку: видеокарта перезаписывает буфер, только когда номер сменился.
     pub id: u64,
     pub vertices: Vec<TerrainVertex>,
-    /// Первые `land` вершин — земля, остальные — вода.
+    /// Первые `land` вершин — точки земли, остальные — вершины треугольников воды.
     pub land: usize,
+    /// Индексы треугольников земли в `vertices[..land]`, разложенные подряд по участкам `land_chunks`.
+    pub land_indices: Vec<u32>,
+    pub land_chunks: Vec<TerrainChunk>,
+    pub water_chunks: Vec<TerrainChunk>,
 }
 
 fn to_f32(point: Vec3) -> [f32; 3] {
     [point[0] as f32, point[1] as f32, point[2] as f32]
+}
+
+fn grow_bounds(min: &mut [f32; 3], max: &mut [f32; 3], p: [f32; 3]) {
+    for axis in 0..3 {
+        min[axis] = min[axis].min(p[axis]);
+        max[axis] = max[axis].max(p[axis]);
+    }
+}
+
+fn build_land_chunks(
+    vertices: &[TerrainVertex],
+    columns: usize,
+    rows: usize,
+) -> (Vec<u32>, Vec<TerrainChunk>) {
+    let cols_verts = columns + 1;
+    let chunk_cols = columns.div_ceil(TERRAIN_CHUNK_SQUARES);
+    let chunk_rows = rows.div_ceil(TERRAIN_CHUNK_SQUARES);
+    let mut land_indices = Vec::with_capacity(columns * rows * 6);
+    let mut land_chunks = Vec::with_capacity(chunk_cols * chunk_rows);
+    let vertex_index = |c: usize, r: usize| (r * cols_verts + c) as u32;
+    for cr in 0..chunk_rows {
+        let r0 = cr * TERRAIN_CHUNK_SQUARES;
+        let r1 = (r0 + TERRAIN_CHUNK_SQUARES).min(rows);
+        for cc in 0..chunk_cols {
+            let c0 = cc * TERRAIN_CHUNK_SQUARES;
+            let c1 = (c0 + TERRAIN_CHUNK_SQUARES).min(columns);
+            let first = land_indices.len() as u32;
+            let mut min = [f32::INFINITY; 3];
+            let mut max = [f32::NEG_INFINITY; 3];
+            for r in r0..=r1 {
+                for c in c0..=c1 {
+                    grow_bounds(&mut min, &mut max, vertices[r * cols_verts + c].position);
+                }
+            }
+            for r in r0..r1 {
+                for c in c0..c1 {
+                    let a = vertex_index(c, r);
+                    let b = vertex_index(c + 1, r);
+                    let d = vertex_index(c + 1, r + 1);
+                    let e = vertex_index(c, r + 1);
+                    land_indices.extend([a, b, d, a, d, e]);
+                }
+            }
+            land_chunks.push(TerrainChunk {
+                first,
+                count: land_indices.len() as u32 - first,
+                min,
+                max,
+            });
+        }
+    }
+    (land_indices, land_chunks)
+}
+
+fn build_water_chunks(
+    terrain: &Terrain,
+    columns: usize,
+    rows: usize,
+    vertices: &mut Vec<TerrainVertex>,
+) -> Vec<TerrainChunk> {
+    let Some(water) = terrain.water() else {
+        return Vec::new();
+    };
+    let color = [water.color[0], water.color[1], water.color[2]];
+    let corner = |vertex: &WaterVertex| TerrainVertex {
+        position: to_f32(vertex.position),
+        normal: to_f32(vertex.normal),
+        color,
+        extra: [
+            vertex.depth as f32,
+            vertex.flow[0] as f32,
+            vertex.flow[1] as f32,
+            vertex.foam as f32,
+        ],
+    };
+    let chunk_cols = columns.div_ceil(TERRAIN_CHUNK_SQUARES);
+    let chunk_rows = rows.div_ceil(TERRAIN_CHUNK_SQUARES);
+    let density = terrain.density() as f64;
+    let mut buckets: Vec<Vec<TerrainVertex>> = vec![Vec::new(); chunk_cols * chunk_rows];
+    for piece in terrain.water_polygons() {
+        for at in 1..piece.len() - 1 {
+            let tri = [&piece[0], &piece[at], &piece[at + 1]];
+            let cx = (tri[0].position[0] + tri[1].position[0] + tri[2].position[0]) / 3.0;
+            let cy = (tri[0].position[1] + tri[1].position[1] + tri[2].position[1]) / 3.0;
+            let sq_col = ((cx * density).floor().max(0.0) as usize).min(columns - 1);
+            let sq_row = ((cy * density).floor().max(0.0) as usize).min(rows - 1);
+            let bucket =
+                (sq_row / TERRAIN_CHUNK_SQUARES) * chunk_cols + (sq_col / TERRAIN_CHUNK_SQUARES);
+            buckets[bucket].extend(tri.map(corner));
+        }
+    }
+    let mut water_chunks = Vec::new();
+    for bucket in buckets {
+        if bucket.is_empty() {
+            continue;
+        }
+        let first = vertices.len() as u32;
+        let mut min = [f32::INFINITY; 3];
+        let mut max = [f32::NEG_INFINITY; 3];
+        for v in &bucket {
+            grow_bounds(&mut min, &mut max, v.position);
+        }
+        let count = bucket.len() as u32;
+        vertices.extend(bucket);
+        water_chunks.push(TerrainChunk {
+            first,
+            count,
+            min,
+            max,
+        });
+    }
+    water_chunks
 }
 
 impl TerrainMesh {
@@ -61,57 +190,39 @@ impl TerrainMesh {
         // Точке вдали от воды гладь ставится на `clarity` ниже её земли: мокрая полоса там уже кончилась, а в
         // треугольнике с точкой у воды полоса гаснет ровно, а не обрывается по его рёбрам.
         let below = terrain.water().map(|water| water.clarity());
-        let mut vertices = Vec::with_capacity(columns * rows * 6 + 6);
-        for row in 0..rows {
-            for column in 0..columns {
-                for which in 0..2 {
-                    let triangle = terrain.triangle(column, row, which);
-                    let normals = terrain.triangle_normals(column, row, which);
-                    let surfaces = terrain.triangle_surfaces(column, row, which);
-                    vertices.extend(triangle.into_iter().zip(normals).zip(surfaces).map(
-                        |((corner, normal), surface)| {
-                            TerrainVertex {
-                                position: to_f32(corner),
-                                normal: to_f32(normal),
-                                color,
-                                extra: [
-                                    surface
-                                        .or(below.map(|below| corner[2] - below))
-                                        .map_or(NO_SURFACE, |s| s as f32),
-                                    0.0,
-                                    0.0,
-                                    0.0,
-                                ],
-                            }
-                        },
-                    ));
-                }
+        let (cols_verts, rows_verts) = (columns + 1, rows + 1);
+        let mut vertices = Vec::with_capacity(cols_verts * rows_verts);
+        for row in 0..rows_verts {
+            for column in 0..cols_verts {
+                let [x, y] = terrain.point_place(column, row);
+                let z = terrain.point_height(column, row);
+                let normal = terrain.point_normal(column, row);
+                let surface = terrain.point_surface(column, row);
+                vertices.push(TerrainVertex {
+                    position: to_f32([x, y, z]),
+                    normal: to_f32(normal),
+                    color,
+                    extra: [
+                        surface
+                            .or(below.map(|below| z - below))
+                            .map_or(NO_SURFACE, |s| s as f32),
+                        0.0,
+                        0.0,
+                        0.0,
+                    ],
+                });
             }
         }
         let land = vertices.len();
-        if let Some(water) = terrain.water() {
-            let color = [water.color[0], water.color[1], water.color[2]];
-            let corner = |vertex: &WaterVertex| TerrainVertex {
-                position: to_f32(vertex.position),
-                normal: to_f32(vertex.normal),
-                color,
-                extra: [
-                    vertex.depth as f32,
-                    vertex.flow[0] as f32,
-                    vertex.flow[1] as f32,
-                    vertex.foam as f32,
-                ],
-            };
-            for piece in terrain.water_polygons() {
-                for at in 1..piece.len() - 1 {
-                    vertices.extend([&piece[0], &piece[at], &piece[at + 1]].map(corner));
-                }
-            }
-        }
+        let (land_indices, land_chunks) = build_land_chunks(&vertices, columns, rows);
+        let water_chunks = build_water_chunks(terrain, columns, rows, &mut vertices);
         Some(TerrainMesh {
             id: NEXT_MESH.fetch_add(1, Ordering::Relaxed),
             vertices,
             land,
+            land_indices,
+            land_chunks,
+            water_chunks,
         })
     }
 
@@ -654,5 +765,58 @@ mod tests {
             assert!((plane_height(&triangle, [corner[0], corner[1]]) - corner[2]).abs() < 1e-12);
         }
         assert!((plane_height(&triangle, [1.0, 0.5]) - 4.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn indexed_chunked_terrain_mesh_matches_every_square_triangle_and_bounds_every_vertex() {
+        let terrain = hill();
+        let mesh = TerrainMesh::build(&terrain, [0.3, 0.4, 0.5, 1.0]).expect("mesh built");
+        let [columns, rows] = terrain.squares();
+        assert_eq!(mesh.land, (columns + 1) * (rows + 1));
+        assert_eq!(mesh.land_indices.len(), columns * rows * 6);
+        let total_chunk_indices: u32 = mesh.land_chunks.iter().map(|c| c.count).sum();
+        assert_eq!(total_chunk_indices as usize, mesh.land_indices.len());
+        assert!(
+            mesh.land_chunks.len() > 1,
+            "40x24 squares split into chunks"
+        );
+        for chunk in &mesh.land_chunks {
+            let slice =
+                &mesh.land_indices[chunk.first as usize..(chunk.first + chunk.count) as usize];
+            for &idx in slice {
+                let p = mesh.vertices[idx as usize].position;
+                for axis in 0..3 {
+                    assert!(
+                        p[axis] >= chunk.min[axis] && p[axis] <= chunk.max[axis],
+                        "vertex {p:?} outside chunk {:?}..{:?}",
+                        chunk.min,
+                        chunk.max
+                    );
+                }
+            }
+        }
+        let mut expected = Vec::with_capacity(columns * rows * 6);
+        for row in 0..rows {
+            for column in 0..columns {
+                for which in 0..2 {
+                    let tri = terrain.triangle(column, row, which);
+                    let norms = terrain.triangle_normals(column, row, which);
+                    for (pos, norm) in tri.into_iter().zip(norms) {
+                        expected.push((to_f32(pos), to_f32(norm)));
+                    }
+                }
+            }
+        }
+        let mut actual: Vec<([f32; 3], [f32; 3])> = mesh
+            .land_indices
+            .iter()
+            .map(|&i| {
+                let v = mesh.vertices[i as usize];
+                (v.position, v.normal)
+            })
+            .collect();
+        expected.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        actual.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        assert_eq!(actual, expected);
     }
 }

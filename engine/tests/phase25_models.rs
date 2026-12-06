@@ -667,10 +667,15 @@ fn many_objects_of_one_model_are_one_list_in_the_frame_and_the_shadow_reaches_th
         r#","height":3.5"#,
     ));
     let game = Setup::new(&scene.join(",")).game();
-    let camera = game.camera_3d(WINDOW).expect("камера");
+    let full_view = engine::core::camera::Camera3d::looking_at(
+        [20.0, 15.0],
+        55.0,
+        40.0,
+        [f64::from(WINDOW[0]), f64::from(WINDOW[1])],
+    );
     let frame = compose_frame3d(
         &game,
-        &camera,
+        &full_view,
         &Motion::default(),
         &[],
         &[],
@@ -682,6 +687,20 @@ fn many_objects_of_one_model_are_one_list_in_the_frame_and_the_shadow_reaches_th
     assert!(frame.models[2].is_empty() && frame.models[3].is_empty());
     assert!(frame.shapes.is_empty(), "модели не фигуры");
     assert!(frame.surface.is_empty(), "и не плоские объекты");
+    let camera = game.camera_3d(WINDOW).expect("камера");
+    let culled = compose_frame3d(
+        &game,
+        &camera,
+        &Motion::default(),
+        &[],
+        &[],
+        &mut FlatShapes::default(),
+    );
+    assert!(
+        culled.models[1].len() > 100 && culled.models[1].len() < 200,
+        "закадровые берёзы отсекаются: {}",
+        culled.models[1].len()
+    );
 }
 
 #[test]

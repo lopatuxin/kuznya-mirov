@@ -7,7 +7,7 @@ use std::rc::Rc;
 use crate::core::building;
 use crate::core::camera::Camera3d;
 use crate::core::game::Game;
-use crate::core::math3::{self, Mat4, Vec3};
+use crate::core::math3::{self, Frustum, Mat4, Vec3};
 use crate::core::property;
 use crate::core::road_kinds::Junction;
 use crate::core::scene::{CellRange, LayerView, LightConfig, Projection, SceneConfig};
@@ -329,14 +329,21 @@ pub fn compose_frame3d(
         .map_or((DEFAULT_CLARITY, DEFAULT_RIPPLE), |water| {
             (water.clarity(), water.ripple())
         });
-    let model_draws = models::model_draws_with_motion(game, Some(motion));
-    let road_draws = models::road_draws(game);
-    let blended = model_draws.blended_far_to_near(camera);
+    let view_proj = camera.view_proj();
     let top = shapes
         .iter()
         .map(|s| f64::from(s.base + s.height))
         .fold(ground_high, f64::max)
-        .max(model_draws.top);
+        .max(models::caster_top(game));
+    let toward_sun = game.scene.light.direction();
+    let (light_view_proj, depth, texel) =
+        sun_projection(&game.scene, camera, (ground_low, ground_high), top);
+    let camera_frustum = Frustum::from_mat4(&view_proj);
+    let light_frustum = Frustum::from_mat4(&light_view_proj);
+    let model_draws =
+        models::model_draws_culled(game, Some(motion), Some(&[camera_frustum, light_frustum]));
+    let road_draws = models::road_draws_culled(game, Some(&[camera_frustum]));
+    let blended = model_draws.blended_far_to_near(camera);
 
     let mut ground = atlas::compose_ground_paints(
         &game.ground,
@@ -355,9 +362,6 @@ pub fn compose_frame3d(
     ));
     let surface = relief::surface_triangles(&game.world, &ground, flat_shapes);
 
-    let toward_sun = game.scene.light.direction();
-    let (light_view_proj, depth, texel) =
-        sun_projection(&game.scene, camera, (ground_low, ground_high), top);
     let (sun_light, sky_light) = light_colors(&game.scene.light);
     Frame3d {
         shapes,
@@ -370,7 +374,7 @@ pub fn compose_frame3d(
         blended,
         ground,
         surface,
-        view_proj: camera.view_proj(),
+        view_proj,
         light_view_proj,
         sun: [
             toward_sun[0] as f32,
@@ -640,6 +644,62 @@ mod tests {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    /// Проверяет знак площади треугольника в NDC (+X вправо, +Y вверх), чтобы отсечение обратных граней
+    /// в основном проходе и в карте теней гарантированно оставляло лицевую сторону моделей и земли
+    /// при разных углах камеры, орбиты и солнца.
+    #[test]
+    fn front_face_winding_matches_backface_culling_in_camera_and_shadow_passes() {
+        let cameras = [
+            Camera3d::looking_at([16.0, 12.0], 55.0, 12.0, [1920.0, 1080.0]),
+            orthographic([16.0, 12.0], 12.0, [1920.0, 1080.0]),
+            Camera3d::orbiting([16.0, 12.0], 40.0, 25.0, 18.0, [1920.0, 1080.0]),
+            Camera3d::orbiting([16.0, 12.0], -125.0, 75.0, 18.0, [1920.0, 1080.0]),
+        ];
+        let signed_ndc_area = |m: &Mat4, tri: [Vec3; 3]| -> f64 {
+            let p = tri.map(|v| {
+                let c = math3::transform_point(m, v);
+                [c[0] / c[3], c[1] / c[3]]
+            });
+            (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0])
+        };
+        // Треугольник земли `which == 0`: (0,0) -> (1,0) -> (1,1) на высоте 0.
+        let land_tri = [[16.0, 12.0, 0.0], [17.0, 12.0, 0.0], [17.0, 13.0, 0.0]];
+        // Лицевой треугольник glTF, смотрящий вверх (+Y в glTF), после обмена осей `to_scene_axes` (x, z, y):
+        // glTF (0,0,0) -> (0,0,1) -> (1,0,0) становится (0,0,0) -> (0,1,0) -> (1,0,0).
+        let model_top = [[16.0, 12.0, 1.0], [16.0, 13.0, 1.0], [17.0, 12.0, 1.0]];
+        // Вертикальная стена glTF, смотрящая к игроку (+Z в glTF → +Y в сцене):
+        // glTF (0,0,0) -> (1,0,0) -> (0,1,0) становится (0,0,0) -> (1,0,0) -> (0,0,1).
+        let model_wall = [[16.0, 12.0, 0.0], [17.0, 12.0, 0.0], [16.0, 12.0, 1.0]];
+        assert!(
+            signed_ndc_area(&cameras[0].view_proj(), model_wall) > 0.0,
+            "вертикальная стена glTF в камере — против часовой (FrontFace::Ccw)"
+        );
+        for sun_from in [35.0, 135.0, 225.0, 315.0] {
+            let mut s = scene();
+            s.light.sun_from = sun_from;
+            for camera in &cameras {
+                let vp = camera.view_proj();
+                let (lvp, _, _) = sun_projection(&s, camera, (0.0, 2.0), 4.0);
+                assert!(
+                    signed_ndc_area(&vp, land_tri) < 0.0,
+                    "земля в камере — по часовой (FrontFace::Cw)"
+                );
+                assert!(
+                    signed_ndc_area(&lvp, land_tri) > 0.0,
+                    "земля в тени при sun_from={sun_from} — против часовой (FrontFace::Ccw)"
+                );
+                assert!(
+                    signed_ndc_area(&vp, model_top) > 0.0,
+                    "модель glTF в камере — против часовой (FrontFace::Ccw)"
+                );
+                assert!(
+                    signed_ndc_area(&lvp, model_top) < 0.0,
+                    "модель glTF в тени при sun_from={sun_from} — по часовой (FrontFace::Cw)"
+                );
             }
         }
     }

@@ -597,7 +597,7 @@ impl Terrain {
     /// Нормаль освещения точки сетки `(column, row)` по наклону между её соседями слева и справа,
     /// сверху и снизу, на краю сцены — между точкой и соседом внутри. У соседних треугольников в общей
     /// точке она одна, поэтому свет по склону меняется плавно, а не скачком на ребре.
-    fn point_normal(&self, column: usize, row: usize) -> Vec3 {
+    pub fn point_normal(&self, column: usize, row: usize) -> Vec3 {
         let (left, right) = (
             column.saturating_sub(1),
             (column + 1).min(self.columns() - 1),
@@ -967,6 +967,12 @@ impl Terrain {
     fn triangle_points(&self, column: usize, row: usize, which: usize) -> [usize; 3] {
         let columns = self.columns();
         Terrain::corner_offsets(which).map(|(dc, dr)| (row + dr) * columns + column + dc)
+    }
+
+    /// Гладь над точкой сетки `(column, row)`; `None` у точки вдали от воды.
+    pub fn point_surface(&self, column: usize, row: usize) -> Option<f64> {
+        let field = self.water_field()?;
+        field.surface(row * self.columns() + column)
     }
 
     /// Гладь над тремя точками треугольника в порядке `triangle`; `None` у точки вдали от воды.

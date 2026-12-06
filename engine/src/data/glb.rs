@@ -511,6 +511,7 @@ impl<F: FnMut(FileImage<'_>) -> Result<ModelImage, String>> Builder<'_, F> {
                 gltf::material::AlphaMode::Blend => AlphaMode::Blend,
             },
             alpha_cutoff: material.alpha_cutoff().unwrap_or(DEFAULT_ALPHA_CUTOFF),
+            double_sided: material.double_sided(),
         })
     }
 

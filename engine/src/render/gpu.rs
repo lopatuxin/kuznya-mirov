@@ -1246,6 +1246,7 @@ impl Renderer {
         let scene3d = self.scene3d.get_or_insert_with(|| {
             gpu3d::Scene3d::new(
                 &self.device,
+                &self.queue,
                 self.config.format,
                 &atlas_view,
                 &self.linear_sampler,

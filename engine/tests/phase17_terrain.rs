@@ -2928,6 +2928,11 @@ fn the_terrain_mesh_holds_the_heights_of_the_file_and_no_water_without_it() {
     let mesh = TerrainMesh::build(terrain, [0.2, 0.3, 0.4, 1.0]).expect("файл высот есть");
     assert_eq!(
         mesh.vertices.len(),
+        41 * 25,
+        "по одной вершине на узел сетки"
+    );
+    assert_eq!(
+        mesh.land_indices.len(),
         40 * 24 * 2 * 3,
         "по два треугольника на квадрат"
     );
@@ -3344,7 +3349,7 @@ fn to_webgl2_glsl(
     for &binding in bindings {
         let kind = match binding {
             0 | 5 => 0,
-            1 | 3 | 6..=8 | 10..=12 => 1,
+            1 | 3 | 6..=8 | 10..=13 => 1,
             _ => 2,
         };
         binding_map.insert(naga::ResourceBinding { group: 0, binding }, slots[kind]);
@@ -3384,7 +3389,7 @@ fn to_webgl2_glsl(
 fn the_terrain_shaders_validate_translate_to_glsl_es_300_and_light_the_ground_like_the_shapes() {
     let source = include_str!("../shaders/scene3d.wgsl");
     let (module, info) = parse_and_validate(source);
-    let all = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    let all = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
     for (stage, entry, bindings) in [
         (naga::ShaderStage::Vertex, "vs_shadow_terrain", &[0][..]),
         (naga::ShaderStage::Vertex, "vs_terrain", &[0][..]),

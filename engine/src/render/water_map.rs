@@ -844,6 +844,64 @@ fn blur_masked(src: &[f32], mask: &[f32], w: usize, h: usize) -> Vec<f32> {
     out
 }
 
+/// Сторона квадратной бесшовной текстуры периодического шума воды.
+pub const WATER_NOISE_SIZE: u32 = 256;
+
+const WATER_NOISE_PERIOD: i32 = 16;
+
+fn noise_hash_u32(mut value: u32) -> u32 {
+    value = (value ^ (value >> 16)).wrapping_mul(0x7feb_352d);
+    value = (value ^ (value >> 15)).wrapping_mul(0x846c_a68b);
+    value ^ (value >> 16)
+}
+
+fn periodic_cell_value(x: i32, y: i32) -> f32 {
+    let cx = x.rem_euclid(WATER_NOISE_PERIOD) as u32;
+    let cy = y.rem_euclid(WATER_NOISE_PERIOD) as u32;
+    let a = noise_hash_u32(cx.wrapping_add(0x9e37_79b9));
+    let b = noise_hash_u32(a ^ cy);
+    (b >> 8) as f32 / 16_777_216.0
+}
+
+fn periodic_value_noise(px: f32, py: f32) -> [f32; 3] {
+    let ix = px.floor() as i32;
+    let iy = py.floor() as i32;
+    let fx = px - ix as f32;
+    let fy = py - iy as f32;
+    let ux = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0);
+    let uy = fy * fy * fy * (fy * (fy * 6.0 - 15.0) + 10.0);
+    let dux = 30.0 * fx * fx * (fx * (fx - 2.0) + 1.0);
+    let duy = 30.0 * fy * fy * (fy * (fy - 2.0) + 1.0);
+    let a = periodic_cell_value(ix, iy);
+    let b = periodic_cell_value(ix + 1, iy);
+    let c = periodic_cell_value(ix, iy + 1);
+    let d = periodic_cell_value(ix + 1, iy + 1);
+    let k = a - b - c + d;
+    let value = a + (b - a) * ux + (c - a) * uy + k * ux * uy;
+    let dx = dux * ((b - a) + k * uy);
+    let dy = duy * ((c - a) + k * ux);
+    [value, dx, dy]
+}
+
+/// Бесшовная RGBA8-таблица периодического шума воды `256×256` на период 16: `R` — значение,
+/// `G` и `B` — производные в диапазоне `[-2, +2]` со сдвигом `+0.5`, `A` — 255.
+pub fn build_water_noise_pixels() -> Vec<u8> {
+    let mut pixels = Vec::with_capacity((WATER_NOISE_SIZE * WATER_NOISE_SIZE * 4) as usize);
+    let step = WATER_NOISE_PERIOD as f32 / WATER_NOISE_SIZE as f32;
+    for y in 0..WATER_NOISE_SIZE {
+        let py = (y as f32 + 0.5) * step;
+        for x in 0..WATER_NOISE_SIZE {
+            let px = (x as f32 + 0.5) * step;
+            let [value, dx, dy] = periodic_value_noise(px, py);
+            pixels.push((value.clamp(0.0, 1.0) * 255.0).round() as u8);
+            pixels.push(((dx * 0.25 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8);
+            pixels.push(((dy * 0.25 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8);
+            pixels.push(255);
+        }
+    }
+    pixels
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1108,5 +1166,32 @@ mod tests {
         )
         .expect("dry game loads");
         assert!(build_water_map(1, &game).is_none());
+    }
+
+    #[test]
+    fn water_noise_texture_matches_periodic_value_noise_and_wraps_seamlessly() {
+        let pixels = build_water_noise_pixels();
+        assert_eq!(
+            pixels.len(),
+            (WATER_NOISE_SIZE * WATER_NOISE_SIZE * 4) as usize
+        );
+        let step = WATER_NOISE_PERIOD as f32 / WATER_NOISE_SIZE as f32;
+        for (x, y) in [(0, 0), (17, 42), (128, 255), (255, 255)] {
+            let at = ((y * WATER_NOISE_SIZE + x) * 4) as usize;
+            let [val, dx, dy] =
+                periodic_value_noise((x as f32 + 0.5) * step, (y as f32 + 0.5) * step);
+            let got_v = f32::from(pixels[at]) / 255.0;
+            let got_dx = (f32::from(pixels[at + 1]) / 255.0 - 0.5) * 4.0;
+            let got_dy = (f32::from(pixels[at + 2]) / 255.0 - 0.5) * 4.0;
+            assert!((got_v - val).abs() < 0.01, "{got_v} vs {val}");
+            assert!((got_dx - dx).abs() < 0.025, "{got_dx} vs {dx}");
+            assert!((got_dy - dy).abs() < 0.025, "{got_dy} vs {dy}");
+            assert_eq!(pixels[at + 3], 255);
+        }
+        let left = periodic_value_noise(0.0, 5.25);
+        let right = periodic_value_noise(WATER_NOISE_PERIOD as f32, 5.25);
+        for (a, b) in left.iter().zip(right) {
+            assert!((a - b).abs() < 1e-6, "{left:?} vs {right:?}");
+        }
     }
 }

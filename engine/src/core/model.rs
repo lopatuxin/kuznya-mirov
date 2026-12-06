@@ -87,6 +87,8 @@ pub struct Material {
     pub alpha_mode: AlphaMode,
     /// Порог `MASK`; у других режимов не читается.
     pub alpha_cutoff: f32,
+    /// Рисовать ли обратную сторону треугольников (`doubleSided` в glTF).
+    pub double_sided: bool,
 }
 
 impl Material {
@@ -103,6 +105,7 @@ impl Material {
             occlusion_texture: None,
             alpha_mode: AlphaMode::Opaque,
             alpha_cutoff: DEFAULT_ALPHA_CUTOFF,
+            double_sided: false,
         }
     }
 }

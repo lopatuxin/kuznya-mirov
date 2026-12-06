@@ -23,8 +23,9 @@ struct Globals3d {
     light_view_proj: mat4x4<f32>,
     // xyz — направление от земли к солнцу, w — синус высоты солнца.
     sun: vec4<f32>,
-    // y — единица глубины карты теней на клетку сцены; z — сдвиг точки вдоль нормали при выборке
-    // тени, в клетках: полторы точки карты теней, но не меньше 0,02, чтобы земля не затеняла сама себя.
+    // x — сила тени; y — единица глубины карты теней на клетку сцены; z — сдвиг точки вдоль нормали при выборке
+    // тени, в клетках: полторы точки карты теней, но не меньше 0,02, чтобы земля не затеняла сама себя;
+    // w — 1, если в сцене есть модели `picture` (иначе выборки `picture_depth` и `picture_casters` пропускаются).
     shade: vec4<f32>,
     // xyz — место камеры, от него считается блик; при `orthographic` (w — единица) — единичное направление от земли
     // к камере, одно для всех точек.
@@ -160,6 +161,11 @@ var picture_casters: texture_depth_2d;
 // Карта воды: r — высота глади, g — близость воды, b — воротник пены у камней, a — пенный шлейф по течению.
 @group(0) @binding(12)
 var water_map: texture_2d<f32>;
+// Бесшовная таблица периодического шума воды 256×256 на период 16 клеток: r — значение, gb — производные.
+@group(0) @binding(13)
+var water_noise: texture_2d<f32>;
+@group(0) @binding(14)
+var water_noise_sampler: sampler;
 
 // --- Цвет и кривая яркости ------------------------------------------------------------------
 
@@ -213,7 +219,7 @@ fn shadow_lit(world: vec3<f32>, normal: vec3<f32>) -> f32 {
 }
 
 // То же, а `pictures` — ложатся ли на точку тени картин с `shadow: true` (1) или нет (0): на такую картину не
-// ложатся, её тени уже нарисованы.
+// ложатся, её тени уже нарисованы. Когда в сцене нет картин (`globals.shade.w < 0.5`), две лишние выборки не делаются.
 fn shadow_seen(world: vec3<f32>, normal: vec3<f32>, pictures: f32) -> f32 {
     let facing = clamp(dot(normal, globals.sun.xyz), 0.15, 1.0);
     let tan_angle = sqrt(1.0 - facing * facing) / facing;
@@ -224,9 +230,12 @@ fn shadow_seen(world: vec3<f32>, normal: vec3<f32>, pictures: f32) -> f32 {
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
     let depth = ndc.z - bias_cells * globals.shade.y;
     let lit = textureSampleCompare(shadow_map, shadow_sampler, uv, depth);
-    let caught = 1.0 - textureSampleCompare(picture_depth, shadow_sampler, uv, depth);
-    let painted = textureSampleCompare(picture_casters, shadow_sampler, uv, depth);
-    let seen = min(1.0 - (1.0 - lit) * (1.0 - caught), mix(1.0, painted, pictures));
+    var seen = lit;
+    if (globals.shade.w > 0.5) {
+        let caught = 1.0 - textureSampleCompare(picture_depth, shadow_sampler, uv, depth);
+        let painted = textureSampleCompare(picture_casters, shadow_sampler, uv, depth);
+        seen = min(1.0 - (1.0 - lit) * (1.0 - caught), mix(1.0, painted, pictures));
+    }
     let inside = uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 && ndc.z <= 1.0;
     return select(1.0, seen, inside);
 }
@@ -657,6 +666,11 @@ fn value_noise(p: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(value, slope);
 }
 
+fn water_noise_sample(p: vec2<f32>) -> vec3<f32> {
+    let s = textureSampleLevel(water_noise, water_noise_sampler, p * (1.0 / 16.0), 0.0);
+    return vec3<f32>(s.x, (s.yz - vec2<f32>(0.5)) * 4.0);
+}
+
 // Шум, который несёт течение `flow` (длин шума в секунду): две фазы, сдвинутые на половину цикла, с весом
 // треугольной волной — одна гаснет, когда сбрасывается, а другая в силе (Vlachos, «Water Flow in Portal 2»).
 fn flowing_noise(st: vec2<f32>, flow: vec2<f32>, seed: f32) -> vec3<f32> {
@@ -668,8 +682,8 @@ fn flowing_noise(st: vec2<f32>, flow: vec2<f32>, seed: f32) -> vec3<f32> {
     let weight_b = 1.0 - abs(1.0 - 2.0 * phase_b);
     let jump_a = vec2<f32>(floor(cycle) * 0.37 + seed, floor(cycle) * 0.91) * 5.0;
     let jump_b = vec2<f32>(floor(cycle_b) * 0.37 + seed + 7.0, floor(cycle_b) * 0.91 + 3.0) * 5.0;
-    let a = value_noise(st - flow * (phase_a * FLOW_CYCLE) + jump_a);
-    let b = value_noise(st - flow * (phase_b * FLOW_CYCLE) + jump_b);
+    let a = water_noise_sample(st - flow * (phase_a * FLOW_CYCLE) + jump_a);
+    let b = water_noise_sample(st - flow * (phase_b * FLOW_CYCLE) + jump_b);
     // Смесь двух независимых узоров тише каждого: делится на корень из суммы квадратов весов, чтобы сила ряби на реке
     // не пульсировала с фазой и не была меньше, чем на стоячей воде.
     let blended = a * weight_a + b * weight_b;
@@ -695,7 +709,13 @@ fn stream_noise(world: vec2<f32>, flow: vec2<f32>, length_cells: f32, seed: f32)
 // Слой ряби длиной `length_cells`: на стоячей воде узор гонит ветер `wind`, на реке — течение `flow`; `moving` — насколько
 // вода течёт. Уклон на единицу шума.
 fn ripple_layer(world: vec2<f32>, flow: vec2<f32>, moving: f32, length_cells: f32, wind: vec2<f32>, seed: f32) -> vec2<f32> {
-    let still = value_noise(world / length_cells - wind * globals.water.z + vec2<f32>(seed * 3.7, seed * 1.3));
+    if (moving <= 0.001) {
+        return water_noise_sample(world / length_cells - wind * globals.water.z + vec2<f32>(seed * 3.7, seed * 1.3)).yz;
+    }
+    if (moving >= 0.999) {
+        return stream_noise(world + vec2<f32>(seed * 1.9, seed * 2.6), flow, length_cells, seed).yz;
+    }
+    let still = water_noise_sample(world / length_cells - wind * globals.water.z + vec2<f32>(seed * 3.7, seed * 1.3));
     let stream = stream_noise(world + vec2<f32>(seed * 1.9, seed * 2.6), flow, length_cells, seed);
     // Смесь двух независимых узоров тише каждого — там, где течение гаснет у устья, рябь слабела бы полосой.
     return mix(still.yz, stream.yz, moving) * blend_gain(moving);
@@ -714,13 +734,20 @@ fn ripple_slope(world: vec2<f32>, flow: vec2<f32>, footprint: f32) -> vec2<f32> 
     let fine_length = coarse_length * RIPPLE_FINE;
     let swell_length = coarse_length * SWELL_LENGTH;
     let moving = smoothstep(0.0, STILL_SPEED, length(flow));
-    let coarse = ripple_layer(world, flow, moving, coarse_length, WIND_COARSE, 0.0);
-    let fine = ripple_layer(world, flow, moving, fine_length, WIND_FINE, 3.0);
-    let swell = ripple_layer(world, flow, moving, swell_length, WIND_SWELL, 7.0);
     let coarse_fade = 1.0 - smoothstep(RIPPLE_FADE_FROM * coarse_length, RIPPLE_FADE_TO * coarse_length, footprint);
     let fine_fade = 1.0 - smoothstep(RIPPLE_FADE_FROM * fine_length, RIPPLE_FADE_TO * fine_length, footprint);
     let swell_fade = 1.0 - smoothstep(RIPPLE_FADE_FROM * swell_length, RIPPLE_FADE_TO * swell_length, footprint);
-    return RIPPLE_SLOPE * (coarse * coarse_fade + fine * fine_fade + swell * (SWELL_SLOPE * swell_fade));
+    var sum = vec2<f32>(0.0, 0.0);
+    if (coarse_fade > 0.001) {
+        sum += ripple_layer(world, flow, moving, coarse_length, WIND_COARSE, 0.0) * coarse_fade;
+    }
+    if (fine_fade > 0.001) {
+        sum += ripple_layer(world, flow, moving, fine_length, WIND_FINE, 3.0) * fine_fade;
+    }
+    if (swell_fade > 0.001) {
+        sum += ripple_layer(world, flow, moving, swell_length, WIND_SWELL, 7.0) * (SWELL_SLOPE * swell_fade);
+    }
+    return RIPPLE_SLOPE * sum;
 }
 
 // Узор пены: на реке его несёт течение струями, на стоячей воде гонит ветер.
@@ -728,7 +755,13 @@ fn foam_noise(world: vec2<f32>, flow: vec2<f32>) -> f32 {
     let foam_length = globals.water.y * FOAM_SCALE;
     let st = world / foam_length;
     let moving = smoothstep(0.0, STILL_SPEED, length(flow));
-    let still = value_noise(st - WIND_COARSE * globals.water.z).x;
+    if (moving <= 0.001) {
+        return water_noise_sample(st - WIND_COARSE * globals.water.z).x;
+    }
+    if (moving >= 0.999) {
+        return stream_noise(world, flow, foam_length, 5.0).x;
+    }
+    let still = water_noise_sample(st - WIND_COARSE * globals.water.z).x;
     return 0.5 + (mix(still, stream_noise(world, flow, foam_length, 5.0).x, moving) - 0.5) * blend_gain(moving);
 }
 
@@ -805,15 +838,21 @@ fn fs_water(in: WaterOutput) -> @location(0) vec4<f32> {
         mod_pat = stream_noise(in.world.xy * 0.55, flow * 0.45, foam_length * 2.6, 23.0).x;
 
         // Вытянутые вдоль течения тонкие пенные струйки без поворота координат и накопления сдвига фазы.
-        let dir = flow / max(speed, 0.00001);
-        let streak_raw = streak_noise(warped, flow * 0.90, dir, foam_length * 0.78, 29.0);
-        streak_wisp = smoothstep(0.54, 0.86, streak_raw) * moving;
+        if (foam_far < 0.999) {
+            let dir = flow / max(speed, 0.00001);
+            let streak_raw = streak_noise(warped, flow * 0.90, dir, foam_length * 0.78, 29.0);
+            streak_wisp = smoothstep(0.54, 0.86, streak_raw) * moving;
+        }
     }
     let pattern = foam_noise(warped, flow);
     let fine_length = foam_length * 0.56;
-    let fine_still = value_noise((warped + vec2<f32>(3.1, -1.7)) / fine_length - WIND_FINE * globals.water.z).x;
-    var fine_pat = fine_still;
-    if (moving > 0.0) {
+    var fine_pat = 0.0;
+    if (moving <= 0.001) {
+        fine_pat = water_noise_sample((warped + vec2<f32>(3.1, -1.7)) / fine_length - WIND_FINE * globals.water.z).x;
+    } else if (moving >= 0.999) {
+        fine_pat = stream_noise(warped + vec2<f32>(3.1, -1.7), flow * 1.12, fine_length, 11.0).x;
+    } else {
+        let fine_still = water_noise_sample((warped + vec2<f32>(3.1, -1.7)) / fine_length - WIND_FINE * globals.water.z).x;
         let fine_stream = stream_noise(warped + vec2<f32>(3.1, -1.7), flow * 1.12, fine_length, 11.0).x;
         fine_pat = 0.5 + (mix(fine_still, fine_stream, moving) - 0.5) * blend_gain(moving);
     }
@@ -1294,12 +1333,14 @@ const MASK_BOOST_PER_LEVEL: f32 = 0.25;
 
 // Прозрачность выреза в точке `uv`, поднятая по ступени уменьшения картинки цвета — её видеокарта выбирает по тому,
 // сколько точек картинки ложится в одну точку экрана. Производные — до любых ветвлений.
-fn mask_alpha(alpha: f32, uv: vec2<f32>) -> f32 {
-    let texels = uv * vec2<f32>(textureDimensions(model_base_texture));
-    let dx = dpdx(texels);
-    let dy = dpdy(texels);
+fn mask_alpha_grad(alpha: f32, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
     let level = max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)));
     return alpha * (1.0 + level * MASK_BOOST_PER_LEVEL);
+}
+
+fn mask_alpha(alpha: f32, uv: vec2<f32>) -> f32 {
+    let texels = uv * vec2<f32>(textureDimensions(model_base_texture));
+    return mask_alpha_grad(alpha, dpdx(texels), dpdy(texels));
 }
 
 struct ModelOutput {
@@ -1387,15 +1428,13 @@ fn picture_color(albedo: vec3<f32>, visible: f32) -> vec3<f32> {
     return linear_to_srgb(albedo * mix(globals.shade_color.rgb, vec3<f32>(1.0), visible));
 }
 
-// Точка модели: освещённый цвет после кривой яркости и прозрачность точки — `baseColorFactor` на картинку цвета
-// на цвет вершины, все три по альфе. Режим материала решает, что с прозрачностью делать, точка входа.
-fn model_point(in: ModelOutput) -> vec4<f32> {
-    // Выборки до любых ветвлений: одна текстура — одна выборка.
-    let base_sample = textureSample(model_base_texture, model_base_sampler, in.uv);
-    let metal_sample = textureSample(model_metal_texture, model_metal_sampler, in.uv);
-    let normal_sample = textureSample(model_normal_texture, model_normal_sampler, in.uv);
-    let occlusion_sample = textureSample(model_occlusion_texture, model_occlusion_sampler, in.uv);
-
+fn shade_model_point(
+    in: ModelOutput,
+    base_sample: vec4<f32>,
+    metal_sample: vec4<f32>,
+    normal_sample: vec4<f32>,
+    occlusion_sample: vec4<f32>,
+) -> vec4<f32> {
     let albedo = model_material.base.rgb * in.color.rgb * base_sample.rgb;
     let metallic = clamp(model_material.factors.x * metal_sample.b, 0.0, 1.0);
     let roughness = clamp(model_material.factors.y * metal_sample.g, 0.0, 1.0);
@@ -1439,6 +1478,29 @@ fn model_point(in: ModelOutput) -> vec4<f32> {
     return vec4<f32>(finish(shade_pbr(final_albedo, metallic, final_roughness, ao, in.world, normal, visible)), alpha);
 }
 
+// Точка модели: освещённый цвет после кривой яркости и прозрачность точки — `baseColorFactor` на картинку цвета
+// на цвет вершины, все три по альфе. Режим материала решает, что с прозрачностью делать, точка входа.
+fn model_point(in: ModelOutput) -> vec4<f32> {
+    // Выборки до любых ветвлений: одна текстура — одна выборка.
+    let base_sample = textureSample(model_base_texture, model_base_sampler, in.uv);
+    let metal_sample = textureSample(model_metal_texture, model_metal_sampler, in.uv);
+    let normal_sample = textureSample(model_normal_texture, model_normal_sampler, in.uv);
+    let occlusion_sample = textureSample(model_occlusion_texture, model_occlusion_sampler, in.uv);
+    return shade_model_point(in, base_sample, metal_sample, normal_sample, occlusion_sample);
+}
+
+fn model_point_grad(
+    in: ModelOutput,
+    base_sample: vec4<f32>,
+    duv_dx: vec2<f32>,
+    duv_dy: vec2<f32>,
+) -> vec4<f32> {
+    let metal_sample = textureSampleGrad(model_metal_texture, model_metal_sampler, in.uv, duv_dx, duv_dy);
+    let normal_sample = textureSampleGrad(model_normal_texture, model_normal_sampler, in.uv, duv_dx, duv_dy);
+    let occlusion_sample = textureSampleGrad(model_occlusion_texture, model_occlusion_sampler, in.uv, duv_dx, duv_dy);
+    return shade_model_point(in, base_sample, metal_sample, normal_sample, occlusion_sample);
+}
+
 // «Здания», срез: у точки экрана свой шум от 0 до 1, одинаковый у обеих моделей. Основная модель отдаёт срезу точки, где
 // шум меньше `fade`, а срез рисует только точки, где шум меньше `-fade`: каждая точка принадлежит ровно одной из
 // моделей, цвета не смешиваются, а глубина и вырез `MASK` работают как всегда.
@@ -1459,24 +1521,32 @@ fn fs_model(in: ModelOutput) -> @location(0) vec4<f32> {
 // модели не рисуются. Отдельная точка входа держит остальные сплошные модели без `discard`.
 @fragment
 fn fs_model_dissolve(in: ModelOutput) -> @location(0) vec4<f32> {
-    let point = model_point(in);
+    let duv_dx = dpdx(in.uv);
+    let duv_dy = dpdy(in.uv);
     if (dissolved(in)) {
         discard;
     }
+    let base_sample = textureSampleGrad(model_base_texture, model_base_sampler, in.uv, duv_dx, duv_dy);
+    let point = model_point_grad(in, base_sample, duv_dx, duv_dy);
     return vec4<f32>(point.rgb, 1.0);
 }
 
 // `MASK`: точки с прозрачностью меньше порога не рисуются, остальные сплошные; издали прозрачность поднята —
-// `mask_alpha`.
+// `mask_alpha_grad`. Отброшенные точки не читают остальные карты материала, тени и свет.
 @fragment
 fn fs_model_mask(in: ModelOutput) -> @location(0) vec4<f32> {
-    let point = model_point(in);
+    let duv_dx = dpdx(in.uv);
+    let duv_dy = dpdy(in.uv);
+    let texels = vec2<f32>(textureDimensions(model_base_texture));
     if (dissolved(in)) {
         discard;
     }
-    if (mask_alpha(point.a, in.uv) < model_material.alpha.y) {
+    let base_sample = textureSampleGrad(model_base_texture, model_base_sampler, in.uv, duv_dx, duv_dy);
+    let alpha = model_material.base.a * in.color.a * base_sample.a;
+    if (mask_alpha_grad(alpha, duv_dx * texels, duv_dy * texels) < model_material.alpha.y) {
         discard;
     }
+    let point = model_point_grad(in, base_sample, duv_dx, duv_dy);
     return vec4<f32>(point.rgb, 1.0);
 }
 

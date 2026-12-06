@@ -101,7 +101,25 @@ pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = [
     },
 ];
 
-/// Часть модели на видеокарте: сетка, привязка её материала и режим прозрачности материала.
+/// Отбор частей по двусторонности материала для раздельного рисования с отсечением обратных граней и без него.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sided {
+    Any,
+    Single,
+    Double,
+}
+
+impl Sided {
+    fn matches(self, double_sided: bool) -> bool {
+        match self {
+            Sided::Any => true,
+            Sided::Single => !double_sided,
+            Sided::Double => double_sided,
+        }
+    }
+}
+
+/// Часть модели на видеокарте: сетка, привязка её материала, режим прозрачности и двусторонность.
 struct PartGpu {
     vertices: wgpu::Buffer,
     /// Суставы и веса вершин; есть у частей модели со скелетом.
@@ -110,6 +128,7 @@ struct PartGpu {
     index_count: u32,
     material: wgpu::BindGroup,
     alpha: AlphaMode,
+    double_sided: bool,
 }
 
 struct ModelGpu {
@@ -377,7 +396,7 @@ fn sampler(device: &wgpu::Device, options: MaterialOptions, sampler: Sampler) ->
             wgpu::MipmapFilterMode::Nearest
         },
         anisotropy_clamp: if options.anisotropic && sampler.mag_linear && sampler.min_linear {
-            16
+            8
         } else {
             1
         },
@@ -518,6 +537,7 @@ impl<'a> ModelBuilder<'a> {
                     index_count: part.indices.len() as u32,
                     material: materials[part.material].clone(),
                     alpha: model.materials[part.material].alpha_mode,
+                    double_sided: model.materials[part.material].double_sided,
                 }
             })
             .collect();
@@ -695,6 +715,16 @@ impl ModelsGpu {
         self.image_stats
     }
 
+    pub fn has_pictures(&self) -> bool {
+        self.models.iter().any(|model| model.picture)
+    }
+
+    pub fn has_picture_casters(&self) -> bool {
+        self.models
+            .iter()
+            .any(|model| model.picture && model.casts_shadow)
+    }
+
     /// Пишет объекты кадра в буфер: объекты и куски дорог, в каждой группе — объекты каждой модели подряд, по
     /// порядку моделей. Копии перекрёстков заливаются заново, только если пришёл другой список перекрёстков.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &ModelsFrame<'_>) {
@@ -805,6 +835,7 @@ impl ModelsGpu {
         pass: &mut wgpu::RenderPass<'_>,
         group: Group,
         wanted: impl Fn(AlphaMode) -> bool,
+        sided: Sided,
         materials: bool,
         which: Shadowing,
     ) {
@@ -817,7 +848,11 @@ impl ModelsGpu {
             if count == 0 || model.bones.is_some() || !model.goes_to(which) {
                 continue;
             }
-            for part in model.parts.iter().filter(|part| wanted(part.alpha)) {
+            for part in model
+                .parts
+                .iter()
+                .filter(|part| wanted(part.alpha) && sided.matches(part.double_sided))
+            {
                 pass.set_vertex_buffer(0, part.vertices.slice(..));
                 pass.set_vertex_buffer(
                     1,
@@ -834,22 +869,30 @@ impl ModelsGpu {
 
     /// Рисует части объектов с прозрачностью `alpha` (`OPAQUE` или `MASK`); `materials` — привязывать ли
     /// материалы частей.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, alpha: AlphaMode, materials: bool) {
+    pub fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        alpha: AlphaMode,
+        materials: bool,
+        sided: Sided,
+    ) {
         self.draw_group(
             pass,
             Group::Objects,
             |mode| mode == alpha,
+            sided,
             materials,
             Shadowing::All,
         );
     }
 
     /// «Здания», срез: части объектов с растворением, прозрачности `alpha` (`OPAQUE` или `MASK`).
-    pub fn draw_dissolving(&self, pass: &mut wgpu::RenderPass<'_>, alpha: AlphaMode) {
+    pub fn draw_dissolving(&self, pass: &mut wgpu::RenderPass<'_>, alpha: AlphaMode, sided: Sided) {
         self.draw_group(
             pass,
             Group::Dissolving,
             |mode| mode == alpha,
+            sided,
             true,
             Shadowing::All,
         );
@@ -857,7 +900,7 @@ impl ModelsGpu {
 
     /// То же для прохода теней живых моделей: картины не рисуются.
     pub fn draw_casters(&self, pass: &mut wgpu::RenderPass<'_>, alpha: AlphaMode, materials: bool) {
-        self.draw_shadowing(pass, alpha, materials, Shadowing::Lit);
+        self.draw_shadowing(pass, alpha, Sided::Any, materials, Shadowing::Lit);
     }
 
     /// То же для теней картин: только картины с `shadow: true`.
@@ -867,7 +910,13 @@ impl ModelsGpu {
         alpha: AlphaMode,
         materials: bool,
     ) {
-        self.draw_shadowing(pass, alpha, materials, Shadowing::PictureCasters);
+        self.draw_shadowing(
+            pass,
+            alpha,
+            Sided::Any,
+            materials,
+            Shadowing::PictureCasters,
+        );
     }
 
     /// То же для глубины картин, что ловят тени: все модели `picture`.
@@ -877,18 +926,19 @@ impl ModelsGpu {
         alpha: AlphaMode,
         materials: bool,
     ) {
-        self.draw_shadowing(pass, alpha, materials, Shadowing::Pictures);
+        self.draw_shadowing(pass, alpha, Sided::Any, materials, Shadowing::Pictures);
     }
 
     fn draw_shadowing(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         alpha: AlphaMode,
+        sided: Sided,
         materials: bool,
         which: Shadowing,
     ) {
         for group in [Group::Objects, Group::Dissolving] {
-            self.draw_group(pass, group, |mode| mode == alpha, materials, which);
+            self.draw_group(pass, group, |mode| mode == alpha, sided, materials, which);
         }
     }
 
@@ -1008,7 +1058,14 @@ impl ModelsGpu {
 
     /// Рисует куски дорог: части любой прозрачности, с материалами.
     pub fn draw_road_pieces(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_group(pass, Group::Pieces, |_| true, true, Shadowing::All);
+        self.draw_group(
+            pass,
+            Group::Pieces,
+            |_| true,
+            Sided::Any,
+            true,
+            Shadowing::All,
+        );
     }
 
     /// Рисует изогнутые копии частей перекрёстков с материалами этих частей.

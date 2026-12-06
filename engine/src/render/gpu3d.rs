@@ -7,6 +7,7 @@
 
 use wgpu::util::DeviceExt;
 
+use crate::core::math3::{Frustum, IDENTITY};
 use crate::core::model::AlphaMode;
 use crate::core::shapes::{self, MeshVertex};
 use crate::core::terrain::Cover;
@@ -14,11 +15,11 @@ use crate::core::value::Shape;
 use crate::data::load::{CoverMask, MaterialDecl};
 
 use super::atlas::webgl2_safe_layer_count;
-use super::gpu_models::{self, ModelsFrame, ModelsGpu};
+use super::gpu_models::{self, ModelsFrame, ModelsGpu, Sided};
 use super::materials::{self, COVER_TABLE_LEN, Relief};
-use super::relief::TerrainMesh;
+use super::relief::{TerrainChunk, TerrainMesh};
 use super::scene3d::SHADOW_MAP_SIZE;
-use super::water_map::WaterMap;
+use super::water_map::{WATER_NOISE_SIZE, WaterMap, build_water_noise_pixels};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
@@ -30,6 +31,7 @@ pub struct Globals3d {
     pub view_proj: [[f32; 4]; 4],
     pub light_view_proj: [[f32; 4]; 4],
     pub sun: [f32; 4],
+    /// `[shadow, depth_per_cell, shadow_offset, has_pictures]`; `w` выставляется в `Scene3d::upload`.
     pub shade: [f32; 4],
     /// xyz — место камеры, а при `orthographic` — направление от земли к камере, w — единица при `orthographic`.
     pub eye: [f32; 4],
@@ -99,6 +101,8 @@ pub struct Scene3d {
     picture_shadow_view: wgpu::TextureView,
     /// Глубина от солнца картин с `shadow: true`: их тени ложатся на всё, кроме таких же картин.
     picture_caster_view: wgpu::TextureView,
+    has_pictures: bool,
+    has_picture_casters: bool,
     shadow_sampler: wgpu::Sampler,
     depth_view: wgpu::TextureView,
     depth_size: [u32; 2],
@@ -106,6 +110,8 @@ pub struct Scene3d {
     water_map_view: wgpu::TextureView,
     water_map_size: [u32; 2],
     water_map_key: Option<u64>,
+    water_noise_view: wgpu::TextureView,
+    water_noise_sampler: wgpu::Sampler,
     globals_buffer: wgpu::Buffer,
     shadow_bind_group: wgpu::BindGroup,
     picture_shadow_bind_group: wgpu::BindGroup,
@@ -123,8 +129,10 @@ pub struct Scene3d {
     skinned_shadow_pipeline: wgpu::RenderPipeline,
     skinned_mask_shadow_pipeline: wgpu::RenderPipeline,
     model_pipeline: wgpu::RenderPipeline,
+    model_culled_pipeline: wgpu::RenderPipeline,
     model_mask_pipeline: wgpu::RenderPipeline,
     model_dissolve_pipeline: wgpu::RenderPipeline,
+    model_dissolve_culled_pipeline: wgpu::RenderPipeline,
     skinned_pipeline: wgpu::RenderPipeline,
     skinned_mask_pipeline: wgpu::RenderPipeline,
     skinned_blend_pipeline: wgpu::RenderPipeline,
@@ -139,6 +147,8 @@ pub struct Scene3d {
     ground_capacity: usize,
     /// Сетка рельефа и воды и номер той сетки, что лежит в буфере.
     terrain: Option<TerrainBuffer>,
+    camera_frustum: Frustum,
+    light_frustum: Frustum,
     /// Сколько фигур каждого вида лежит в `shape_buffer`, подряд по видам.
     shape_counts: [u32; 4],
     ground_count: u32,
@@ -385,7 +395,7 @@ impl MaterialGpu {
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
                 mipmap_filter: wgpu::MipmapFilterMode::Linear,
-                anisotropy_clamp: if options.anisotropic { 16 } else { 1 },
+                anisotropy_clamp: if options.anisotropic { 8 } else { 1 },
                 ..Default::default()
             }),
         }
@@ -395,9 +405,81 @@ impl MaterialGpu {
 struct TerrainBuffer {
     id: u64,
     buffer: wgpu::Buffer,
-    /// Вершин земли, затем воды.
-    land: u32,
-    total: u32,
+    land_indices: wgpu::Buffer,
+    vertex_capacity: u32,
+    land_index_count: u32,
+    land_chunks: Vec<TerrainChunk>,
+    water_chunks: Vec<TerrainChunk>,
+}
+
+fn water_noise_resources(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> (wgpu::TextureView, wgpu::Sampler) {
+    let pixels = build_water_noise_pixels();
+    let view = device
+        .create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("water_noise"),
+                size: wgpu::Extent3d {
+                    width: WATER_NOISE_SIZE,
+                    height: WATER_NOISE_SIZE,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &pixels,
+        )
+        .create_view(&wgpu::TextureViewDescriptor::default());
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("water_noise_sampler"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        address_mode_w: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+        anisotropy_clamp: 1,
+        ..Default::default()
+    });
+    (view, sampler)
+}
+
+fn culled_primitive(front_face: wgpu::FrontFace) -> wgpu::PrimitiveState {
+    wgpu::PrimitiveState {
+        front_face,
+        cull_mode: Some(wgpu::Face::Back),
+        ..wgpu::PrimitiveState::default()
+    }
+}
+
+fn draw_visible_chunks(chunks: &[TerrainChunk], frustum: &Frustum, mut emit: impl FnMut(u32, u32)) {
+    let mut run: Option<(u32, u32)> = None;
+    for chunk in chunks {
+        if chunk.count == 0 || !frustum.intersects_aabb(chunk.min, chunk.max) {
+            continue;
+        }
+        match &mut run {
+            Some((_, end)) if *end == chunk.first => {
+                *end = chunk.first + chunk.count;
+            }
+            Some((start, end)) => {
+                emit(*start, *end);
+                run = Some((chunk.first, chunk.first + chunk.count));
+            }
+            None => run = Some((chunk.first, chunk.first + chunk.count)),
+        }
+    }
+    if let Some((start, end)) = run {
+        emit(start, end);
+    }
 }
 
 fn water_map_texture(device: &wgpu::Device, size: [u32; 2]) -> (wgpu::Texture, wgpu::TextureView) {
@@ -432,6 +514,8 @@ fn build_main_bind_group(
     picture_shadow_view: &wgpu::TextureView,
     picture_caster_view: &wgpu::TextureView,
     water_map_view: &wgpu::TextureView,
+    water_noise_view: &wgpu::TextureView,
+    water_noise_sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("scene3d_bind_group"),
@@ -488,6 +572,14 @@ fn build_main_bind_group(
             wgpu::BindGroupEntry {
                 binding: 12,
                 resource: wgpu::BindingResource::TextureView(water_map_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 13,
+                resource: wgpu::BindingResource::TextureView(water_noise_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 14,
+                resource: wgpu::BindingResource::Sampler(water_noise_sampler),
             },
         ],
     })
@@ -710,8 +802,10 @@ impl Scene3d {
     /// Собирает ресурсы: карту теней, буфер глубины под `surface_size`, сетки фигур, конвейеры и две
     /// раскладки — теневая видит только общие данные (карта теней в ней — цель записи, а не
     /// текстура), основная — общие данные, атлас, его выборку, тень со сравнением и материалы.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         color_format: wgpu::TextureFormat,
         atlas_view: &wgpu::TextureView,
         atlas_sampler: &wgpu::Sampler,
@@ -724,14 +818,27 @@ impl Scene3d {
             source: wgpu::ShaderSource::Wgsl(include_str!("../../shaders/scene3d.wgsl").into()),
         });
 
+        let has_pictures = models.has_pictures();
+        let has_picture_casters = models.has_picture_casters();
         let shadow_view = depth_texture_view(device, [SHADOW_MAP_SIZE; 2], "shadow_map", true);
+        let picture_shadow_size = if has_pictures {
+            [SHADOW_MAP_SIZE; 2]
+        } else {
+            [1, 1]
+        };
+        let picture_caster_size = if has_picture_casters {
+            [SHADOW_MAP_SIZE; 2]
+        } else {
+            [1, 1]
+        };
         let picture_shadow_view =
-            depth_texture_view(device, [SHADOW_MAP_SIZE; 2], "picture_shadow_map", true);
+            depth_texture_view(device, picture_shadow_size, "picture_shadow_map", true);
         let picture_caster_view =
-            depth_texture_view(device, [SHADOW_MAP_SIZE; 2], "picture_caster_map", true);
+            depth_texture_view(device, picture_caster_size, "picture_caster_map", true);
         let depth_view = depth_texture_view(device, surface_size, "scene_depth", false);
         let water_map_size = [1, 1];
         let (water_map_texture, water_map_view) = water_map_texture(device, water_map_size);
+        let (water_noise_view, water_noise_sampler) = water_noise_resources(device, queue);
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("shadow_sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -858,6 +965,20 @@ impl Scene3d {
                         multisampled: false,
                     },
                 ),
+                layout_entry(
+                    13,
+                    wgpu::ShaderStages::FRAGMENT,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                layout_entry(
+                    14,
+                    wgpu::ShaderStages::FRAGMENT,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
             ],
         });
 
@@ -899,6 +1020,8 @@ impl Scene3d {
             &picture_shadow_view,
             &picture_caster_view,
             &water_map_view,
+            &water_noise_view,
+            &water_noise_sampler,
         );
 
         let shadow_pipeline_layout =
@@ -1157,7 +1280,8 @@ impl Scene3d {
             |label: &str,
              vertex_entry: &str,
              fragment_entry: &str,
-             targets: &[Option<wgpu::ColorTargetState>]| {
+             targets: &[Option<wgpu::ColorTargetState>],
+             primitive: wgpu::PrimitiveState| {
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&main_pipeline_layout),
@@ -1173,7 +1297,7 @@ impl Scene3d {
                         targets,
                         compilation_options: wgpu::PipelineCompilationOptions::default(),
                     }),
-                    primitive: wgpu::PrimitiveState::default(),
+                    primitive,
                     depth_stencil: Some(depth_state(true, wgpu::CompareFunction::Less)),
                     multisample: wgpu::MultisampleState::default(),
                     multiview_mask: None,
@@ -1185,11 +1309,17 @@ impl Scene3d {
             "vs_terrain",
             "fs_terrain",
             &shape_targets,
+            culled_primitive(wgpu::FrontFace::Cw),
         );
         // Вода смешивается с тем, что под ней: фрагмент отдаёт цвет, уже умноженный на свою долю.
         let water_targets = color_target(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
-        let water_pipeline =
-            terrain_surface_pipeline("water_pipeline", "vs_water", "fs_water", &water_targets);
+        let water_pipeline = terrain_surface_pipeline(
+            "water_pipeline",
+            "vs_water",
+            "fs_water",
+            &water_targets,
+            wgpu::PrimitiveState::default(),
+        );
         let shape_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("shape_pipeline"),
             layout: Some(&main_pipeline_layout),
@@ -1215,7 +1345,8 @@ impl Scene3d {
             |label: &str,
              fragment_entry: &str,
              targets: &[Option<wgpu::ColorTargetState>],
-             depth: wgpu::DepthStencilState| {
+             depth: wgpu::DepthStencilState,
+             primitive: wgpu::PrimitiveState| {
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&model_pipeline_layout),
@@ -1231,7 +1362,7 @@ impl Scene3d {
                         targets,
                         compilation_options: wgpu::PipelineCompilationOptions::default(),
                     }),
-                    primitive: wgpu::PrimitiveState::default(),
+                    primitive,
                     depth_stencil: Some(depth),
                     multisample: wgpu::MultisampleState::default(),
                     multiview_mask: None,
@@ -1265,6 +1396,8 @@ impl Scene3d {
                 cache: None,
             })
         };
+        let culled_ccw = culled_primitive(wgpu::FrontFace::Ccw);
+        let unculled = wgpu::PrimitiveState::default();
         let skinned_pipeline = skinned_surface(
             "skinned_pipeline",
             "fs_model",
@@ -1282,18 +1415,35 @@ impl Scene3d {
             "fs_model",
             &shape_targets,
             solid_depth.clone(),
+            unculled,
+        );
+        let model_culled_pipeline = model_surface_pipeline(
+            "model_culled_pipeline",
+            "fs_model",
+            &shape_targets,
+            solid_depth.clone(),
+            culled_ccw,
         );
         let model_dissolve_pipeline = model_surface_pipeline(
             "model_dissolve_pipeline",
             "fs_model_dissolve",
             &shape_targets,
             solid_depth.clone(),
+            unculled,
+        );
+        let model_dissolve_culled_pipeline = model_surface_pipeline(
+            "model_dissolve_culled_pipeline",
+            "fs_model_dissolve",
+            &shape_targets,
+            solid_depth.clone(),
+            culled_ccw,
         );
         let model_mask_pipeline = model_surface_pipeline(
             "model_mask_pipeline",
             "fs_model_mask",
             &shape_targets,
             solid_depth,
+            unculled,
         );
         // Части `BLEND` смешиваются с нарисованным, глубины не пишут и тем не закрывают то, что дальше них.
         let blend_targets = color_target(wgpu::BlendState::ALPHA_BLENDING);
@@ -1302,6 +1452,7 @@ impl Scene3d {
             "fs_model_blend",
             &blend_targets,
             depth_state(false, wgpu::CompareFunction::Less),
+            unculled,
         );
         let skinned_blend_pipeline = skinned_surface(
             "skinned_blend_pipeline",
@@ -1324,6 +1475,7 @@ impl Scene3d {
             "fs_model_blend",
             &blend_targets,
             ground_depth.clone(),
+            unculled,
         );
         // Перекрёсток — изогнутая копия частей модели без экземпляров: вершины уже в осях сцены, а прозрачность по
         // материалу части, как у кусков.
@@ -1377,6 +1529,8 @@ impl Scene3d {
             shadow_view,
             picture_shadow_view,
             picture_caster_view,
+            has_pictures,
+            has_picture_casters,
             shadow_sampler,
             depth_view,
             depth_size: surface_size,
@@ -1384,6 +1538,8 @@ impl Scene3d {
             water_map_view,
             water_map_size,
             water_map_key: None,
+            water_noise_view,
+            water_noise_sampler,
             globals_buffer,
             shadow_bind_group,
             picture_shadow_bind_group,
@@ -1401,8 +1557,10 @@ impl Scene3d {
             skinned_shadow_pipeline,
             skinned_mask_shadow_pipeline,
             model_pipeline,
+            model_culled_pipeline,
             model_mask_pipeline,
             model_dissolve_pipeline,
+            model_dissolve_culled_pipeline,
             skinned_pipeline,
             skinned_mask_pipeline,
             model_blend_pipeline,
@@ -1424,6 +1582,8 @@ impl Scene3d {
             ),
             ground_capacity,
             terrain: None,
+            camera_frustum: Frustum::from_mat4(&IDENTITY),
+            light_frustum: Frustum::from_mat4(&IDENTITY),
             shape_counts: [0; 4],
             ground_count: 0,
         }
@@ -1450,7 +1610,11 @@ impl Scene3d {
         frame: &Scene3dFrame<'_>,
     ) {
         self.fit_depth(device, surface_size);
-        queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&frame.globals));
+        self.camera_frustum = Frustum::from_mat4(&frame.globals.view_proj);
+        self.light_frustum = Frustum::from_mat4(&frame.globals.light_view_proj);
+        let mut globals = frame.globals;
+        globals.shade[3] = if self.has_pictures { 1.0 } else { 0.0 };
+        queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
 
         let shape_total: usize = frame.shapes.iter().map(|s| s.len()).sum();
         if shape_total > self.shape_capacity {
@@ -1521,6 +1685,8 @@ impl Scene3d {
             &self.picture_shadow_view,
             &self.picture_caster_view,
             &self.water_map_view,
+            &self.water_noise_view,
+            &self.water_noise_sampler,
         );
     }
 
@@ -1601,22 +1767,58 @@ impl Scene3d {
                     .chain(v.extra)
             })
             .collect();
-        let total = mesh.vertices.len() as u32;
-        if let Some(held) = self.terrain.as_mut().filter(|held| held.total == total) {
-            queue.write_buffer(&held.buffer, 0, bytemuck::cast_slice(&floats));
+        let total_vertices = mesh.vertices.len() as u32;
+        let land_index_count = mesh.land_indices.len() as u32;
+        if let Some(held) = self.terrain.as_mut() {
+            if total_vertices > held.vertex_capacity {
+                held.buffer.destroy();
+                held.vertex_capacity = total_vertices.next_power_of_two();
+                held.buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("terrain_vertices"),
+                    size: u64::from(held.vertex_capacity) * TERRAIN_STRIDE,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            if !floats.is_empty() {
+                queue.write_buffer(&held.buffer, 0, bytemuck::cast_slice(&floats));
+            }
+            if held.land_index_count != land_index_count {
+                held.land_indices.destroy();
+                held.land_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("terrain_indices"),
+                    contents: bytemuck::cast_slice(&mesh.land_indices),
+                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                });
+                held.land_index_count = land_index_count;
+            }
             held.id = mesh.id;
-            held.land = mesh.land as u32;
+            held.land_chunks = mesh.land_chunks.clone();
+            held.water_chunks = mesh.water_chunks.clone();
             return;
+        }
+        let vertex_capacity = total_vertices.max(1).next_power_of_two();
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("terrain_vertices"),
+            size: u64::from(vertex_capacity) * TERRAIN_STRIDE,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        if !floats.is_empty() {
+            queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&floats));
         }
         self.terrain = Some(TerrainBuffer {
             id: mesh.id,
-            buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("terrain_vertices"),
-                contents: bytemuck::cast_slice(&floats),
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            buffer,
+            land_indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("terrain_indices"),
+                contents: bytemuck::cast_slice(&mesh.land_indices),
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
             }),
-            land: mesh.land as u32,
-            total,
+            vertex_capacity,
+            land_index_count,
+            land_chunks: mesh.land_chunks.clone(),
+            water_chunks: mesh.water_chunks.clone(),
         });
     }
 
@@ -1661,33 +1863,42 @@ impl Scene3d {
             models.draw_skinned_casters(&mut pass, AlphaMode::Mask);
         }
         // Глубина картин сверяется с тенями фигур и моделей до рельефа: картина в тени холма тень холма не ловит,
-        // иначе земля за ней светлела бы посреди тени.
-        {
-            let mut pass = depth_pass(encoder, &self.picture_shadow_view, "picture_shadow", true);
-            pass.set_bind_group(0, &self.picture_shadow_bind_group, &[]);
-            pass.set_pipeline(&self.picture_shadow_pipeline);
-            models.draw_pictures(&mut pass, AlphaMode::Opaque, false);
-            pass.set_pipeline(&self.picture_mask_shadow_pipeline);
-            models.draw_pictures(&mut pass, AlphaMode::Mask, true);
-        }
-        {
-            let mut pass = depth_pass(encoder, &self.picture_caster_view, "picture_caster", true);
-            pass.set_bind_group(0, &self.shadow_bind_group, &[]);
-            pass.set_pipeline(&self.model_shadow_pipeline);
-            models.draw_picture_casters(&mut pass, AlphaMode::Opaque, false);
-            pass.set_pipeline(&self.model_mask_shadow_pipeline);
-            models.draw_picture_casters(&mut pass, AlphaMode::Mask, true);
-            pass.set_pipeline(&self.skinned_shadow_pipeline);
-            models.draw_skinned_picture_casters(&mut pass, AlphaMode::Opaque);
-            pass.set_pipeline(&self.skinned_mask_shadow_pipeline);
-            models.draw_skinned_picture_casters(&mut pass, AlphaMode::Mask);
+        // иначе земля за ней светлела бы посреди тени. Пропускается в сценах без моделей `picture`.
+        if self.has_pictures {
+            {
+                let mut pass =
+                    depth_pass(encoder, &self.picture_shadow_view, "picture_shadow", true);
+                pass.set_bind_group(0, &self.picture_shadow_bind_group, &[]);
+                pass.set_pipeline(&self.picture_shadow_pipeline);
+                models.draw_pictures(&mut pass, AlphaMode::Opaque, false);
+                pass.set_pipeline(&self.picture_mask_shadow_pipeline);
+                models.draw_pictures(&mut pass, AlphaMode::Mask, true);
+            }
+            {
+                let mut pass =
+                    depth_pass(encoder, &self.picture_caster_view, "picture_caster", true);
+                if self.has_picture_casters {
+                    pass.set_bind_group(0, &self.shadow_bind_group, &[]);
+                    pass.set_pipeline(&self.model_shadow_pipeline);
+                    models.draw_picture_casters(&mut pass, AlphaMode::Opaque, false);
+                    pass.set_pipeline(&self.model_mask_shadow_pipeline);
+                    models.draw_picture_casters(&mut pass, AlphaMode::Mask, true);
+                    pass.set_pipeline(&self.skinned_shadow_pipeline);
+                    models.draw_skinned_picture_casters(&mut pass, AlphaMode::Opaque);
+                    pass.set_pipeline(&self.skinned_mask_shadow_pipeline);
+                    models.draw_skinned_picture_casters(&mut pass, AlphaMode::Mask);
+                }
+            }
         }
         if let Some(terrain) = &self.terrain {
             let mut pass = depth_pass(encoder, &self.shadow_view, "terrain_shadow", false);
             pass.set_bind_group(0, &self.shadow_bind_group, &[]);
             pass.set_pipeline(&self.terrain_shadow_pipeline);
             pass.set_vertex_buffer(0, terrain.buffer.slice(..));
-            pass.draw(0..terrain.land, 0..1);
+            pass.set_index_buffer(terrain.land_indices.slice(..), wgpu::IndexFormat::Uint32);
+            draw_visible_chunks(&terrain.land_chunks, &self.light_frustum, |start, end| {
+                pass.draw_indexed(start..end, 0, 0..1);
+            });
         }
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1721,19 +1932,26 @@ impl Scene3d {
         pass.set_bind_group(0, &self.main_bind_group, &[]);
         if let Some(terrain) = &self.terrain {
             pass.set_vertex_buffer(0, terrain.buffer.slice(..));
+            pass.set_index_buffer(terrain.land_indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_pipeline(&self.terrain_pipeline);
-            pass.draw(0..terrain.land, 0..1);
+            draw_visible_chunks(&terrain.land_chunks, &self.camera_frustum, |start, end| {
+                pass.draw_indexed(start..end, 0, 0..1);
+            });
         }
         pass.set_pipeline(&self.shape_pipeline);
         self.draw_shapes(&mut pass);
+        pass.set_pipeline(&self.model_culled_pipeline);
+        models.draw(&mut pass, AlphaMode::Opaque, true, Sided::Single);
         pass.set_pipeline(&self.model_pipeline);
-        models.draw(&mut pass, AlphaMode::Opaque, true);
+        models.draw(&mut pass, AlphaMode::Opaque, true, Sided::Double);
         pass.set_pipeline(&self.model_mask_pipeline);
-        models.draw(&mut pass, AlphaMode::Mask, true);
+        models.draw(&mut pass, AlphaMode::Mask, true, Sided::Any);
+        pass.set_pipeline(&self.model_dissolve_culled_pipeline);
+        models.draw_dissolving(&mut pass, AlphaMode::Opaque, Sided::Single);
         pass.set_pipeline(&self.model_dissolve_pipeline);
-        models.draw_dissolving(&mut pass, AlphaMode::Opaque);
+        models.draw_dissolving(&mut pass, AlphaMode::Opaque, Sided::Double);
         pass.set_pipeline(&self.model_mask_pipeline);
-        models.draw_dissolving(&mut pass, AlphaMode::Mask);
+        models.draw_dissolving(&mut pass, AlphaMode::Mask, Sided::Any);
         pass.set_pipeline(&self.skinned_pipeline);
         models.draw_skinned(&mut pass, AlphaMode::Opaque);
         pass.set_pipeline(&self.skinned_mask_pipeline);
@@ -1747,10 +1965,12 @@ impl Scene3d {
             pass.set_vertex_buffer(0, self.ground_buffer.slice(..));
             pass.draw(0..self.ground_count, 0..1);
         }
-        if let Some(terrain) = self.terrain.as_ref().filter(|t| t.total > t.land) {
+        if let Some(terrain) = self.terrain.as_ref().filter(|t| !t.water_chunks.is_empty()) {
             pass.set_vertex_buffer(0, terrain.buffer.slice(..));
             pass.set_pipeline(&self.water_pipeline);
-            pass.draw(terrain.land..terrain.total, 0..1);
+            draw_visible_chunks(&terrain.water_chunks, &self.camera_frustum, |start, end| {
+                pass.draw(start..end, 0..1);
+            });
         }
         models.draw_blended(
             &mut pass,

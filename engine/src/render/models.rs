@@ -13,7 +13,7 @@ use crate::core::building;
 use crate::core::camera::Camera3d;
 use crate::core::climb;
 use crate::core::game::Game;
-use crate::core::math3::Mat4;
+use crate::core::math3::{Frustum, Mat4};
 use crate::core::model::{Image, Model, ModelImage, ModelTable, PackedFormat, PackedImage};
 use crate::core::property;
 use crate::core::road_kinds::Junction;
@@ -116,9 +116,34 @@ pub struct RoadDraws {
 
 /// «Вид дороги»: куски раскладки `game` по моделям и её перекрёстки.
 pub fn road_draws(game: &Game) -> RoadDraws {
-    let mut pieces = vec![Vec::new(); game.world.models().len()];
+    road_draws_culled(game, None)
+}
+
+/// То же с отсечением кусков дороги, чьи коробки не пересекают ни одну из переданных пирамид `frustums`.
+pub fn road_draws_culled(game: &Game, frustums: Option<&[Frustum]>) -> RoadDraws {
+    let models = game.world.models();
+    let mut pieces = vec![Vec::new(); models.len()];
     let layout = game.road_kind_layout();
     for piece in layout.pieces() {
+        if let Some(frustums) = frustums
+            && let Some(model) = models.get(piece.model)
+        {
+            let (min, max) = rotated_aabb(AabbTransform {
+                center: piece.center,
+                base: piece.z,
+                size: model.size,
+                scale: piece.scale,
+                stretch: piece.stretch,
+                cos: piece.cos,
+                sin: piece.sin,
+                tilt: 0.0,
+                pad_xy: 0.0,
+                pad_z: 0.0,
+            });
+            if !frustums.iter().any(|f| f.intersects_aabb(min, max)) {
+                continue;
+            }
+        }
         pieces[piece.model].push(ModelInstance {
             placement: [
                 piece.center[0] as f32,
@@ -261,13 +286,188 @@ pub fn sway_objects_3d<'a>(world: &'a World) -> impl Iterator<Item = SwayObject3
         })
 }
 
+/// Самая высокая точка среди всех бросающих тень объектов мира с моделями — нужна до отсечения, чтобы
+/// проекция солнца охватывала тени самых высоких объектов.
+pub fn caster_top(game: &Game) -> f64 {
+    let world = &game.world;
+    let models = world.models();
+    if models.is_empty() {
+        return f64::NEG_INFINITY;
+    }
+    let mut top = f64::NEG_INFINITY;
+    let mut worn: Vec<(usize, &Model)> = Vec::new();
+    for id in world.ids() {
+        let Some(name) = world.text(id, property::MODEL) else {
+            continue;
+        };
+        let Some(index) = models.index_of(name) else {
+            continue;
+        };
+        let Some(model) = models.get(index) else {
+            continue;
+        };
+        if model.parts.is_empty()
+            || world.vec2(id, property::POSITION).is_none()
+            || world.vec2(id, property::SIZE).is_none()
+        {
+            continue;
+        }
+        let scale = model.scale(world.number_like(id, property::HEIGHT));
+        let base = world.base_z(id);
+        if model.casts_shadow() {
+            top = top.max(base + model.size[2] * scale);
+        }
+        if model.skeleton.is_some() {
+            worn_items_of(world, models, id, &mut worn);
+            for &(_, garment) in &worn {
+                if garment.skeleton.is_some() && garment.casts_shadow() {
+                    let h = (f64::from(garment.building.shift[2] - model.building.shift[2])
+                        + garment.size[2])
+                        .max(0.0);
+                    top = top.max(base + h * scale);
+                }
+            }
+            for slot in held_items_of(world, models, id).into_iter().flatten() {
+                if slot.1.casts_shadow() {
+                    top = top.max(base + (model.size[2] + slot.1.size[2]) * scale);
+                }
+            }
+        }
+    }
+    top
+}
+
+struct AabbTransform {
+    center: [f64; 2],
+    base: f64,
+    size: [f64; 3],
+    scale: f64,
+    stretch: f64,
+    cos: f64,
+    sin: f64,
+    tilt: f64,
+    pad_xy: f64,
+    pad_z: f64,
+}
+
+fn rotated_aabb(t: AabbTransform) -> ([f32; 3], [f32; 3]) {
+    let hx = t.size[0] * t.scale * 0.5;
+    let hy = t.size[1] * t.scale * t.stretch * 0.5;
+    let hz = t.size[2] * t.scale;
+    let tilt_extra = if t.tilt != 0.0 {
+        (hy + hz) * t.tilt.abs().sin()
+    } else {
+        0.0
+    };
+    let rx = t.cos.abs() * hx + t.sin.abs() * hy + tilt_extra + t.pad_xy;
+    let ry = t.sin.abs() * hx + t.cos.abs() * hy + tilt_extra + t.pad_xy;
+    (
+        [
+            (t.center[0] - rx) as f32,
+            (t.center[1] - ry) as f32,
+            (t.base - tilt_extra - t.pad_z) as f32,
+        ],
+        [
+            (t.center[0] + rx) as f32,
+            (t.center[1] + ry) as f32,
+            (t.base + hz + tilt_extra + t.pad_z) as f32,
+        ],
+    )
+}
+
+struct CullCandidate<'a> {
+    world: &'a World,
+    models: &'a ModelTable,
+    id: u32,
+    model: &'a Model,
+    middle: [f64; 2],
+    base: f64,
+    scale: f64,
+    cos: f64,
+    sin: f64,
+    tilt: f64,
+    wind_sway: [f32; 4],
+    cutaway: Option<(usize, &'a Model, f32)>,
+}
+
+fn object_in_frustums(c: &CullCandidate<'_>, frustums: &[Frustum]) -> bool {
+    let mut pad_xy = 0.0;
+    let mut pad_z = 0.0;
+    if c.wind_sway[2] > 0.0 {
+        pad_xy += f64::from(c.wind_sway[0].abs().max(c.wind_sway[1].abs()))
+            + f64::from(c.wind_sway[3]) * 0.35
+            + 0.25;
+        pad_z += f64::from(c.wind_sway[3]) * 0.15 + 0.25;
+    }
+    if c.model.skeleton.is_some() {
+        let held_extra = held_items_of(c.world, c.models, c.id)
+            .into_iter()
+            .flatten()
+            .map(|(_, item)| item.size[0].max(item.size[1]).max(item.size[2]) * c.scale)
+            .fold(0.0, f64::max);
+        let reach =
+            c.model.size[0].max(c.model.size[1]).max(c.model.size[2]) * c.scale + held_extra + 2.0;
+        pad_xy += reach;
+        pad_z += reach;
+    }
+    let (min, max) = rotated_aabb(AabbTransform {
+        center: c.middle,
+        base: c.base,
+        size: c.model.size,
+        scale: c.scale,
+        stretch: 1.0,
+        cos: c.cos,
+        sin: c.sin,
+        tilt: c.tilt,
+        pad_xy,
+        pad_z,
+    });
+    if frustums.iter().any(|f| f.intersects_aabb(min, max)) {
+        return true;
+    }
+    if let Some((_, cut, _)) = c.cutaway {
+        let dx = f64::from(cut.building.shift[0] - c.model.building.shift[0]) * c.scale;
+        let dy = f64::from(cut.building.shift[1] - c.model.building.shift[1]) * c.scale;
+        let cut_center = [
+            c.middle[0] + c.cos * dx - c.sin * dy,
+            c.middle[1] + c.sin * dx + c.cos * dy,
+        ];
+        let cut_base =
+            c.base + f64::from(cut.building.shift[2] - c.model.building.shift[2]) * c.scale;
+        let (cmin, cmax) = rotated_aabb(AabbTransform {
+            center: cut_center,
+            base: cut_base,
+            size: cut.size,
+            scale: c.scale,
+            stretch: 1.0,
+            cos: c.cos,
+            sin: c.sin,
+            tilt: 0.0,
+            pad_xy: 0.0,
+            pad_z: 0.0,
+        });
+        return frustums.iter().any(|f| f.intersects_aabb(cmin, cmax));
+    }
+    false
+}
+
 /// Объекты мира с `model`, `position` и `size`, разложенные по моделям. Модель без частей не рисуется.
 pub fn model_draws(game: &Game) -> ModelDraws {
-    model_draws_with_motion(game, None)
+    model_draws_culled(game, None, None)
 }
 
 /// То же с качанием моделей по ветру из часов движения `motion`.
 pub fn model_draws_with_motion(game: &Game, motion: Option<&Motion>) -> ModelDraws {
+    model_draws_culled(game, motion, None)
+}
+
+/// То же с качанием по ветру и отсечением объектов, чьи коробки (включая ветер, срез, одежду и
+/// предметы в руках) не пересекают ни одну из переданных пирамид `frustums`.
+pub fn model_draws_culled(
+    game: &Game,
+    motion: Option<&Motion>,
+    frustums: Option<&[Frustum]>,
+) -> ModelDraws {
     let world = &game.world;
     let models = world.models();
     let mut draws = ModelDraws {
@@ -304,6 +504,44 @@ pub fn model_draws_with_motion(game: &Game, motion: Option<&Motion>) -> ModelDra
         let (sin, cos) = building::view_rotation(world, id).sin_cos();
         let base = world.base_z(id);
         let middle = [position[0] + size[0] / 2.0, position[1] + size[1] / 2.0];
+        let cutaway = cutaway_of(world, models, id, model);
+        let world_height = model.size[2] * scale;
+        let tilt = world.tilt(id);
+        let wind_sway = motion
+            .filter(|_| {
+                cutaway.is_none()
+                    && world.number_like(id, property::SWAY).is_some()
+                    && world_height > 0.0
+            })
+            .map_or([0.0; 4], |motion| {
+                let (lean, flutter) = motion.sway_3d(id, world.generation(id));
+                if lean == [0.0, 0.0] && flutter == 0.0 {
+                    [0.0; 4]
+                } else {
+                    [lean[0], lean[1], world_height as f32, flutter]
+                }
+            });
+        if let Some(frustums) = frustums
+            && !object_in_frustums(
+                &CullCandidate {
+                    world,
+                    models,
+                    id,
+                    model,
+                    middle,
+                    base,
+                    scale,
+                    cos,
+                    sin,
+                    tilt,
+                    wind_sway,
+                    cutaway,
+                },
+                frustums,
+            )
+        {
+            continue;
+        }
         if model.casts_shadow() {
             draws.top = draws.top.max(base + model.size[2] * scale);
         }
@@ -343,25 +581,9 @@ pub fn model_draws_with_motion(game: &Game, motion: Option<&Motion>) -> ModelDra
                 )
             })
             .unwrap_or([None, None]);
-        let cutaway = cutaway_of(world, models, id, model);
-        let world_height = model.size[2] * scale;
-        let wind_sway = motion
-            .filter(|_| {
-                cutaway.is_none()
-                    && world.number_like(id, property::SWAY).is_some()
-                    && world_height > 0.0
-            })
-            .map_or([0.0; 4], |motion| {
-                let (lean, flutter) = motion.sway_3d(id, world.generation(id));
-                if lean == [0.0, 0.0] && flutter == 0.0 {
-                    [0.0; 4]
-                } else {
-                    [lean[0], lean[1], world_height as f32, flutter]
-                }
-            });
         let instance = ModelInstance {
             placement: [middle[0] as f32, middle[1] as f32, cos as f32, sin as f32],
-            base: [base as f32, scale as f32, 1.0, world.tilt(id) as f32],
+            base: [base as f32, scale as f32, 1.0, tilt as f32],
             fade: cutaway.map_or(0.0, |(_, _, share)| share),
             attachment: [0.0, 0.0, 0.0, 1.0],
             hidden_parts,
