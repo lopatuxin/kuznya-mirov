@@ -921,10 +921,12 @@ async function buildTerrainAndMasks() {
   const cliffFpPath = join(REPO, "art/byliny/environment/cliffs/cliff_footprints.json");
   const riverRockFpPath = join(REPO, "art/byliny/environment/river_rocks/river_rock_footprints.json");
   const forestFpPath = join(REPO, "art/byliny/environment/forest/forest_footprints.json");
+  const riverFloraFpPath = join(REPO, "art/byliny/environment/river_flora/river_flora_footprints.json");
   const cliffFootprints = [
     ...(existsSync(cliffFpPath) ? JSON.parse(readFileSync(cliffFpPath, "utf8")) : []),
     ...(existsSync(riverRockFpPath) ? JSON.parse(readFileSync(riverRockFpPath, "utf8")) : []),
     ...(existsSync(forestFpPath) ? JSON.parse(readFileSync(forestFpPath, "utf8")) : []),
+    ...(existsSync(riverFloraFpPath) ? JSON.parse(readFileSync(riverFloraFpPath, "utf8")) : []),
   ];
 
   const roadMask = Buffer.alloc(MASK_W * MASK_H);
@@ -1003,36 +1005,41 @@ async function buildTerrainAndMasks() {
 
         // 1. Dark wet 3D river cobbles: continuous across the whole submerged bed, cascades, ford,
         //    and wet waterline rim (0..0.28 m above water) so pale boulders & white foam pop crisply!
-        const fordDist = Math.hypot((wx - 58.5) / 9.5, (wy - 120.5) / 8.5);
-        const fordZone = 1 - smoothstep(0.45, 1.15, fordDist + (clusterNoise - 0.5) * 0.30);
+        const fordDist = Math.hypot((wx - 58.5) / 10.5, (wy - 120.5) / 12.0);
+        const fordZone = 1 - smoothstep(0.42, 1.12, fordDist + (clusterNoise - 0.5) * 0.28);
 
         const inChannel = 1 - smoothstep(4.2, 8.2, river.dist + shoreNoise * 3.8);
-        const underwaterBed = 1 - smoothstep(-0.04, 0.22, aboveWater + shoreNoise * 0.55);
+        const underwaterBed = 1 - smoothstep(-0.04, 0.22 - fordZone * 0.16, aboveWater + shoreNoise * 0.55);
         const rimCobbles =
           (1 - smoothstep(0.05, 0.30, Math.abs(aboveWater + shoreNoise * 0.35))) *
           (1 - smoothstep(4.5, 8.0, river.dist)) *
           smoothstep(0.32, 0.72, clusterNoise);
 
         const bedCobbleStrength = clamp(
-          0.74 + barNoise * 0.18 + cascBoost * 0.18 + fordZone * 0.18,
-          0,
+          0.74 + barNoise * 0.18 + cascBoost * 0.18 - fordZone * 0.34,
+          0.32,
           0.95
         );
         const rawPebble = Math.max(
-          inChannel * underwaterBed * bedCobbleStrength,
-          fordZone * (1 - smoothstep(0.16, 0.42, aboveWater)) * 0.88,
-          rimCobbles * 0.68
+          inChannel * underwaterBed * bedCobbleStrength * (1 - fordZone * 0.52),
+          fordZone * (1 - smoothstep(-0.08, 0.04, aboveWater + shoreNoise * 0.15)) * 0.44,
+          rimCobbles * 0.68 * (1 - fordZone * 0.85)
         );
         pebbleVal = clamp(rawPebble, 0, 0.95) * (1 - smoothstep(26, 38, slopeDeg));
         if (nearBridge && aboveWater > 0.22) {
           pebbleVal *= 1 - smoothstep(0.22, 0.36, aboveWater);
         }
 
-        // 2. Subtle damp river silt ONLY in small calm underwater/inner-eddy pockets (NO wide sandy beach!)
+        // 2. Subtle damp river silt in calm pockets + smooth warm wet-sand/gravel transition ramps & bed at the Western Ford
+        //    so the dirt track enters the shallow sunlit ford naturally without a dark speckled pebble wall!
         const gentleSilt = 1 - smoothstep(10, 18, slopeDeg);
         const siltPatch = smoothstep(0.56, 0.84, barNoise) * (1 - cascBoost * 0.85) * (1 - fordZone * 0.6);
         const siltH = 1 - smoothstep(-0.02, 0.11, aboveWater + shoreNoise * 0.5);
-        sandVal = inChannel * siltH * gentleSilt * siltPatch * 0.34;
+        const fordRampSand =
+          fordZone *
+          (1 - smoothstep(0.14, 0.52, aboveWater + shoreNoise * 0.22)) *
+          0.78;
+        sandVal = Math.max(inChannel * siltH * gentleSilt * siltPatch * 0.34, fordRampSand);
         if (nearBridge && aboveWater > 0.16) {
           sandVal *= 1 - smoothstep(0.16, 0.28, aboveWater);
         }
@@ -1131,10 +1138,11 @@ async function buildTerrainAndMasks() {
         tg *= 1 - bluffShade * 0.08;
         tb *= 1 - bluffShade * 0.10;
 
-        creekShade = smoothstep(0.18, -0.45, aboveWater) * (1 - smoothstep(6.5, 12.5, river.dist));
-        tr *= 1 - creekShade * 0.11;
-        tg *= 1 - creekShade * 0.07;
-        tb *= 1 - creekShade * 0.04;
+        const fordLight = 1 - smoothstep(4.0, 9.5, Math.hypot((wx - 58.2) / 1.1, wy - 120.5));
+        creekShade = smoothstep(0.18, -0.45, aboveWater) * (1 - smoothstep(6.5, 12.5, river.dist)) * (1 - fordLight * 0.85);
+        tr *= (1 - creekShade * 0.11) * (1 + fordLight * 0.14);
+        tg *= (1 - creekShade * 0.07) * (1 + fordLight * 0.12);
+        tb *= (1 - creekShade * 0.04) * (1 + fordLight * 0.08);
       }
 
       const highEdge = smoothstep(1.2, 3.6, z);

@@ -1,0 +1,381 @@
+{
+  "river_cattails_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_cattails_01.glb",
+    "size": [
+      1.1519,
+      1.0666,
+      1.585
+    ],
+    "tris": 256,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "river_cattails_01_mat",
+        "base_color_factor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      }
+    ],
+    "extensions": []
+  },
+  "river_sedge_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_sedge_01.glb",
+    "size": [
+      0.8706,
+      0.8309,
+      0.7557
+    ],
+    "tris": 256,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "river_sedge_01_mat",
+        "base_color_factor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      }
+    ],
+    "extensions": []
+  },
+  "river_fern_cluster_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_fern_cluster_01.glb",
+    "size": [
+      1.2716,
+      1.394,
+      0.6829
+    ],
+    "tris": 256,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "river_fern_cluster_01_mat",
+        "base_color_factor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      }
+    ],
+    "extensions": []
+  },
+  "river_lily_pads_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_lily_pads_01.glb",
+    "size": [
+      1.7415,
+      1.415,
+      0.0262
+    ],
+    "tris": 24,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "river_lily_pads_01_mat",
+        "base_color_factor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      }
+    ],
+    "extensions": []
+  },
+  "river_willow_bush_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_willow_bush_01.glb",
+    "size": [
+      2.7942,
+      3.3348,
+      2.0626
+    ],
+    "tris": 1494,
+    "images": 6,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "river_willow_bush_01_bark",
+        "base_color_factor": [
+          0.112,
+          0.084,
+          0.05,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      },
+      {
+        "name": "river_willow_bush_01_leaf",
+        "base_color_factor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      }
+    ],
+    "extensions": []
+  },
+  "river_willow_tree_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_willow_tree_01.glb",
+    "size": [
+      7.7001,
+      8.456,
+      6.435
+    ],
+    "tris": 4683,
+    "images": 6,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "river_willow_tree_01_bark",
+        "base_color_factor": [
+          0.107,
+          0.082,
+          0.054,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      },
+      {
+        "name": "river_willow_tree_01_leaf",
+        "base_color_factor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      }
+    ],
+    "extensions": []
+  },
+  "river_birch_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_birch_01.glb",
+    "size": [
+      6.9156,
+      6.7591,
+      9.468
+    ],
+    "tris": 3956,
+    "images": 7,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "river_birch_01_base_bark",
+        "base_color_factor": [
+          0.042,
+          0.036,
+          0.03,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      },
+      {
+        "name": "river_birch_01_white_bark",
+        "base_color_factor": [
+          0.839,
+          0.791,
+          0.687,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      },
+      {
+        "name": "river_birch_01_leaf",
+        "base_color_factor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      }
+    ],
+    "extensions": []
+  },
+  "river_driftwood_log_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_driftwood_log_01.glb",
+    "size": [
+      4.7287,
+      1.0454,
+      0.925
+    ],
+    "tris": 736,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "river_driftwood_log_01_Baked",
+        "base_color_factor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      }
+    ],
+    "extensions": []
+  },
+  "river_snag_roots_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_snag_roots_01.glb",
+    "size": [
+      2.4302,
+      1.5697,
+      1.3586
+    ],
+    "tris": 720,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "river_snag_roots_01_Baked",
+        "base_color_factor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      }
+    ],
+    "extensions": []
+  },
+  "river_pebble_cluster_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_pebble_cluster_01.glb",
+    "size": [
+      1.7235,
+      1.1198,
+      0.3674
+    ],
+    "tris": 2560,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "river_pebble_cluster_01_Baked",
+        "base_color_factor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      }
+    ],
+    "extensions": []
+  },
+  "river_ford_post_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_ford_post_01.glb",
+    "size": [
+      0.5326,
+      0.5445,
+      1.416
+    ],
+    "tris": 1344,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "river_ford_post_01_Baked",
+        "base_color_factor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ]
+      }
+    ],
+    "extensions": []
+  }
+}

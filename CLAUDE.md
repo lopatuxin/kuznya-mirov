@@ -74,4 +74,5 @@ changing it.
 
 # Common Mistakes
 
-[Empty]
+- Do not build or edit 3D models with standalone Blender scripts in the main session (including plants, props, or environment kits inside a wider location task, even when older folders in the repo use legacy scripts) — run the `blender-modeling` skill end-to-end (reference, brief, blockout/parts, independent `blender-reviewer`). Reason: hand-scripted models without reference gates and independent review produce poor geometry and silhouettes.
+- Do not author or bake Blender materials inside modeling scripts or copy legacy single-texture helpers — use the `blender-materials` skill and `blender-material-artist` exclusively for every 3D model's materials. Reason: hand-rolled shader scripts skip texture curation, multi-layer node craft, and texel-density checks, producing flat or muddy surfaces.

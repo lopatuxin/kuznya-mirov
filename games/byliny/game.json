@@ -322,6 +322,60 @@
           "mixamorig:LeftHand",
           "mixamorig:RightHand"
         ]
+      },
+      "river_cattails_01": {
+        "path": "models/river_cattails_01.glb"
+      },
+      "river_sedge_01": {
+        "path": "models/river_sedge_01.glb"
+      },
+      "river_fern_cluster_01": {
+        "path": "models/river_fern_cluster_01.glb"
+      },
+      "river_lily_pads_01": {
+        "path": "models/river_lily_pads_01.glb"
+      },
+      "river_willow_bush_01": {
+        "path": "models/river_willow_bush_01.glb"
+      },
+      "river_willow_tree_01": {
+        "path": "models/river_willow_tree_01.glb"
+      },
+      "river_birch_01": {
+        "path": "models/river_birch_01.glb"
+      },
+      "river_driftwood_log_01": {
+        "path": "models/river_driftwood_log_01.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "river_snag_roots_01": {
+        "path": "models/river_snag_roots_01.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "river_pebble_cluster_01": {
+        "path": "models/river_pebble_cluster_01.glb"
+      },
+      "river_ford_post_01": {
+        "path": "models/river_ford_post_01.glb",
+        "solid": true,
+        "walkable": false
+      },
+      "bush_rowan_01": {
+        "path": "models/bush_rowan_01.glb"
+      },
+      "bush_autumn_01": {
+        "path": "models/bush_autumn_01.glb"
+      },
+      "weed_clump_tall": {
+        "path": "models/weed_clump_tall.glb"
+      },
+      "grass_tuft_autumn": {
+        "path": "models/grass_tuft_autumn.glb"
+      },
+      "farmstead_tree_autumn": {
+        "path": "models/farmstead_tree_autumn.glb"
       }
     },
     "motions": "motions.json"

@@ -2,7 +2,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::core::building;
 use crate::core::game::Game;
-use crate::core::model::{Look, Model};
+use crate::core::model::{AlphaMode, Look, Model};
 use crate::core::property;
 use crate::core::terrain::Terrain;
 use crate::core::value::Rotation;
@@ -146,6 +146,15 @@ fn local_water_z_range(
     low.is_finite().then_some((low, high))
 }
 
+fn has_opaque_part(model: &Model) -> bool {
+    model.parts.iter().any(|part| {
+        model
+            .materials
+            .get(part.material)
+            .is_none_or(|mat| mat.alpha_mode == AlphaMode::Opaque)
+    })
+}
+
 fn visit_water_obstacles<'a>(
     game: &'a Game,
     field: &WaterField,
@@ -158,7 +167,11 @@ fn visit_water_obstacles<'a>(
         return;
     }
     for id in world.ids() {
-        if world.flag(id, property::DECK) {
+        if world.flag(id, property::DECK)
+            || world
+                .number_like(id, property::SWAY)
+                .is_some_and(|sway| sway > 0.0)
+        {
             continue;
         }
         let Some(name) = world.text(id, property::MODEL) else {
@@ -174,7 +187,11 @@ fn visit_water_obstacles<'a>(
         ) else {
             continue;
         };
-        if model.parts.is_empty() || model.skeleton.is_some() || model.look == Look::Picture {
+        if model.parts.is_empty()
+            || model.skeleton.is_some()
+            || model.look == Look::Picture
+            || !has_opaque_part(model)
+        {
             continue;
         }
         let scale = model.scale(world.number_like(id, property::HEIGHT));
@@ -463,6 +480,14 @@ fn rasterize_obstacle(
     rock_mask: &mut [f32],
 ) {
     for part in &obs.model.parts {
+        if obs
+            .model
+            .materials
+            .get(part.material)
+            .is_some_and(|mat| mat.alpha_mode != AlphaMode::Opaque)
+        {
+            continue;
+        }
         for tri in part.indices.as_chunks::<3>().0 {
             let a = transform_vertex(obs, part.vertices[tri[0] as usize].position);
             let b = transform_vertex(obs, part.vertices[tri[1] as usize].position);
@@ -1021,6 +1046,48 @@ mod tests {
             dry_after, wet_key,
             "moving model into the river must invalidate water_map_key"
         );
+    }
+
+    #[test]
+    fn swaying_and_alpha_cutout_aquatic_flora_create_no_foam_or_wake() {
+        let mut game = river_game("");
+        let mut cutout_mat = Material::plain();
+        cutout_mat.alpha_mode = AlphaMode::Mask;
+        let mut reed_model = boulder_model();
+        reed_model.name = "reeds".to_string();
+        reed_model.materials = vec![cutout_mat];
+        let mut sway_model = boulder_model();
+        sway_model.name = "willow".to_string();
+        game.properties
+            .set_models(ModelTable::new(vec![reed_model, sway_model]));
+        game.world = crate::core::world::World::new(&game.properties);
+
+        let lily = game.world.create();
+        game.world
+            .set_text(lily, property::MODEL, "reeds".to_string());
+        game.world.set_vec2(lily, property::POSITION, [9.2, 5.2]);
+        game.world.set_vec2(lily, property::SIZE, [1.6, 1.6]);
+        game.world.set_base_z(lily, -1.0);
+
+        let willow = game.world.create();
+        game.world
+            .set_text(willow, property::MODEL, "willow".to_string());
+        game.world.set_vec2(willow, property::POSITION, [15.2, 5.2]);
+        game.world.set_vec2(willow, property::SIZE, [1.6, 1.6]);
+        game.world.set_base_z(willow, -1.0);
+        game.world.set_number(willow, property::SWAY, 0.5);
+
+        let map = build_water_map(1, &game).expect("water map built");
+        for (label, x) in [
+            ("cutout reeds", 9.2),
+            ("cutout wake", 11.8),
+            ("sway plant", 15.2),
+            ("sway wake", 17.8),
+        ] {
+            let px = sample_rgba(&map, 24.0, 12.0, x, 6.0);
+            assert_eq!(px[2], 0, "{label} should not stamp contact foam: {px:?}");
+            assert_eq!(px[3], 0, "{label} should not stamp wake: {px:?}");
+        }
     }
 
     #[test]

@@ -1421,7 +1421,7 @@ fn model_point(in: ModelOutput) -> vec4<f32> {
     }
     var final_albedo = albedo;
     var final_roughness = roughness;
-    if (globals.water_bounds.y > globals.water_bounds.x) {
+    if (globals.water_bounds.y > globals.water_bounds.x && model_material.alpha.x < 0.5) {
         let wm = textureSampleLevel(
             water_map,
             atlas_sampler_linear,

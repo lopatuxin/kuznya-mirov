@@ -11,6 +11,7 @@ use engine::data::load::{
 };
 use engine::data::stand::{Stand, StandView};
 use engine::render::models::{model_draws, model_draws_with_motion, sway_objects_3d};
+use engine::render::water_map::build_water_map;
 use engine::render::wind::Motion;
 
 fn game_path(name: &str) -> PathBuf {
@@ -1674,4 +1675,103 @@ fn enemy_base_models_load_with_regions_and_clean_walk_run_on_stand() {
             }
         }
     }
+}
+
+#[test]
+fn river_flora_and_details_sway_sit_grounded_and_keep_water_clean() {
+    let game = start();
+    let models = game.world.models();
+    let terrain = game.world.terrain();
+    let field = terrain.water_field().expect("поле воды речки");
+    let grid = engine::core::water::Grid {
+        columns: terrain.columns(),
+        rows: terrain.rows(),
+        density: terrain.density(),
+    };
+
+    let mut motion = Motion::default();
+    motion.tick(Some(0), 0.0);
+    motion.update_3d(game.wind(), sway_objects_3d(&game.world));
+    let draws = model_draws_with_motion(&game, Some(&motion));
+
+    for swaying_model in [
+        "river_cattails_01",
+        "river_sedge_01",
+        "river_fern_cluster_01",
+        "river_willow_bush_01",
+        "river_willow_tree_01",
+        "river_birch_01",
+        "bush_rowan_01",
+        "bush_autumn_01",
+        "grass_tuft_autumn",
+        "weed_clump_tall",
+        "farmstead_tree_autumn",
+    ] {
+        let idx = models
+            .index_of(swaying_model)
+            .unwrap_or_else(|| panic!("модель {swaying_model} не объявлена в game.json"));
+        assert!(
+            !draws.instances[idx].is_empty(),
+            "модель {swaying_model} должна быть расставлена вдоль речки"
+        );
+        for inst in &draws.instances[idx] {
+            assert!(
+                inst.wind_sway[2] > 0.2 && inst.wind_sway[3] > 0.0,
+                "прибрежное растение {swaying_model} должно качаться от ветра: {:?}",
+                inst.wind_sway
+            );
+        }
+    }
+
+    for static_model in [
+        "river_lily_pads_01",
+        "river_driftwood_log_01",
+        "river_snag_roots_01",
+        "river_pebble_cluster_01",
+        "river_ford_post_01",
+    ] {
+        let idx = models
+            .index_of(static_model)
+            .unwrap_or_else(|| panic!("модель {static_model} не объявлена в game.json"));
+        assert!(
+            !draws.instances[idx].is_empty(),
+            "модель {static_model} должна присутствовать на речке"
+        );
+        for inst in &draws.instances[idx] {
+            assert_eq!(
+                inst.wind_sway, [0.0; 4],
+                "статичный речной объект {static_model} не должен качаться"
+            );
+        }
+    }
+
+    for id in game.world.ids() {
+        let Some(model_name) = game.world.text(id, property::MODEL) else {
+            continue;
+        };
+        let ctr = center(&game, id);
+        let base_z = game.world.base_z(id);
+        match model_name {
+            "river_lily_pads_01" => {
+                let surf = field
+                    .surface_at(grid, ctr[0], ctr[1])
+                    .unwrap_or_else(|| panic!("кувшинки на суше: {ctr:?}"));
+                assert!(
+                    (base_z - surf).abs() <= 0.08,
+                    "кувшинки должны лежать на глади воды: base_z={base_z:.3}, surf={surf:.3}"
+                );
+            }
+            "river_willow_tree_01" | "river_birch_01" => {
+                let ground = terrain.height_at(ctr[0], ctr[1]);
+                assert!(
+                    base_z <= ground + 0.05,
+                    "прибрежное дерево {model_name} висит над берегом на {ctr:?}: base_z={base_z:.3}, ground={ground:.3}"
+                );
+            }
+            _ => {}
+        }
+    }
+
+    let water_map = build_water_map(1, &game).expect("карта воды Заросшего тракта строится");
+    assert!(water_map.width > 0 && water_map.height > 0);
 }
