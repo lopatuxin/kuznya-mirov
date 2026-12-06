@@ -1775,3 +1775,123 @@ fn river_flora_and_details_sway_sit_grounded_and_keep_water_clean() {
     let water_map = build_water_map(1, &game).expect("карта воды Заросшего тракта строится");
     assert!(water_map.width > 0 && water_map.height > 0);
 }
+
+#[test]
+fn lean_bandit_wears_raider_outfit_hides_covered_regions_and_sways_dynamic_bones() {
+    let mut game = start();
+    game.step(StepInput::default());
+
+    let bandit = game
+        .world
+        .ids()
+        .find(|&id| game.world.text(id, property::NAME) == Some("Образцовый худой разбойник"))
+        .expect("худой разбойник в сцене");
+    let expected = [
+        String::from("bandit_lean_raider_head"),
+        String::from("bandit_lean_raider_upper"),
+        String::from("bandit_lean_raider_portki"),
+        String::from("bandit_lean_raider_lapti"),
+    ];
+    assert_eq!(
+        game.world.outfit(bandit, property::OUTFIT),
+        Some(&expected[..])
+    );
+
+    let mut motion_a = Motion::default();
+    for _ in 0..3 {
+        motion_a.tick(None, 0.1);
+    }
+    let draws_a = model_draws_with_motion(&game, Some(&motion_a));
+
+    let mut motion_b = Motion::default();
+    for _ in 0..9 {
+        motion_b.tick(None, 0.1);
+    }
+    let draws_b = model_draws_with_motion(&game, Some(&motion_b));
+
+    let models = game.world.models();
+    let base_idx = models
+        .index_of("enemy_bandit_lean")
+        .expect("enemy_bandit_lean");
+    let base_model = models.get(base_idx).expect("модель худого разбойника");
+    assert_eq!(draws_a.instances[base_idx].len(), 1);
+
+    let hidden_mask = draws_a.instances[base_idx][0].hidden_parts;
+    for (mat_idx, mat) in base_model.materials.iter().enumerate() {
+        let is_hidden = (hidden_mask & (1u32 << mat_idx)) != 0;
+        let should_hide = !matches!(mat.name.as_str(), "body_head" | "body_hands");
+        assert_eq!(
+            is_hidden, should_hide,
+            "область тела разбойника {} (индекс {mat_idx}): hidden={is_hidden}, ожидалось {should_hide}",
+            mat.name
+        );
+    }
+
+    for garment in &expected {
+        let idx = models.index_of(garment).expect(garment);
+        let model = models.get(idx).expect(garment);
+        let skel = model.skeleton.as_ref().expect("скелет одежды разбойника");
+        assert_eq!(
+            draws_a.instances[idx].len(),
+            1,
+            "{garment} должен рисоваться"
+        );
+        assert_eq!(draws_a.bones[idx].len(), skel.joints.len() * 16);
+        assert!(
+            draws_a.bones[idx].iter().all(|v| v.is_finite()),
+            "неконечные матрицы суставов у {garment}"
+        );
+    }
+
+    for dyn_garment in ["bandit_lean_raider_head", "bandit_lean_raider_upper"] {
+        let idx = models.index_of(dyn_garment).expect(dyn_garment);
+        let skel = models
+            .get(idx)
+            .expect(dyn_garment)
+            .skeleton
+            .as_ref()
+            .expect("скелет");
+        let mut moved_dyn = 0usize;
+        let mut static_mixamo = 0usize;
+        for (j, &bone) in skel.joints.iter().enumerate() {
+            let a = &draws_a.bones[idx][j * 16..(j + 1) * 16];
+            let b = &draws_b.bones[idx][j * 16..(j + 1) * 16];
+            let max_diff = a
+                .iter()
+                .zip(b)
+                .map(|(x, y)| (x - y).abs())
+                .fold(0.0_f32, f32::max);
+            if skel.bones[bone].name.starts_with("dyn_") {
+                if max_diff > 1e-4 {
+                    moved_dyn += 1;
+                }
+            } else {
+                assert!(
+                    max_diff < 1e-5,
+                    "обычная кость {} не должна смещаться ветром: diff={max_diff}",
+                    skel.bones[bone].name
+                );
+                static_mixamo += 1;
+            }
+        }
+        assert!(static_mixamo > 0);
+        assert!(
+            moved_dyn > 0,
+            "динамические кости {dyn_garment} должны шевелиться со временем"
+        );
+    }
+
+    let motions = read("motions.json");
+    for motion_name in ["ходьба_жилистого_разбойника", "бег_жилистого_разбойника"]
+    {
+        let stand = Stand::build(
+            &game,
+            &motions,
+            motion_name,
+            StandView::Front,
+            [800.0, 600.0],
+        )
+        .unwrap_or_else(|e| panic!("{motion_name} на стенде с одеждой: {e:?}"));
+        assert_eq!(stand.worn().len(), 4, "{motion_name} должен нести 4 вещи");
+    }
+}

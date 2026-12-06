@@ -1010,3 +1010,133 @@ fn scene3d_wgsl_with_hidden_parts_validates_for_webgpu_and_webgl2() {
         assert!(!glsl.is_empty(), "пустой GLSL для {entry}");
     }
 }
+
+#[test]
+fn dynamic_garment_chains_anchor_to_wearer_sway_with_motion_and_reject_orphans() {
+    let nodes = vec![
+        Node {
+            name: "armature",
+            parent: None,
+            at: [0.0, 0.0, 0.0],
+        },
+        Node {
+            name: "chest",
+            parent: Some(0),
+            at: [0.0, 1.5, 0.0],
+        },
+        Node {
+            name: "dyn_band_L_01",
+            parent: Some(1),
+            at: [0.05, -0.05, -0.10],
+        },
+        Node {
+            name: "dyn_band_L_02",
+            parent: Some(2),
+            at: [0.0, -0.10, -0.02],
+        },
+    ];
+    let ribbon_glb = skinned_glb(&nodes, &[], &["ribbon"], &[1, 2, 3], 0, [1.4, 1.7]);
+
+    let orphan_nodes = vec![
+        Node {
+            name: "armature",
+            parent: None,
+            at: [0.0, 0.0, 0.0],
+        },
+        Node {
+            name: "dyn_orphan_01",
+            parent: Some(0),
+            at: [0.0, 1.0, 0.0],
+        },
+    ];
+    let orphan_glb = skinned_glb(&orphan_nodes, &[], &["orphan"], &[1], 0, [0.8, 1.2]);
+
+    let mut bad = Setup::new();
+    bad.models_json
+        .push(("orphan".into(), r#"{"path":"models/orphan.glb"}"#.into()));
+    bad.files.push(("orphan".into(), orphan_glb));
+    bad.scene = actor(r#","outfit":"orphan""#);
+    expect_error(&bad, &["dyn_orphan_01", "опорной кости"]);
+
+    let mut setup = Setup::new();
+    setup
+        .models_json
+        .push(("ribbon".into(), r#"{"path":"models/ribbon.glb"}"#.into()));
+    setup.files.push(("ribbon".into(), ribbon_glb));
+    setup.scene = actor(r#","outfit":"ribbon""#);
+    let game = setup.game();
+    let rig_skel = model(&game, "rig").skeleton.as_ref().expect("rig");
+    let rib_skel = model(&game, "ribbon").skeleton.as_ref().expect("ribbon");
+
+    let mut scratch = PoseScratch::default();
+    rig_skel.pose(&engine::core::skeleton::Blend::REST, &mut scratch);
+    let mut rest_mats = Vec::new();
+    rig_skel.worn_skin_matrices(&scratch, rib_skel, &mut rest_mats);
+    assert_eq!(rest_mats.len(), 3);
+    for (j, mat) in rest_mats.iter().enumerate() {
+        for (c, col) in mat.iter().enumerate() {
+            for (r, &val) in col.iter().enumerate() {
+                let want = if c == r { 1.0 } else { 0.0 };
+                assert!(
+                    (val - want).abs() < 1e-4,
+                    "в позе покоя сустав {j} [{c}][{r}] должен быть единичным: {val}"
+                );
+            }
+        }
+    }
+
+    let mut sway_mats = Vec::new();
+    let sway = engine::core::skeleton::GarmentSway {
+        time: 0.7,
+        wind_local: [1.2, 0.4],
+        speed: 1.0,
+        seed: 0.0,
+    };
+    rig_skel.worn_skin_matrices_with_sway(&mut scratch, rib_skel, &sway, &mut sway_mats);
+    assert_eq!(sway_mats.len(), 3);
+    let head_diff: f32 = sway_mats[0]
+        .iter()
+        .flatten()
+        .zip(rest_mats[0].iter().flatten())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f32::max);
+    assert!(head_diff < 1e-5, "опорная кость chest не должна сдвигаться");
+    for link in [1usize, 2] {
+        let diff: f32 = sway_mats[link]
+            .iter()
+            .flatten()
+            .zip(rest_mats[link].iter().flatten())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        assert!(diff > 1e-3, "звено dyn_{link} должно отклоняться ветром");
+    }
+
+    // Сильный ветер в противоположные стороны должен отклонять кончик в противоположные стороны по X.
+    let mut wind_pos_mats = Vec::new();
+    let mut wind_neg_mats = Vec::new();
+    let wind_pos = engine::core::skeleton::GarmentSway {
+        time: 0.0,
+        wind_local: [3.0, 0.0],
+        speed: 0.0,
+        seed: 0.0,
+    };
+    let wind_neg = engine::core::skeleton::GarmentSway {
+        time: 0.0,
+        wind_local: [-3.0, 0.0],
+        speed: 0.0,
+        seed: 0.0,
+    };
+    rig_skel.worn_skin_matrices_with_sway(&mut scratch, rib_skel, &wind_pos, &mut wind_pos_mats);
+    rig_skel.worn_skin_matrices_with_sway(&mut scratch, rib_skel, &wind_neg, &mut wind_neg_mats);
+    let tip = [0.05_f32, 0.10, 1.35];
+    let apply_x = |m: &engine::core::math3::Mat4| {
+        m[0][0] * tip[0] + m[1][0] * tip[1] + m[2][0] * tip[2] + m[3][0]
+    };
+    let x_rest = apply_x(&rest_mats[2]);
+    let x_pos = apply_x(&wind_pos_mats[2]);
+    let x_neg = apply_x(&wind_neg_mats[2]);
+    assert!(
+        (x_pos - x_rest) * (x_neg - x_rest) < -1e-4,
+        "противоположный ветер должен отклонять звено в разные стороны: rest={x_rest} pos={x_pos} neg={x_neg}"
+    );
+}

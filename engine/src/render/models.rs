@@ -17,12 +17,12 @@ use crate::core::math3::{Frustum, Mat4};
 use crate::core::model::{Image, Model, ModelImage, ModelTable, PackedFormat, PackedImage};
 use crate::core::property;
 use crate::core::road_kinds::Junction;
-use crate::core::skeleton::{PoseScratch, Skeleton, Stance};
+use crate::core::skeleton::{GarmentSway, PoseScratch, Skeleton, Stance};
 use crate::core::surface;
 use crate::core::world::World;
 
 use super::materials::{linear_to_srgb, srgb_to_linear};
-use super::wind::{Motion, SwayObject3d};
+use super::wind::{Motion, SwayObject3d, wind_3d_at};
 
 /// Один объект модели в кадре: середина основания на земле с косинусом и синусом поворота, высота
 /// основания, увеличение модели и растяжение вдоль её локальной оси +Y — у кусков дороги. Вершины модели уже
@@ -591,14 +591,18 @@ pub fn model_draws_culled(
         };
         let reach = [middle[0], middle[1], base + model.size[2] * scale / 2.0];
         draws.add(index, model, instance, reach);
-        if let Some(wearer_skeleton) = model.skeleton.as_ref() {
+        if !worn.is_empty()
+            && let Some(wearer_skeleton) = model.skeleton.as_ref()
+        {
+            let sway = garment_sway_of(game, id, middle, (cos, sin), motion);
             for &(w_idx, garment) in &worn {
                 let Some(garment_skeleton) = garment.skeleton.as_ref() else {
                     continue;
                 };
-                wearer_skeleton.worn_skin_matrices(
-                    &posing.scratch,
+                wearer_skeleton.worn_skin_matrices_with_sway(
+                    &mut posing.scratch,
                     garment_skeleton,
+                    &sway,
                     &mut posing.matrices,
                 );
                 draws.bones[w_idx].extend(posing.matrices.iter().flatten().flatten());
@@ -667,6 +671,34 @@ fn held_items_of<'a>(
         }
     }
     slots
+}
+
+fn garment_sway_of(
+    game: &Game,
+    id: u32,
+    middle: [f64; 2],
+    (cos, sin): (f64, f64),
+    motion: Option<&Motion>,
+) -> GarmentSway {
+    let (anim_time, anim_speed) = game.world.motion(id).sway_drive();
+    let t = match motion {
+        Some(m) if m.clock_steps() > 0.0 => m.clock_steps() / 60.0,
+        _ if anim_speed > 0.0 => f64::from(anim_time),
+        _ => return GarmentSway::REST,
+    };
+    let wind_w = if motion.is_some() {
+        wind_3d_at(game.wind(), middle, t)
+    } else {
+        game.wind()
+    };
+    let local_x = (cos * wind_w[0] + sin * wind_w[1]) as f32;
+    let local_y = (-sin * wind_w[0] + cos * wind_w[1]) as f32;
+    GarmentSway {
+        time: t as f32,
+        wind_local: [local_x, local_y],
+        speed: anim_speed,
+        seed: (id as f32) * 1.73,
+    }
 }
 
 fn worn_items_of<'a>(

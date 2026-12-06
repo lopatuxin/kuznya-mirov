@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use super::skeleton::Skeleton;
+use super::skeleton::{Skeleton, is_dynamic_bone};
 use super::solid::SolidGrid;
 
 /// Вершина части модели.
@@ -494,7 +494,8 @@ impl ModelTable {
     }
 
     /// Проверяет, что модель `model_name` объявлена со скелетом, в котором есть все кости-суставы
-    /// каждой надетой модели `items` по точному имени.
+    /// каждой надетой модели `items` по точному имени, а динамические кости (`dyn_*`) привязаны
+    /// через цепочку родителей к кости владельца.
     pub fn check_outfit_wearer(
         &self,
         model_name: Option<&str>,
@@ -537,12 +538,22 @@ impl ModelTable {
                         "у одежды \"{garment_name}\" есть безымянная кость-сустав: перенос позы по имени невозможен (outfit)"
                     ));
                 }
-                if wearer_skeleton.bone_named(bone_name).is_none() {
-                    return Err(format!(
-                        "у модели \"{}\" нет кости \"{bone_name}\", нужной одежде \"{garment_name}\" (outfit)",
-                        model.name
-                    ));
+                if wearer_skeleton.bone_named(bone_name).is_some() {
+                    continue;
                 }
+                if is_dynamic_bone(bone_name) {
+                    if !garment_skeleton.has_wearer_anchor(bone_idx, wearer_skeleton) {
+                        return Err(format!(
+                            "у динамической кости \"{bone_name}\" одежды \"{garment_name}\" нет опорной кости в скелете модели \"{}\" (outfit)",
+                            model.name
+                        ));
+                    }
+                    continue;
+                }
+                return Err(format!(
+                    "у модели \"{}\" нет кости \"{bone_name}\", нужной одежде \"{garment_name}\" (outfit)",
+                    model.name
+                ));
             }
         }
         Ok(())

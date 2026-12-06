@@ -267,6 +267,11 @@
         "solid": true,
         "walkable": false
       },
+      "farmstead_well": {
+        "path": "models/farmstead_well.glb",
+        "solid": true,
+        "walkable": false
+      },
       "enemy_bandit_stocky": {
         "path": "models/enemy_bandit_stocky_base.glb",
         "walk": "ходьба_пузатого_разбойника",
@@ -307,6 +312,31 @@
         "hands": [
           "mixamorig:LeftHand",
           "mixamorig:RightHand"
+        ]
+      },
+      "bandit_lean_raider_head": {
+        "path": "models/bandit_lean_raider_head.glb"
+      },
+      "bandit_lean_raider_upper": {
+        "path": "models/bandit_lean_raider_upper.glb",
+        "hide": [
+          "body_torso",
+          "body_upper_arms",
+          "body_forearms"
+        ]
+      },
+      "bandit_lean_raider_portki": {
+        "path": "models/bandit_lean_raider_portki.glb",
+        "hide": [
+          "body_pelvis",
+          "body_thighs"
+        ]
+      },
+      "bandit_lean_raider_lapti": {
+        "path": "models/bandit_lean_raider_lapti.glb",
+        "hide": [
+          "body_calves",
+          "body_feet"
         ]
       },
       "enemy_brute": {

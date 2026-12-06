@@ -408,12 +408,39 @@ impl Stance {
     }
 }
 
+/// Параметры вторичного колыхания динамических костей (`dyn_*`) надетой одежды.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct GarmentSway {
+    pub time: f32,
+    pub wind_local: [f32; 2],
+    pub speed: f32,
+    pub seed: f32,
+}
+
+impl GarmentSway {
+    pub const REST: GarmentSway = GarmentSway {
+        time: 0.0,
+        wind_local: [0.0, 0.0],
+        speed: 0.0,
+        seed: 0.0,
+    };
+
+    fn is_rest(&self) -> bool {
+        self.time == 0.0 && self.wind_local == [0.0, 0.0] && self.speed == 0.0
+    }
+}
+
+pub(crate) fn is_dynamic_bone(name: &str) -> bool {
+    name.starts_with("dyn_")
+}
+
 /// Рабочие буферы поз: один набор на кадр, чтобы позы не выделяли память.
 #[derive(Debug, Default)]
 pub struct PoseScratch {
     locals: Vec<Trs>,
     other: Vec<Trs>,
     globals: Vec<Mat4>,
+    worn_globals: Vec<Option<Mat4>>,
     subtree: Vec<bool>,
     upper: Vec<Trs>,
 }
@@ -715,12 +742,77 @@ impl Skeleton {
         );
     }
 
+    /// Проверяет, что динамическая кость `bone_idx` (`dyn_*`) ведёт по цепочке родителей к кости-суставу
+    /// владельца `wearer` без безымянных или посторонних звеньев.
+    pub(crate) fn has_wearer_anchor(&self, bone_idx: usize, wearer: &Skeleton) -> bool {
+        let mut cur = self.bones[bone_idx].parent;
+        while let Some(idx) = cur {
+            let name = &self.bones[idx].name;
+            if name.is_empty() {
+                return false;
+            }
+            if wearer.joint_named(name).is_some() {
+                return true;
+            }
+            if !is_dynamic_bone(name) {
+                return false;
+            }
+            cur = self.bones[idx].parent;
+        }
+        false
+    }
+
     /// Матрицы суставов надетой модели `garment` по текущей позе этого скелета в `scratch`: для каждого
-    /// сустава одежды берётся мировая матрица одноимённой кости владельца и обратная матрица связывания
-    /// самой одежды.
+    /// сустава одежды берётся мировая матрица одноимённой кости владельца (или цепочка дочерних `dyn_*`
+    /// костей в позе покоя) и обратная матрица связывания самой одежды.
     pub fn worn_skin_matrices(
         &self,
         scratch: &PoseScratch,
+        garment: &Skeleton,
+        out: &mut Vec<Mat4>,
+    ) {
+        if !garment
+            .joints
+            .iter()
+            .any(|&bone| is_dynamic_bone(&garment.bones[bone].name))
+        {
+            self.write_rigid_worn_joints(&scratch.globals, garment, out);
+            return;
+        }
+        let mut globals = Vec::with_capacity(garment.bones.len());
+        self.resolve_worn_globals(&scratch.globals, garment, &GarmentSway::REST, &mut globals);
+        write_worn_joints(garment, &globals, out);
+    }
+
+    /// Матрицы суставов надетой модели `garment` с живым вторичным движением `dyn_*` костей
+    /// от ветра и скорости ходьбы/бега, без выделений памяти в горячем кадре.
+    pub fn worn_skin_matrices_with_sway(
+        &self,
+        scratch: &mut PoseScratch,
+        garment: &Skeleton,
+        sway: &GarmentSway,
+        out: &mut Vec<Mat4>,
+    ) {
+        if !garment
+            .joints
+            .iter()
+            .any(|&bone| is_dynamic_bone(&garment.bones[bone].name))
+        {
+            self.write_rigid_worn_joints(&scratch.globals, garment, out);
+            return;
+        }
+        let PoseScratch {
+            globals: wearer_globals,
+            worn_globals,
+            ..
+        } = scratch;
+        self.resolve_worn_globals(wearer_globals, garment, sway, worn_globals);
+        write_worn_joints(garment, worn_globals, out);
+    }
+
+    fn write_rigid_worn_joints(
+        &self,
+        wearer_globals: &[Mat4],
         garment: &Skeleton,
         out: &mut Vec<Mat4>,
     ) {
@@ -736,11 +828,41 @@ impl Skeleton {
                         return IDENTITY;
                     }
                     match self.bone_named(name) {
-                        Some(wearer_bone) => mul(&scratch.globals[wearer_bone], tail),
+                        Some(wearer_bone) => mul(&wearer_globals[wearer_bone], tail),
                         None => IDENTITY,
                     }
                 }),
         );
+    }
+
+    fn resolve_worn_globals(
+        &self,
+        wearer_globals: &[Mat4],
+        garment: &Skeleton,
+        sway: &GarmentSway,
+        worn_globals: &mut Vec<Option<Mat4>>,
+    ) {
+        worn_globals.clear();
+        for bone in &garment.bones {
+            let global = if !bone.name.is_empty()
+                && let Some(wearer_bone) = self.bone_named(&bone.name)
+            {
+                Some(wearer_globals[wearer_bone])
+            } else if let Some(parent) = bone.parent
+                && is_dynamic_bone(&bone.name)
+                && let Some(parent_global) = worn_globals[parent]
+            {
+                let mut local = bone.rest;
+                if !sway.is_rest() {
+                    let delta = dynamic_bone_offset(&bone.name, sway);
+                    local.rotation = quat_mul(local.rotation, delta);
+                }
+                Some(mul(&parent_global, &local.matrix()))
+            } else {
+                None
+            };
+            worn_globals.push(global);
+        }
     }
 
     /// Матрицы суставов в позе покоя файла.
@@ -1025,6 +1147,82 @@ fn scaled(a: V3, k: f32) -> V3 {
 
 fn dot(a: V3, b: V3) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn write_worn_joints(garment: &Skeleton, worn_globals: &[Option<Mat4>], out: &mut Vec<Mat4>) {
+    out.clear();
+    out.extend(
+        garment
+            .joints
+            .iter()
+            .zip(&garment.tails)
+            .map(|(&bone, tail)| {
+                if garment.bones[bone].name.is_empty() {
+                    return IDENTITY;
+                }
+                match worn_globals[bone] {
+                    Some(global) => mul(&global, tail),
+                    None => IDENTITY,
+                }
+            }),
+    );
+}
+
+fn dynamic_link_index(name: &str) -> u32 {
+    name.rsplit('_')
+        .next()
+        .and_then(|part| part.parse::<u32>().ok())
+        .map_or(0, |n| n.saturating_sub(1))
+}
+
+fn dynamic_bone_offset(name: &str, sway: &GarmentSway) -> Quat {
+    let link = dynamic_link_index(name) as f32;
+    let side_phase = if name.contains("_R") { 1.15 } else { 0.0 };
+    let depth_gain = 1.0 + 0.28 * link;
+    let phase = sway.seed + side_phase - 0.62 * link;
+    let (freq, max_deg, wind_gain, move_gain, clamp_front_out) = if name.starts_with("dyn_band") {
+        (5.4, 22.0_f32, 1.05, 1.05, 1.0)
+    } else if name.starts_with("dyn_belt_tail") {
+        (4.2, 16.0_f32, 0.55, 0.85, -1.0)
+    } else if name.starts_with("dyn_hem_F") {
+        (4.0, 10.0_f32, 0.30, 0.55, -1.0)
+    } else if name.starts_with("dyn_hem") {
+        (4.0, 15.0_f32, 0.55, 0.80, 0.0)
+    } else if name.starts_with("dyn_pouch") || name.starts_with("dyn_sheath") {
+        (3.4, 6.5_f32, 0.14, 0.50, 0.0)
+    } else {
+        (3.8, 11.0_f32, 0.45, 0.60, 0.0)
+    };
+
+    let t = sway.time;
+    let energy = (0.32 + 0.68 * sway.speed).clamp(0.25, 1.35);
+    let wave_a = (t * freq + phase).sin() + 0.42 * (t * freq * 1.73 + phase * 1.37).sin();
+    let wave_b =
+        (t * (freq * 0.81) + phase + 1.4).cos() + 0.35 * (t * freq * 1.47 + phase * 0.8).sin();
+
+    let wind_mag = sway.wind_local[0].hypot(sway.wind_local[1]).min(3.5);
+    let wind_back = (-sway.wind_local[1]).clamp(-3.5, 3.5);
+    let drag_back = sway.speed * 0.34 * move_gain + wind_back * 0.10 * wind_gain;
+    let mut pitch = (drag_back
+        + (0.065 * energy * move_gain + 0.045 * wind_mag * wind_gain) * wave_a)
+        * depth_gain;
+    let mut roll = ((-sway.wind_local[0] * 0.09 * wind_gain)
+        + (0.055 * energy * move_gain + 0.040 * wind_mag * wind_gain) * wave_b)
+        * depth_gain;
+
+    if clamp_front_out > 0.0 {
+        pitch = pitch.max(0.02);
+    } else if clamp_front_out < 0.0 {
+        pitch = (-pitch.abs()).min(-0.02);
+    }
+
+    let limit = max_deg.to_radians();
+    pitch = pitch.clamp(-limit, limit);
+    roll = roll.clamp(-limit, limit);
+    quat_mul(
+        axis_quat([1.0, 0.0, 0.0], pitch),
+        axis_quat([0.0, 0.0, 1.0], roll),
+    )
 }
 
 fn cross(a: V3, b: V3) -> V3 {

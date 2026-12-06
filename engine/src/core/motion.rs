@@ -81,6 +81,20 @@ impl MotionState {
         }))
     }
 
+    pub(crate) fn sway_drive(&self) -> (f32, f32) {
+        let mut speed = 0.0_f32;
+        for running in &self.layers[..self.len] {
+            let rate = match running.want {
+                Want::Run => 1.0,
+                Want::Walk => 0.55,
+                Want::Named(_) => 0.75,
+                Want::Idle | Want::Climb => 0.0,
+            };
+            speed += rate * running.weight;
+        }
+        (self.layers[0].time, speed.clamp(0.0, 1.0))
+    }
+
     fn playing(skeleton: &Skeleton, want: Want, time: f32) -> Playing {
         let (clip, looped) = match want {
             Want::Idle => (skeleton.idle, true),
