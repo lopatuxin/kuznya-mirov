@@ -4,10 +4,16 @@ local WOLF_RUN_FRAMES = 15
 local WOLF_RUN_FPS = 15
 local WOLF_ATTACK_FRAMES = 14
 local WOLF_ATTACK_FPS = 14
+local WOLF_DEATH_FRAMES = 16
+local WOLF_DEATH_FPS = 18
 local WOLF_STRIKE_FRAME = 6
 local WOLF_DAMAGE = 5
 local WOLF_MAX_HP = 3
 local MAX_WOLVES = 10
+
+local LAYER_CORPSE = 43
+local LAYER_WOLF = 44
+local LAYER_SPLINTER = 45
 
 local PIG_SHOOT_FRAMES = 22
 local PIG_SHOOT_FPS = 21
@@ -50,6 +56,47 @@ local function find_wolf_by_id(id)
     end
   end
   return nil
+end
+
+local function find_shadow_owner(id)
+  if id == nil or id <= 0 then
+    return nil
+  end
+  local live = find({ has = { "wolf" } })
+  for i = 1, #live do
+    if live[i].wolf_id == id then
+      return live[i]
+    end
+  end
+  local dying = find({ has = { "wolf_dying" } })
+  for i = 1, #dying do
+    if dying[i].wolf_id == id then
+      return dying[i]
+    end
+  end
+  local corpses = find({ has = { "wolf_corpse" } })
+  for i = 1, #corpses do
+    if corpses[i].wolf_id == id then
+      return corpses[i]
+    end
+  end
+  return nil
+end
+
+local function kill_wolf(wolf)
+  if wolf == nil or not wolf.wolf then
+    return
+  end
+  wolf.wolf = false
+  wolf.attacking = false
+  wolf.show_bar = false
+  wolf.wolf_dying = true
+  wolf.image = "wolf_death"
+  wolf.anim_frame = 0
+  wolf.anim_time = 0
+  wolf.hit_flash = 0
+  wolf.opacity = 1
+  wolf.layer = LAYER_WOLF
 end
 
 local function incoming_damage_by_wolf()
@@ -116,7 +163,7 @@ local function spawn_wolf(hut)
     position = { start_x, start_y },
     size = { 1.3, 0.8 },
     image = "wolf_run",
-    layer = 43,
+    layer = LAYER_WOLF,
     wolf = true,
     wolf_id = id,
     hp = WOLF_MAX_HP,
@@ -199,7 +246,7 @@ local function spawn_splinters(wolf)
       size = { sz, sz },
       image = pick_splinter_image(ix),
       opacity = 1,
-      layer = 44,
+      layer = LAYER_SPLINTER,
       splinter = true,
       vx = vx,
       vy = vy,
@@ -271,7 +318,7 @@ end
 
 function tick_wolf(wolf)
   if wolf.hp <= 0 then
-    delete(wolf)
+    kill_wolf(wolf)
     return
   end
 
@@ -334,10 +381,47 @@ function tick_wolf(wolf)
   end
 end
 
+function tick_wolf_dying(wolf)
+  wolf.anim_time = wolf.anim_time + DT
+  local frame = math.floor(wolf.anim_time * WOLF_DEATH_FPS)
+  if frame >= WOLF_DEATH_FRAMES - 1 then
+    wolf.anim_frame = WOLF_DEATH_FRAMES - 1
+    wolf.wolf_dying = false
+    wolf.wolf_corpse = true
+    wolf.layer = LAYER_CORPSE
+    return
+  end
+  if frame >= 9 then
+    wolf.layer = LAYER_CORPSE
+  end
+  wolf.anim_frame = frame
+end
+
 function tick_wolf_shadow(shadow)
-  local owner = find_wolf_by_id(shadow.owner_id)
+  local owner = find_shadow_owner(shadow.owner_id)
   if owner == nil then
     delete(shadow)
+    return
+  end
+  if owner.wolf_dying then
+    local t = math.min(1, math.max(0, owner.anim_frame / (WOLF_DEATH_FRAMES - 1)))
+    local sw = 1.65 + (2.40 - 1.65) * t
+    local sh = 0.54 + (0.56 - 0.54) * t
+    shadow.size.x = sw
+    shadow.size.y = sh
+    shadow.position.x = owner.position.x - 0.18 - 0.24 * t
+    shadow.position.y = owner.position.y + 0.45 + 0.01 * t
+    shadow.opacity = 0.65 - 0.15 * t
+    return
+  end
+  if owner.wolf_corpse then
+    shadow.size.x = 2.40
+    shadow.size.y = 0.56
+    shadow.position.x = owner.position.x - 0.42
+    shadow.position.y = owner.position.y + 0.46
+    shadow.opacity = 0.50
+    shadow.wolf_shadow = false
+    shadow.corpse_shadow = true
     return
   end
   shadow.position.x = owner.position.x - 0.18
@@ -437,7 +521,7 @@ function tick_stone(st)
         target.position.x = target.position.x + 0.22
       end
       if target.hp <= 0 then
-        delete(target)
+        kill_wolf(target)
       end
     end
     delete(st)

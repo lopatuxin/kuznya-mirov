@@ -10,7 +10,7 @@
     "cell_pixels": 60
   },
   "random_seed": 20261203,
-  "max_objects": 256,
+  "max_objects": 2000,
   "start_screen": "game",
   "files": {
     "properties": "properties.json",
@@ -76,6 +76,16 @@
         "size": [3.013, 2.449],
         "anchor": "bottom",
         "offset": [-0.295, 0.02]
+      },
+      "wolf_death": {
+        "path": "images/wolf_death.png",
+        "smooth": true,
+        "frames": 16,
+        "columns": 8,
+        "frame_by": "anim_frame",
+        "size": [2.724, 2.583],
+        "anchor": "bottom",
+        "offset": [0.095, 0.304]
       },
       "stone": { "path": "images/stone.png", "smooth": true },
       "splinter_wood_a": {

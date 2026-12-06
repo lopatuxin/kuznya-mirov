@@ -104,7 +104,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 25);
+    assert_eq!(image_names.len(), 26);
 
     let cauldron_id = game
         .world
@@ -187,10 +187,16 @@ fn wolves_run_attack_hut_and_pig_shoots_stones() {
         }
     }
 
+    let p_wolf_dying = prop(&game, "wolf_dying");
     let final_wolves = game
         .world
         .ids()
         .filter(|&id| game.world.flag(id, p_wolf))
+        .count();
+    let final_dying = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf_dying))
         .count();
     let final_shadows = game
         .world
@@ -220,8 +226,8 @@ fn wolves_run_attack_hut_and_pig_shoots_stones() {
     );
     assert!(saw_hut_damaged, "волки не нанесли урон хижине");
     assert!(
-        final_shadows <= final_wolves + 1,
-        "остались лишние тени: теней {final_shadows}, волков {final_wolves}"
+        final_shadows <= final_wolves + final_dying + 1,
+        "остались лишние тени: теней {final_shadows}, живых {final_wolves}, падающих {final_dying}"
     );
 }
 
@@ -632,4 +638,212 @@ fn three_pigs_fills_wide_browser_windows_and_keeps_hut_visible_on_narrow_windows
             "хижина не поместилась в узком окне {viewport:?}: [{hut_left_px}..{hut_right_px}]"
         );
     }
+}
+
+#[test]
+fn killed_wolves_play_death_animation_and_remain_as_corpses() {
+    let (mut game, screens, warnings, image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_wolf = prop(&game, "wolf");
+    let p_wolf_dying = prop(&game, "wolf_dying");
+    let p_wolf_corpse = prop(&game, "wolf_corpse");
+    let p_wolf_shadow = prop(&game, "wolf_shadow");
+    let p_corpse_shadow = prop(&game, "corpse_shadow");
+    let p_attacking = prop(&game, "attacking");
+    let p_show_bar = prop(&game, "show_bar");
+    let p_wolf_id = prop(&game, "wolf_id");
+    let p_anim_frame = prop(&game, "anim_frame");
+    let p_stone = prop(&game, "stone");
+    let p_target_wolf_id = prop(&game, "target_wolf_id");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+    let hut_layer = game.world.layer(hut_id, property::LAYER).unwrap();
+    let layers = LayerView::default();
+
+    let mut death_frames = BTreeSet::new();
+    let mut ever_corpses = BTreeSet::new();
+    let mut seen_stones = BTreeSet::new();
+    let mut prev_corpse_count = 0usize;
+
+    for step in 0..3600 {
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua на шаге {step}: {}", error.message);
+        }
+
+        let mut step_dying = BTreeSet::new();
+        let mut step_corpses = BTreeSet::new();
+        let mut live_ids = BTreeSet::new();
+        for id in game.world.ids() {
+            if game.world.flag(id, p_wolf) {
+                if let Some(wid) = game.world.number_like(id, p_wolf_id) {
+                    live_ids.insert(wid.round() as i64);
+                }
+            } else if game.world.flag(id, p_wolf_dying) {
+                if let Some(wid) = game.world.number_like(id, p_wolf_id) {
+                    step_dying.insert(wid.round() as i64);
+                }
+                assert!(
+                    !game.world.flag(id, p_show_bar),
+                    "у падающего волка осталась полоска здоровья"
+                );
+                assert!(
+                    !game.world.flag(id, p_attacking),
+                    "падающий волк продолжает атаковать"
+                );
+                assert_eq!(
+                    game.world
+                        .image(id, property::IMAGE)
+                        .map(|i| image_names[i].as_str()),
+                    Some("wolf_death")
+                );
+                assert_eq!(game.world.number_like(id, property::OPACITY), Some(1.0));
+                if let Some(frame) = game.world.number_like(id, p_anim_frame) {
+                    death_frames.insert(frame.round() as i64);
+                }
+            } else if game.world.flag(id, p_wolf_corpse) {
+                let wid = game.world.number_like(id, p_wolf_id).unwrap().round() as i64;
+                step_corpses.insert(wid);
+                ever_corpses.insert(wid);
+                assert!(
+                    !game.world.flag(id, p_show_bar),
+                    "у трупа осталась полоска здоровья"
+                );
+                assert_eq!(
+                    game.world
+                        .image(id, property::IMAGE)
+                        .map(|i| image_names[i].as_str()),
+                    Some("wolf_death")
+                );
+                assert_eq!(
+                    game.world.number_like(id, p_anim_frame),
+                    Some(15.0),
+                    "труп не замер на последнем кадре смерти"
+                );
+                assert_eq!(game.world.number_like(id, property::OPACITY), Some(1.0));
+                let corpse_layer = game.world.layer(id, property::LAYER).unwrap();
+                assert!(
+                    corpse_layer > hut_layer && corpse_layer < 44,
+                    "слой трупа {corpse_layer} должен быть выше хижины ({hut_layer}) и ниже живых волков (44)"
+                );
+            }
+        }
+
+        assert!(
+            step_corpses.len() >= prev_corpse_count,
+            "трупы исчезли на шаге {step}: было {prev_corpse_count}, стало {}",
+            step_corpses.len()
+        );
+        assert_eq!(
+            step_corpses, ever_corpses,
+            "на шаге {step} пропал ранее упавший труп"
+        );
+        prev_corpse_count = step_corpses.len();
+
+        let (bars, _, _) = compute_world_draws(
+            &game.world,
+            &game.scene,
+            &game.properties,
+            &screens.world_elements,
+            &layers,
+        );
+        for bar in bars {
+            assert!(
+                !game.world.flag(bar.object, p_wolf_dying)
+                    && !game.world.flag(bar.object, p_wolf_corpse),
+                "у мёртвого волка рисуется полоска здоровья"
+            );
+        }
+
+        for id in game.world.ids() {
+            if game.world.flag(id, p_stone) {
+                let key = (id, game.world.generation(id));
+                let target_id = game
+                    .world
+                    .number_like(id, p_target_wolf_id)
+                    .unwrap()
+                    .round() as i64;
+                if seen_stones.insert(key) {
+                    assert!(
+                        !step_dying.contains(&target_id) && !step_corpses.contains(&target_id),
+                        "на шаге {step} камень нацелен на мёртвого волка {target_id}"
+                    );
+                }
+                if step_corpses.contains(&target_id) {
+                    assert!(
+                        !live_ids.contains(&target_id),
+                        "волк {target_id} одновременно живой и труп"
+                    );
+                }
+            }
+        }
+    }
+
+    let live_wolves = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf))
+        .count();
+    let dying_wolves = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf_dying))
+        .count();
+    let corpses = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf_corpse))
+        .count();
+    let active_shadows = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf_shadow))
+        .count();
+    let settled_shadows: Vec<_> = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_corpse_shadow))
+        .collect();
+
+    assert!(
+        death_frames.len() >= 14,
+        "проиграно слишком мало кадров падения: {death_frames:?}"
+    );
+    assert!(
+        corpses >= 10,
+        "за минуту должно остаться не меньше 10 трупов, сейчас {corpses}"
+    );
+    assert!(
+        live_wolves > 0,
+        "живые волки перестали появляться при {corpses} трупах на поляне"
+    );
+    assert_eq!(
+        active_shadows,
+        live_wolves + dying_wolves,
+        "активные тени не совпадают с живыми и падающими волками"
+    );
+    assert_eq!(
+        settled_shadows.len(),
+        corpses,
+        "тени трупов ({}) не совпадают с числом трупов ({corpses})",
+        settled_shadows.len()
+    );
+    for shadow_id in settled_shadows {
+        let size = game.world.vec2(shadow_id, property::SIZE).unwrap();
+        assert!(
+            (size[0] - 2.40).abs() < 0.05 && (size[1] - 0.56).abs() < 0.05,
+            "тень трупа не расширилась под лежачего волка: size={size:?}"
+        );
+    }
+    assert!(
+        game.messages().is_empty(),
+        "появились предупреждения движка: {:?}",
+        game.messages()
+    );
 }
