@@ -22,6 +22,7 @@ local LAYER_SPLINTER = 45
 
 local PIG_SHOOT_FRAMES = 22
 local PIG_SHOOT_FPS = 21
+local PIG_STRETCH_FRAME = 7
 local PIG_RELEASE_FRAME = 15
 local PIG_COOLDOWN = 0.22
 local LAUNCH_X = 13.34
@@ -479,6 +480,7 @@ function tick_wolf(wolf)
         hut.hp = math.max(0, hut.hp - WOLF_DAMAGE)
         spawn_splinters(wolf)
         sync_hut_hp_band(hut)
+        play_sound("hut_hit")
       end
     end
   end
@@ -572,6 +574,7 @@ function tick_pig(pig)
     local target = pick_pig_target(pig)
     if target ~= nil then
       pig.anim_time = 0
+      pig.stretch_played = 0
       pig.shot_fired = 0
       pig.target_wolf_id = target.wolf_id
       pig.anim_frame = 0
@@ -594,12 +597,20 @@ function tick_pig(pig)
   end
   pig.anim_frame = frame
 
+  if frame >= PIG_STRETCH_FRAME and pig.stretch_played == 0 then
+    pig.stretch_played = 1
+    if pick_pig_target(pig) ~= nil then
+      play_sound("slingshot_stretch")
+    end
+  end
+
   if frame >= PIG_RELEASE_FRAME and pig.shot_fired == 0 then
     pig.shot_fired = 1
     local target = pick_pig_target(pig)
     if target ~= nil then
       pig.target_wolf_id = target.wolf_id
       launch_stone(target)
+      play_sound("slingshot_shoot")
     end
   end
 end
@@ -618,6 +629,7 @@ function tick_stone(st)
       target.hp = target.hp - STONE_DAMAGE
       target.show_bar = true
       target.hit_flash = 0.12
+      play_sound("wolf_hit")
       if target.attacking then
         target.position.x = target.position.x + 0.08
       else

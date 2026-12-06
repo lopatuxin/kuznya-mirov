@@ -1,0 +1,277 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Звуки «Трёх поросят»: натяжение и выстрел — из `pig_shoot_v4.mp4`, глухой удар по волку —
+// из сухого импульса `wolf_run.mp4`, удар волка по хижине — тяжёлый деревянный толчок с сухим
+// хрустом щепок и соломы.
+// Запуск: `node art/three-pigs/sounds.mjs` из корня репозитория.
+
+const RATE = 44100;
+const here = dirname(fileURLToPath(import.meta.url));
+const pigVideo = resolve(here, "pig/raw/pig_shoot_v4.mp4");
+const wolfRunVideo = resolve(here, "wolf/raw/wolf_run.mp4");
+const outDir = resolve(here, "../../games/three-pigs/sounds");
+
+function makeRng(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 0x80000000 - 1;
+  };
+}
+
+function extractMonoFloat(videoPath) {
+  const pcm = execFileSync(
+    "ffmpeg",
+    ["-v", "error", "-i", videoPath, "-vn", "-ac", "1", "-ar", String(RATE), "-f", "s16le", "pipe:1"],
+    { maxBuffer: 64 * 1024 * 1024 },
+  );
+  const count = Math.floor(pcm.length / 2);
+  const out = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    out[i] = pcm.readInt16LE(i * 2) / 32768;
+  }
+  return out;
+}
+
+function highpass(input, hz) {
+  const out = new Float64Array(input.length);
+  const rc = 1 / (2 * Math.PI * hz);
+  const dt = 1 / RATE;
+  const alpha = rc / (rc + dt);
+  let prevY = 0;
+  let prevX = 0;
+  for (let i = 0; i < input.length; i++) {
+    const x = input[i];
+    const y = alpha * (prevY + x - prevX);
+    out[i] = y;
+    prevX = x;
+    prevY = y;
+  }
+  return out;
+}
+
+function biquadBandpass(input, hz, q) {
+  const out = new Float64Array(input.length);
+  const w = (2 * Math.PI * hz) / RATE;
+  const alpha = Math.sin(w) / (2 * q);
+  const a0 = 1 + alpha;
+  const b0 = alpha / a0;
+  const b2 = -alpha / a0;
+  const a1 = (-2 * Math.cos(w)) / a0;
+  const a2 = (1 - alpha) / a0;
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+  for (let i = 0; i < input.length; i++) {
+    const x = input[i];
+    const y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1;
+    x1 = x;
+    y2 = y1;
+    y1 = y;
+    out[i] = y;
+  }
+  return out;
+}
+
+function biquadLowpass(input, hz, q = 0.707) {
+  const out = new Float64Array(input.length);
+  const w = (2 * Math.PI * hz) / RATE;
+  const cosw = Math.cos(w);
+  const alpha = Math.sin(w) / (2 * q);
+  const a0 = 1 + alpha;
+  const b0 = ((1 - cosw) / 2) / a0;
+  const b1 = (1 - cosw) / a0;
+  const b2 = b0;
+  const a1 = (-2 * cosw) / a0;
+  const a2 = (1 - alpha) / a0;
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+  for (let i = 0; i < input.length; i++) {
+    const x = input[i];
+    const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1;
+    x1 = x;
+    y2 = y1;
+    y1 = y;
+    out[i] = y;
+  }
+  return out;
+}
+
+function sliceAudio(source, startSec, endSec) {
+  const a = Math.max(0, Math.round(startSec * RATE));
+  const b = Math.min(source.length, Math.round(endSec * RATE));
+  return source.slice(a, b);
+}
+
+function resampleRate(input, ratio) {
+  const outLen = Math.max(1, Math.round(input.length / ratio));
+  const out = new Float64Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const srcPos = i * ratio;
+    const idx = Math.floor(srcPos);
+    const frac = srcPos - idx;
+    const a = input[Math.min(idx, input.length - 1)];
+    const b = input[Math.min(idx + 1, input.length - 1)];
+    out[i] = a + (b - a) * frac;
+  }
+  return out;
+}
+
+function makeNoiseBurst({ dur, attack, decay, seed }) {
+  const rng = makeRng(seed);
+  const count = Math.round(dur * RATE);
+  const out = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    const t = i / RATE;
+    out[i] = rng() * Math.min(1, t / attack) * Math.exp(-t / decay);
+  }
+  return out;
+}
+
+function addLowThump(out, { at = 0, dur, fStart, fEnd, curve, amp, decay, attack = 0.004 }) {
+  const start = Math.round(at * RATE);
+  const count = Math.min(out.length - start, Math.round(dur * RATE));
+  let phase = 0;
+  for (let i = 0; i < count; i++) {
+    const t = i / RATE;
+    const u = t / dur;
+    const freq = fEnd + (fStart - fEnd) * Math.exp(-curve * u);
+    phase += (2 * Math.PI * freq) / RATE;
+    const env = Math.min(1, t / attack) * Math.exp(-t / decay);
+    out[start + i] += amp * env * Math.sin(phase);
+  }
+}
+
+function mixInto(out, layer, atSec, gain) {
+  const start = Math.round(atSec * RATE);
+  for (let i = 0; i < layer.length && start + i < out.length; i++) {
+    out[start + i] += layer[i] * gain;
+  }
+}
+
+function applyFades(samples, fadeInSec, fadeOutSec) {
+  const out = Float64Array.from(samples);
+  const fadeIn = Math.round(fadeInSec * RATE);
+  const fadeOut = Math.round(fadeOutSec * RATE);
+  for (let i = 0; i < out.length; i++) {
+    let g = 1;
+    if (i < fadeIn) g *= i / fadeIn;
+    const tail = out.length - 1 - i;
+    if (tail < fadeOut) g *= tail / fadeOut;
+    out[i] *= g;
+  }
+  return out;
+}
+
+function shapeAndNormalize(samples, { peak, fadeInSec, fadeOutSec, softClip = 0 }) {
+  const out = new Float64Array(samples.length);
+  let maxAbs = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const s = softClip > 0 ? Math.tanh(samples[i] * softClip) : samples[i];
+    out[i] = s;
+    const a = Math.abs(s);
+    if (a > maxAbs) maxAbs = a;
+  }
+  const scale = maxAbs > 0 ? peak / maxAbs : 1;
+  for (let i = 0; i < out.length; i++) {
+    out[i] *= scale;
+  }
+  return applyFades(out, fadeInSec, fadeOutSec);
+}
+
+function makeSlingshotStretch(track) {
+  // Третий дубль в pig_shoot_v4.mp4: чистый нарастающий скрип натянутой резинки (~0.385 с),
+  // совпадает по длине с кадрами натяжения 7..15 анимации поросёнка при 21 кадр/с (0.381 с).
+  const raw = highpass(sliceAudio(track, 4.93, 5.315), 90);
+  return shapeAndNormalize(raw, { peak: 0.72, fadeInSec: 0.012, fadeOutSec: 0.028, softClip: 1.8 });
+}
+
+function makeSlingshotShoot(track) {
+  // Третий дубль в pig_shoot_v4.mp4: плотный щелчок резинки и свист выпуска без фонового шума.
+  const raw = highpass(sliceAudio(track, 5.442, 5.71), 65);
+  return shapeAndNormalize(raw, { peak: 0.85, fadeInSec: 0.003, fadeOutSec: 0.035 });
+}
+
+function makeWolfHit(runTrack) {
+  // Короткий глухой несильный удар без звонкого хвоста: чистый сухой импульс из wolf_run.mp4,
+  // чуть пониженный по тону (0.76x) с двойным срезом верхов (480 Гц) и мягким затуханием.
+  const raw = resampleRate(sliceAudio(runTrack, 1.332, 1.400), 0.76);
+  const dull = biquadLowpass(biquadLowpass(highpass(raw, 50), 480), 480);
+  return shapeAndNormalize(dull, { peak: 0.36, fadeInSec: 0.005, fadeOutSec: 0.035 });
+}
+
+function makeHutHit(runTrack) {
+  // Удар волка по соломенно-деревянной хижине: плотный толчок в доски плюс сухой хруст щепок и соломы.
+  const out = new Float64Array(Math.round(0.215 * RATE));
+  const baseThump = sliceAudio(runTrack, 1.332, 1.400);
+  const heavyBase = biquadLowpass(highpass(resampleRate(baseThump, 0.65), 48), 400);
+  mixInto(out, heavyBase, 0, 1.2);
+  addLowThump(out, { at: 0.006, dur: 0.125, fStart: 130, fEnd: 60, curve: 5.8, amp: 0.36, decay: 0.036, attack: 0.004 });
+
+  const board = biquadBandpass(makeNoiseBurst({ dur: 0.055, attack: 0.001, decay: 0.013, seed: 51 }), 420, 2.1);
+  mixInto(out, board, 0.003, 1.3);
+
+  const cracks = [
+    { at: 0.006, hz: 1500, q: 1.5, decay: 0.010, gain: 0.82, seed: 61 },
+    { at: 0.021, hz: 2200, q: 1.8, decay: 0.009, gain: 0.62, seed: 62 },
+    { at: 0.039, hz: 2650, q: 2.0, decay: 0.009, gain: 0.48, seed: 63 },
+    { at: 0.056, hz: 1750, q: 1.5, decay: 0.014, gain: 0.38, seed: 64 },
+  ];
+  for (const c of cracks) {
+    const layer = biquadBandpass(makeNoiseBurst({ dur: 0.06, attack: 0.0008, decay: c.decay, seed: c.seed }), c.hz, c.q);
+    mixInto(out, layer, c.at, c.gain);
+  }
+
+  const straw = biquadLowpass(highpass(makeNoiseBurst({ dur: 0.14, attack: 0.008, decay: 0.038, seed: 74 }), 1350), 4400);
+  mixInto(out, straw, 0.012, 0.25);
+
+  return shapeAndNormalize(biquadLowpass(out, 3700), { peak: 0.62, fadeInSec: 0.002, fadeOutSec: 0.04 });
+}
+
+function encodeWav(samples) {
+  const data = Buffer.alloc(samples.length * 2);
+  for (let i = 0; i < samples.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    data.writeInt16LE(Math.round(clamped * 32767), i * 2);
+  }
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0);
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write("WAVE", 8);
+  head.write("fmt ", 12);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(RATE, 24);
+  head.writeUInt32LE(RATE * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write("data", 36);
+  head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
+
+const pigTrack = extractMonoFloat(pigVideo);
+const runTrack = extractMonoFloat(wolfRunVideo);
+
+const files = {
+  "slingshot_stretch.wav": makeSlingshotStretch(pigTrack),
+  "slingshot_shoot.wav": makeSlingshotShoot(pigTrack),
+  "wolf_hit.wav": makeWolfHit(runTrack),
+  "hut_hit.wav": makeHutHit(runTrack),
+};
+
+mkdirSync(outDir, { recursive: true });
+for (const [name, samples] of Object.entries(files)) {
+  const wav = encodeWav(samples);
+  writeFileSync(resolve(outDir, name), wav);
+  console.log(`${name}: ${(samples.length / RATE).toFixed(3)}s, ${wav.length} bytes`);
+}

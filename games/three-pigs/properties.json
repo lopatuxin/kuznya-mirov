@@ -30,6 +30,7 @@
     "hit_flash": "number",
     "strike_done": "number",
     "shoot_cooldown": "number",
+    "stretch_played": "number",
     "shot_fired": "number",
     "target_wolf_id": "number",
     "start_x": "number",

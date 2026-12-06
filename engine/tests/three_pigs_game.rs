@@ -44,10 +44,11 @@ fn prop(game: &Game, name: &str) -> property::PropertyId {
         .unwrap_or_else(|| panic!("нет свойства {name}"))
 }
 
-fn load_three_pigs() -> (
+fn load_three_pigs_full() -> (
     Game,
     ScreensConfig,
     Vec<engine::data::error::GameError>,
+    Vec<String>,
     Vec<String>,
 ) {
     let game_json = read_text("game.json");
@@ -62,6 +63,18 @@ fn load_three_pigs() -> (
     let fonts: Vec<(String, Option<Vec<u8>>)> = config
         .files
         .fonts
+        .iter()
+        .map(|(name, path)| (name.clone(), fs::read(three_pigs_dir().join(path)).ok()))
+        .collect();
+    let sound_names: Vec<String> = config
+        .files
+        .sounds
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect();
+    let sounds: Vec<(String, Option<Vec<u8>>)> = config
+        .files
+        .sounds
         .iter()
         .map(|(name, path)| (name.clone(), fs::read(three_pigs_dir().join(path)).ok()))
         .collect();
@@ -86,7 +99,7 @@ fn load_three_pigs() -> (
         Some(&read_text("rules.json")),
         Some(&read_text("screens.json")),
         &fonts,
-        &[],
+        &sounds,
         &[],
         &images,
         Some(&read_text("code.lua")),
@@ -101,6 +114,16 @@ fn load_three_pigs() -> (
 
     assert_eq!(packed_images.len(), image_names.len());
     warnings.extend(rest_warnings);
+    (game, screens, warnings, image_names, sound_names)
+}
+
+fn load_three_pigs() -> (
+    Game,
+    ScreensConfig,
+    Vec<engine::data::error::GameError>,
+    Vec<String>,
+) {
+    let (game, screens, warnings, image_names, _sound_names) = load_three_pigs_full();
     (game, screens, warnings, image_names)
 }
 
@@ -902,12 +925,8 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
                     }
                 }
                 Element::Label { text, .. } => {
-                    let rendered = format_text_for(
-                        text,
-                        &game.world,
-                        &game.properties,
-                        placed.object,
-                    );
+                    let rendered =
+                        format_text_for(text, &game.world, &game.properties, placed.object);
                     if rendered.starts_with("УРОВЕНЬ ") {
                         level_texts.push(rendered);
                     } else if rendered.starts_with("ВОЛНА ") {
@@ -939,7 +958,11 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
         }
         let wave = game.world.number_like(hut_id, p_wave).unwrap().round() as i64;
         let level = game.world.number_like(hut_id, p_level).unwrap().round() as i64;
-        let total = game.world.number_like(hut_id, p_waves_total).unwrap().round() as i64;
+        let total = game
+            .world
+            .number_like(hut_id, p_waves_total)
+            .unwrap()
+            .round() as i64;
         assert_eq!(level, 1);
         assert_eq!(total, 5);
         assert!((1..=5).contains(&wave), "волна вышла за пределы: {wave}");
@@ -986,7 +1009,10 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
     for step in 0..240 {
         game.step(StepInput::empty());
         if let Some(error) = game.code_error() {
-            panic!("ошибка Lua при переходе уровня на шаге {step}: {}", error.message);
+            panic!(
+                "ошибка Lua при переходе уровня на шаге {step}: {}",
+                error.message
+            );
         }
         let level = game.world.number_like(hut_id, p_level).unwrap().round() as i64;
         if level == 2 {
@@ -1007,7 +1033,10 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
             break;
         }
     }
-    assert!(reached_level2, "после зачистки последней волны уровень не увеличился до 2");
+    assert!(
+        reached_level2,
+        "после зачистки последней волны уровень не увеличился до 2"
+    );
 
     // 4. Hut destruction on Level 2 Wave 3 resets to Level 2 Wave 1 with full HP and clean field
     game.world.set_number(hut_id, p_wave, 3.0);
@@ -1087,7 +1116,8 @@ fn coins_awarded_per_killed_wolf_and_displayed_on_plaque_across_levels_and_reset
                 Element::Label { text, .. } => {
                     let rendered =
                         format_text_for(text, &game.world, &game.properties, placed.object);
-                    if !rendered.starts_with("УРОВЕНЬ ") && !rendered.starts_with("ВОЛНА ") {
+                    if !rendered.starts_with("УРОВЕНЬ ") && !rendered.starts_with("ВОЛНА ")
+                    {
                         labels.push((placed.rect, rendered));
                     }
                 }
@@ -1339,4 +1369,250 @@ fn pause_button_and_escape_freeze_simulation_and_toggle_icon() {
     assert!(!game.world.flag(hut_id, p_paused));
     assert!(!game.time_is_stopped());
     assert_eq!(visible_buttons(&game, &screen_state)[0].0, "pause_btn");
+}
+
+#[test]
+fn slingshot_stretch_shoot_and_wolf_hit_sounds_trigger_in_order_and_respect_edge_cases() {
+    let (mut game, screens, warnings, _image_names, sound_names) = load_three_pigs_full();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let idx = |name: &str| {
+        sound_names
+            .iter()
+            .position(|s| s == name)
+            .unwrap_or_else(|| panic!("звук {name} не объявлен: {sound_names:?}"))
+    };
+    let s_stretch = idx("slingshot_stretch");
+    let s_shoot = idx("slingshot_shoot");
+    let s_hit = idx("wolf_hit");
+    let s_hut_hit = idx("hut_hit");
+
+    let p_pig = prop(&game, "pig");
+    let p_anim_frame = prop(&game, "anim_frame");
+    let p_stone = prop(&game, "stone");
+    let p_target_wolf_id = prop(&game, "target_wolf_id");
+    let p_wolf = prop(&game, "wolf");
+    let p_wolf_id = prop(&game, "wolf_id");
+    let p_hp = prop(&game, "hp");
+    let p_hut = prop(&game, "hut");
+    let p_paused = prop(&game, "paused");
+
+    let pig_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_pig))
+        .expect("поросёнок не найден");
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+
+    let mut seen_stones = BTreeSet::new();
+    let mut prev_wolf_hp = std::collections::BTreeMap::<i64, f64>::new();
+    let mut prev_hut_hp = game.world.number_like(hut_id, p_hp).unwrap();
+    let mut stretch_steps = Vec::new();
+    let mut shoot_steps = Vec::new();
+    let mut hit_steps = Vec::new();
+    let mut hut_hit_steps = Vec::new();
+    let mut saw_lethal_hit = false;
+
+    for step in 0..2400 {
+        game.sound_window_mut().clear_marks();
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua на шаге {step}: {}", error.message);
+        }
+
+        let stretch = game.sound_window().mark(s_stretch);
+        let shoot = game.sound_window().mark(s_shoot);
+        let hit = game.sound_window().mark(s_hit);
+        let hut_hit = game.sound_window().mark(s_hut_hit);
+
+        let pig_frame = game
+            .world
+            .number_like(pig_id, p_anim_frame)
+            .unwrap()
+            .round() as i64;
+
+        let mut new_stones = 0usize;
+        for id in game.world.ids() {
+            if game.world.flag(id, p_stone) {
+                let key = (id, game.world.generation(id));
+                if seen_stones.insert(key) {
+                    new_stones += 1;
+                }
+            }
+        }
+
+        let mut cur_wolf_hp = std::collections::BTreeMap::<i64, f64>::new();
+        for id in game.world.ids() {
+            if game.world.flag(id, p_wolf)
+                && let (Some(wid), Some(hp)) = (
+                    game.world.number_like(id, p_wolf_id),
+                    game.world.number_like(id, p_hp),
+                )
+            {
+                cur_wolf_hp.insert(wid.round() as i64, hp);
+            }
+        }
+
+        let mut wolf_took_damage = false;
+        let mut wolf_killed = false;
+        for (&wid, &old_hp) in &prev_wolf_hp {
+            match cur_wolf_hp.get(&wid) {
+                Some(&new_hp) if new_hp < old_hp => wolf_took_damage = true,
+                None if old_hp > 0.0 => {
+                    wolf_took_damage = true;
+                    wolf_killed = true;
+                }
+                _ => {}
+            }
+        }
+        prev_wolf_hp = cur_wolf_hp;
+
+        if stretch {
+            assert_eq!(
+                pig_frame, 7,
+                "натяжение рогатки сработало не на 7-м кадре (шаг {step}, кадр {pig_frame})"
+            );
+            stretch_steps.push(step);
+        }
+
+        assert_eq!(
+            shoot,
+            new_stones > 0,
+            "звук выстрела ({shoot}) разошёлся с выпуском камня ({new_stones}) на шаге {step}"
+        );
+        if shoot {
+            assert_eq!(
+                pig_frame, 15,
+                "выстрел рогатки сработал не на 15-м кадре (шаг {step}, кадр {pig_frame})"
+            );
+            shoot_steps.push(step);
+        }
+
+        assert_eq!(
+            hit, wolf_took_damage,
+            "звук попадания ({hit}) разошёлся с уроном по волку ({wolf_took_damage}) на шаге {step}"
+        );
+        if hit {
+            hit_steps.push(step);
+            if wolf_killed {
+                saw_lethal_hit = true;
+            }
+        }
+
+        let cur_hut_hp = game.world.number_like(hut_id, p_hp).unwrap();
+        let hut_took_damage = cur_hut_hp < prev_hut_hp;
+        prev_hut_hp = cur_hut_hp;
+        assert_eq!(
+            hut_hit, hut_took_damage,
+            "звук удара по дому ({hut_hit}) разошёлся с уроном хижине ({hut_took_damage}) на шаге {step}"
+        );
+        if hut_hit {
+            hut_hit_steps.push(step);
+        }
+    }
+
+    assert!(
+        stretch_steps.len() >= 6,
+        "слишком мало натяжений: {}",
+        stretch_steps.len()
+    );
+    assert!(
+        shoot_steps.len() >= 6,
+        "слишком мало выстрелов: {}",
+        shoot_steps.len()
+    );
+    assert!(
+        hit_steps.len() >= 6,
+        "слишком мало попаданий: {}",
+        hit_steps.len()
+    );
+    assert!(
+        hut_hit_steps.len() >= 3,
+        "слишком мало звуков удара по хижине: {}",
+        hut_hit_steps.len()
+    );
+    assert!(
+        saw_lethal_hit,
+        "звук попадания не сработал при добивающем ударе по волку"
+    );
+
+    // Порядок и интервалы первого цикла: натяжение -> (~0.38 с) -> выстрел -> (>=0.20 с) -> удар
+    let stretch_to_shoot = shoot_steps[0] - stretch_steps[0];
+    assert!(
+        (20..=26).contains(&stretch_to_shoot),
+        "интервал между натяжением и выстрелом вне ожидания: {stretch_to_shoot} шагов"
+    );
+    let shoot_to_hit = hit_steps[0] - shoot_steps[0];
+    assert!(
+        shoot_to_hit >= 12,
+        "попадание случилось слишком рано после выстрела: {shoot_to_hit} шагов"
+    );
+
+    // Отрицательный случай 1: если целевой волк погиб до прилёта камня, звук попадания не звучит
+    let mut stone_and_target = None;
+    for _ in 0..300 {
+        game.sound_window_mut().clear_marks();
+        game.step(StepInput::empty());
+        let stones: Vec<_> = game
+            .world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_stone))
+            .collect();
+        if stones.len() == 1 {
+            let stone_id = stones[0];
+            let wid = game
+                .world
+                .number_like(stone_id, p_target_wolf_id)
+                .unwrap()
+                .round() as i64;
+            if let Some(wolf_obj) = game.world.ids().find(|&id| {
+                game.world.flag(id, p_wolf)
+                    && game
+                        .world
+                        .number_like(id, p_wolf_id)
+                        .is_some_and(|v| v.round() as i64 == wid)
+            }) {
+                stone_and_target = Some((stone_id, wolf_obj));
+                break;
+            }
+        }
+    }
+    let (stone_id, wolf_obj) = stone_and_target.expect("не поймали одиночный камень в полёте");
+    // Убиваем цель заранее и ждём, пока этот камень долетит и исчезнет
+    game.world.set_number(wolf_obj, p_hp, 0.0);
+    let mut stone_expired = false;
+    for _ in 0..120 {
+        game.sound_window_mut().clear_marks();
+        game.step(StepInput::empty());
+        let still_there = game
+            .world
+            .ids()
+            .any(|id| id == stone_id && game.world.flag(id, p_stone));
+        if !still_there {
+            stone_expired = true;
+            assert!(
+                !game.sound_window().mark(s_hit),
+                "звук попадания сработал по уже мёртвому волку"
+            );
+            break;
+        }
+    }
+    assert!(stone_expired, "камень не завершил полёт");
+
+    // Отрицательный случай 2: на паузе ни один из звуков не срабатывает
+    let mut runner = Runner::new();
+    let screen_state = ScreenState::from_config(&screens);
+    game.world.set_number(hut_id, property::TIME_SCALE, 0.0);
+    game.world.set_flag(hut_id, p_paused, true);
+    for _ in 0..180 {
+        runner.advance_or_reset(&mut game, 1.0 / 60.0, screen_state.is_live(&screens));
+        assert!(!game.sound_window().mark(s_stretch), "натяжение на паузе");
+        assert!(!game.sound_window().mark(s_shoot), "выстрел на паузе");
+        assert!(!game.sound_window().mark(s_hit), "попадание на паузе");
+        assert!(!game.sound_window().mark(s_hut_hit), "удар по дому на паузе");
+    }
 }

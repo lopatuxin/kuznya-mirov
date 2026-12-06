@@ -18,6 +18,12 @@
     "rules": "rules.json",
     "screens": "screens.json",
     "code": "code.lua",
+    "sounds": {
+      "slingshot_stretch": "sounds/slingshot_stretch.wav",
+      "slingshot_shoot": "sounds/slingshot_shoot.wav",
+      "wolf_hit": "sounds/wolf_hit.wav",
+      "hut_hit": "sounds/hut_hit.wav"
+    },
     "fonts": {
       "ui": {
         "path": "fonts/Rubik.ttf",

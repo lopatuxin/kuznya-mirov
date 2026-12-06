@@ -34,6 +34,7 @@
       "anim_frame": 0,
       "anim_time": -1,
       "shoot_cooldown": 0.35,
+      "stretch_played": 0,
       "shot_fired": 0,
       "target_wolf_id": 0
     },
