@@ -131,6 +131,162 @@
     }
   ],
   "screens": [
-    { "name": "game", "world_runs": true, "elements": [] }
+    {
+      "name": "game",
+      "world_runs": true,
+      "elements": [
+        {
+          "kind": "panel",
+          "anchor": "top",
+          "offset": [0, 20],
+          "size": [400, 140],
+          "image": "wave_plaque"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top",
+          "offset": [-0.5, 31.5],
+          "size": [116, 26],
+          "text": "УРОВЕНЬ {level}",
+          "font": "ui",
+          "font_size": 17,
+          "color": "#140d09",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top",
+          "offset": [2.5, 31.5],
+          "size": [116, 26],
+          "text": "УРОВЕНЬ {level}",
+          "font": "ui",
+          "font_size": 17,
+          "color": "#140d09",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top",
+          "offset": [-0.5, 34.5],
+          "size": [116, 26],
+          "text": "УРОВЕНЬ {level}",
+          "font": "ui",
+          "font_size": 17,
+          "color": "#140d09",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top",
+          "offset": [2.5, 34.5],
+          "size": [116, 26],
+          "text": "УРОВЕНЬ {level}",
+          "font": "ui",
+          "font_size": 17,
+          "color": "#140d09",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top",
+          "offset": [1, 35],
+          "size": [116, 26],
+          "text": "УРОВЕНЬ {level}",
+          "font": "ui",
+          "font_size": 17,
+          "color": "#140d09",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top",
+          "offset": [1, 33],
+          "size": [116, 26],
+          "text": "УРОВЕНЬ {level}",
+          "font": "ui",
+          "font_size": 17,
+          "color": "#ffe394",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top",
+          "offset": [35.6, 87.6],
+          "size": [252, 50],
+          "text": "ВОЛНА {wave} / {waves_total}",
+          "font": "ui",
+          "font_size": 34,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top",
+          "offset": [40.4, 87.6],
+          "size": [252, 50],
+          "text": "ВОЛНА {wave} / {waves_total}",
+          "font": "ui",
+          "font_size": 34,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top",
+          "offset": [35.6, 92.4],
+          "size": [252, 50],
+          "text": "ВОЛНА {wave} / {waves_total}",
+          "font": "ui",
+          "font_size": 34,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top",
+          "offset": [40.4, 92.4],
+          "size": [252, 50],
+          "text": "ВОЛНА {wave} / {waves_total}",
+          "font": "ui",
+          "font_size": 34,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top",
+          "offset": [38, 93.4],
+          "size": [252, 50],
+          "text": "ВОЛНА {wave} / {waves_total}",
+          "font": "ui",
+          "font_size": 34,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["hut"] },
+          "anchor": "top",
+          "offset": [38, 90],
+          "size": [252, 50],
+          "text": "ВОЛНА {wave} / {waves_total}",
+          "font": "ui",
+          "font_size": 34,
+          "color": "#fff8e8",
+          "align": "center"
+        }
+      ]
+    }
   ]
 }

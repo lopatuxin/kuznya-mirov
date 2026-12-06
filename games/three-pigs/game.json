@@ -50,6 +50,7 @@
       "wolf_bar_back": { "path": "images/ui/wolf_bar_back.png", "slice": [7, 7, 7, 7], "smooth": true },
       "wolf_bar_fill": { "path": "images/ui/wolf_bar_fill.png", "slice": [7, 7, 7, 7], "smooth": true },
       "wolf_bar_trail": { "path": "images/ui/wolf_bar_trail.png", "slice": [7, 7, 7, 7], "smooth": true },
+      "wave_plaque": { "path": "images/ui/wave_plaque.png", "smooth": true },
       "pig_shoot": {
         "path": "images/pig_shoot.png",
         "smooth": true,

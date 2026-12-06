@@ -4,9 +4,10 @@ use std::path::PathBuf;
 
 use engine::core::game::Game;
 use engine::core::input::StepInput;
+use engine::core::interface::{Part, layout as screen_layout};
 use engine::core::property;
 use engine::core::scene::LayerView;
-use engine::core::screens::ScreensConfig;
+use engine::core::screens::{Element, Fill, PanelFill, ScreenState, ScreensConfig, format_text_for};
 use engine::core::world_elements::{OverlayRun, compute_world_draws, overlay_runs};
 use engine::data::load::{ImageVerdict, load_rest_with_stamps, read_entry};
 
@@ -104,7 +105,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 26);
+    assert_eq!(image_names.len(), 27);
 
     let cauldron_id = game
         .world
@@ -846,4 +847,185 @@ fn killed_wolves_play_death_animation_and_remain_as_corpses() {
         "появились предупреждения движка: {:?}",
         game.messages()
     );
+}
+
+#[test]
+fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
+    let (mut game, screens, warnings, image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_hp = prop(&game, "hp");
+    let p_level = prop(&game, "level");
+    let p_wave = prop(&game, "wave");
+    let p_waves_total = prop(&game, "waves_total");
+    let p_wave_remaining = prop(&game, "wave_remaining");
+    let p_wave_pause = prop(&game, "wave_pause");
+    let p_wolf = prop(&game, "wolf");
+    let p_wolf_id = prop(&game, "wolf_id");
+    let p_wolf_corpse = prop(&game, "wolf_corpse");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+
+    let game_screen_id = screens.start_screen;
+    let screen_state = ScreenState::new(game_screen_id);
+    let game_screen = &screens.screens[game_screen_id];
+
+    let read_plaque_texts = |game: &Game| -> (Vec<[f32; 4]>, Vec<String>, Vec<String>) {
+        let parts = screen_layout(
+            game_screen,
+            game_screen_id,
+            &game.world,
+            &screen_state,
+            [1920.0, 1080.0],
+        );
+        let mut plaque_rects = Vec::new();
+        let mut level_texts = Vec::new();
+        let mut wave_texts = Vec::new();
+        for part in parts {
+            let Part::Element(placed) = part else {
+                continue;
+            };
+            match placed.element {
+                Element::Panel { fill, .. } => {
+                    if let PanelFill::Fixed(Fill::Image { image, .. }) = fill
+                        && image_names[*image] == "wave_plaque"
+                    {
+                        plaque_rects.push(placed.rect);
+                    }
+                }
+                Element::Label { text, .. } => {
+                    let rendered = format_text_for(
+                        text,
+                        &game.world,
+                        &game.properties,
+                        placed.object,
+                    );
+                    if rendered.starts_with("УРОВЕНЬ ") {
+                        level_texts.push(rendered);
+                    } else if rendered.starts_with("ВОЛНА ") {
+                        wave_texts.push(rendered);
+                    }
+                }
+                _ => {}
+            }
+        }
+        (plaque_rects, level_texts, wave_texts)
+    };
+
+    // 1. Frame 0: plaque at top center with initial Level 1 and Wave 1 / 5
+    let (plaque_rects, level_texts, wave_texts) = read_plaque_texts(&game);
+    assert_eq!(plaque_rects.len(), 1, "плашка волн должна быть ровно одна");
+    assert_eq!(plaque_rects[0], [760.0, 20.0, 400.0, 140.0]);
+    assert_eq!(level_texts.len(), 6);
+    assert!(level_texts.iter().all(|t| t == "УРОВЕНЬ 1"));
+    assert_eq!(wave_texts.len(), 6);
+    assert!(wave_texts.iter().all(|t| t == "ВОЛНА 1 / 5"));
+
+    // 2. Wave 1 spawns exactly 3 wolves and advances to Wave 2 after they are cleared
+    let mut wave1_wolf_ids = BTreeSet::new();
+    let mut reached_wave2 = false;
+    for step in 0..2400 {
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua на шаге {step}: {}", error.message);
+        }
+        let wave = game.world.number_like(hut_id, p_wave).unwrap().round() as i64;
+        let level = game.world.number_like(hut_id, p_level).unwrap().round() as i64;
+        let total = game.world.number_like(hut_id, p_waves_total).unwrap().round() as i64;
+        assert_eq!(level, 1);
+        assert_eq!(total, 5);
+        assert!((1..=5).contains(&wave), "волна вышла за пределы: {wave}");
+
+        if wave == 1 {
+            for id in game.world.ids() {
+                if game.world.flag(id, p_wolf)
+                    && let Some(wid) = game.world.number_like(id, p_wolf_id)
+                {
+                    wave1_wolf_ids.insert(wid.round() as i64);
+                }
+            }
+        } else if wave == 2 {
+            reached_wave2 = true;
+            let (_, lv, wv) = read_plaque_texts(&game);
+            assert!(lv.iter().all(|t| t == "УРОВЕНЬ 1"));
+            assert!(wv.iter().all(|t| t == "ВОЛНА 2 / 5"));
+            break;
+        }
+    }
+    assert_eq!(
+        wave1_wolf_ids.len(),
+        3,
+        "в первой волне должно выйти ровно 3 волка, вышло {}",
+        wave1_wolf_ids.len()
+    );
+    assert!(reached_wave2, "игра не перешла на вторую волну");
+
+    // 3. Clearing final wave (Wave 5) advances to Level 2, Wave 1, restores HP, clears old corpses
+    let live_ids: Vec<u32> = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf))
+        .collect();
+    for id in live_ids {
+        game.world.set_number(id, p_hp, 0.0);
+    }
+    game.world.set_number(hut_id, p_wave, 5.0);
+    game.world.set_number(hut_id, p_wave_remaining, 0.0);
+    game.world.set_number(hut_id, p_wave_pause, 0.0);
+    game.world.set_number(hut_id, p_hp, 45.0);
+
+    let mut reached_level2 = false;
+    for step in 0..240 {
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua при переходе уровня на шаге {step}: {}", error.message);
+        }
+        let level = game.world.number_like(hut_id, p_level).unwrap().round() as i64;
+        if level == 2 {
+            reached_level2 = true;
+            assert_eq!(game.world.number_like(hut_id, p_wave), Some(1.0));
+            assert_eq!(game.world.number_like(hut_id, p_hp), Some(100.0));
+            assert_eq!(
+                game.world
+                    .ids()
+                    .filter(|&id| game.world.flag(id, p_wolf_corpse))
+                    .count(),
+                0,
+                "трупы с первого уровня должны очиститься при старте второго"
+            );
+            let (_, lv, wv) = read_plaque_texts(&game);
+            assert!(lv.iter().all(|t| t == "УРОВЕНЬ 2"));
+            assert!(wv.iter().all(|t| t == "ВОЛНА 1 / 5"));
+            break;
+        }
+    }
+    assert!(reached_level2, "после зачистки последней волны уровень не увеличился до 2");
+
+    // 4. Hut destruction on Level 2 Wave 3 resets to Level 2 Wave 1 with full HP and clean field
+    game.world.set_number(hut_id, p_wave, 3.0);
+    game.world.set_number(hut_id, p_hp, 0.0);
+    game.step(StepInput::empty());
+    if let Some(error) = game.code_error() {
+        panic!("ошибка Lua при сбросе уровня: {}", error.message);
+    }
+    assert_eq!(game.world.number_like(hut_id, p_level), Some(2.0));
+    assert_eq!(game.world.number_like(hut_id, p_wave), Some(1.0));
+    assert_eq!(game.world.number_like(hut_id, p_hp), Some(100.0));
+    assert_eq!(game.world.number_like(hut_id, p_wave_remaining), Some(5.0));
+    assert_eq!(
+        game.world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_wolf))
+            .count(),
+        0,
+        "живые волки должны очиститься при перезапуске уровня"
+    );
+    let (_, lv, wv) = read_plaque_texts(&game);
+    assert!(lv.iter().all(|t| t == "УРОВЕНЬ 2"));
+    assert!(wv.iter().all(|t| t == "ВОЛНА 1 / 5"));
 }

@@ -10,6 +10,9 @@ local WOLF_STRIKE_FRAME = 6
 local WOLF_DAMAGE = 5
 local WOLF_MAX_HP = 3
 local MAX_WOLVES = 10
+local WAVES_PER_LEVEL = 5
+local WAVE_PAUSE_SEC = 2.0
+local LEVEL_PAUSE_SEC = 2.6
 
 local LAYER_CORPSE = 43
 local LAYER_WOLF = 44
@@ -143,9 +146,42 @@ local function pick_pig_target(pig)
   return find_closest_wolf(dmg_map)
 end
 
+local function wave_wolf_count(level, wave)
+  return 2 + wave + (level - 1) * 2
+end
+
+local function wave_wolf_hp(level)
+  return WOLF_MAX_HP + math.floor((level - 1) / 2)
+end
+
+local function wave_spawn_interval(level, wave)
+  local base = math.max(0.65, 2.15 - (wave - 1) * 0.14 - (level - 1) * 0.10)
+  return base * (0.85 + math.random() * 0.30)
+end
+
+local function clear_battlefield()
+  local tags = { "wolf", "wolf_dying", "wolf_corpse", "wolf_shadow", "corpse_shadow", "stone", "splinter" }
+  for t = 1, #tags do
+    local list = find({ has = { tags[t] } })
+    for i = 1, #list do
+      delete(list[i])
+    end
+  end
+end
+
+local function start_wave(hut, level, wave)
+  hut.level = level
+  hut.wave = wave
+  hut.waves_total = WAVES_PER_LEVEL
+  hut.wave_remaining = wave_wolf_count(level, wave)
+  hut.wave_pause = 0
+  hut.spawn_timer = 0.35
+end
+
 local function spawn_wolf(hut)
   local id = hut.next_id
   hut.next_id = id + 1
+  local max_hp = wave_wolf_hp(hut.level)
 
   local start_x = 36.8
   local start_y = 6.5 + math.random() * 8.8
@@ -166,8 +202,8 @@ local function spawn_wolf(hut)
     layer = LAYER_WOLF,
     wolf = true,
     wolf_id = id,
-    hp = WOLF_MAX_HP,
-    max_hp = WOLF_MAX_HP,
+    hp = max_hp,
+    max_hp = max_hp,
     speed = spd,
     target_x = target_x,
     target_y = target_y,
@@ -301,18 +337,56 @@ function tick_splinter(sp)
 end
 
 function tick_hut(hut)
+  if hut.level < 1 then
+    start_wave(hut, 1, 1)
+  end
+
   if hut.hp <= 0 then
+    clear_battlefield()
     hut.hp = hut.max_hp
+    sync_hut_hp_band(hut)
+    start_wave(hut, hut.level, 1)
+    return
   end
   sync_hut_hp_band(hut)
 
-  hut.spawn_timer = hut.spawn_timer - DT
-  if hut.spawn_timer <= 0 then
-    local wolves = find({ has = { "wolf" } })
-    if #wolves < MAX_WOLVES then
-      spawn_wolf(hut)
+  if hut.wave_pause > 0 then
+    hut.wave_pause = hut.wave_pause - DT
+    if hut.wave_pause <= 0 then
+      if hut.wave < hut.waves_total then
+        start_wave(hut, hut.level, hut.wave + 1)
+      else
+        clear_battlefield()
+        hut.hp = hut.max_hp
+        sync_hut_hp_band(hut)
+        start_wave(hut, hut.level + 1, 1)
+      end
     end
-    hut.spawn_timer = 1.45 + math.random() * 0.95
+    return
+  end
+
+  if hut.wave_remaining > 0 then
+    hut.spawn_timer = hut.spawn_timer - DT
+    if hut.spawn_timer <= 0 then
+      local wolves = find({ has = { "wolf" } })
+      if #wolves < MAX_WOLVES then
+        spawn_wolf(hut)
+        hut.wave_remaining = hut.wave_remaining - 1
+        hut.spawn_timer = wave_spawn_interval(hut.level, hut.wave)
+      else
+        hut.spawn_timer = 0.25
+      end
+    end
+    return
+  end
+
+  local live = find({ has = { "wolf" } })
+  if #live == 0 then
+    if hut.wave < hut.waves_total then
+      hut.wave_pause = WAVE_PAUSE_SEC
+    else
+      hut.wave_pause = LEVEL_PAUSE_SEC
+    end
   end
 end
 

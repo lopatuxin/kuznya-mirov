@@ -19,6 +19,11 @@ const SS = 8; // 8× supersampling for razor-sharp cartoon ink edges
 const HUT_FRAME_W = 306;
 const HUT_FRAME_H = 94;
 
+// Верхняя плашка волн с приклёпанной чугунной биркой уровня:
+// исходник 1302×455 -> 400×140 (в экранных точках 1920×1080).
+const WAVE_PLAQUE_W = 400;
+const WAVE_PLAQUE_H = 140;
+
 // Внутренняя полоска дома (подкладывается ровно под окно рамки с запасом 2–3 px под борта):
 // в исходнике окно 307..1180 × 126..256 -> с нахлёстом 286..1190 × 118..264 = 904×146 -> 222×36 px.
 const HUT_BAR_W = 222;
@@ -134,6 +139,12 @@ await sharp(join(KIT, "house_bar_frame.png"))
   .resize(HUT_FRAME_W, HUT_FRAME_H, { kernel: "lanczos3" })
   .png()
   .toFile(join(OUT, "hut_bar_frame.png"));
+
+// 1б. Верхняя плашка волн и уровня
+await sharp(join(KIT, "wave_plaque.png"))
+  .resize(WAVE_PLAQUE_W, WAVE_PLAQUE_H, { kernel: "lanczos3" })
+  .png()
+  .toFile(join(OUT, "wave_plaque.png"));
 
 // 2. Подложка и заливки полоски дома
 await svgToPng(hutBarBackSvg(), HUT_BAR_W, HUT_BAR_H, join(OUT, "hut_bar_back.png"));

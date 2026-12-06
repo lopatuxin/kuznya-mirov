@@ -15,7 +15,12 @@
       "max_hp": 100,
       "hp_high": true,
       "spawn_timer": 0.25,
-      "next_id": 1
+      "next_id": 1,
+      "level": 1,
+      "wave": 1,
+      "waves_total": 5,
+      "wave_remaining": 3,
+      "wave_pause": 0
     },
     {
       "name": "поросёнок",
