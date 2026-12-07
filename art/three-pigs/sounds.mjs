@@ -236,6 +236,45 @@ function makeHutHit(runTrack) {
   return shapeAndNormalize(biquadLowpass(out, 3700), { peak: 0.62, fadeInSec: 0.002, fadeOutSec: 0.04 });
 }
 
+function makeCauldronPour() {
+  // Выливание кипятка из чугунка: короткий скрип/щелчок рывка, густой плеск воды об землю и шипение пара.
+  const out = new Float64Array(Math.round(0.76 * RATE));
+  const rng = makeRng(9041);
+
+  // 1. Рывок и металлический толчок чугунка (0.00..0.12 с)
+  addLowThump(out, { at: 0.005, dur: 0.11, fStart: 195, fEnd: 92, curve: 4.0, amp: 0.28, decay: 0.032, attack: 0.004 });
+  const creak = biquadBandpass(makeNoiseBurst({ dur: 0.10, attack: 0.006, decay: 0.035, seed: 801 }), 680, 3.2);
+  mixInto(out, creak, 0.01, 0.28);
+
+  // 2. Густой плеск потока и удар воды о землю (0.12..0.46 с)
+  const splashLen = Math.round(0.38 * RATE);
+  const splashRaw = new Float64Array(splashLen);
+  for (let i = 0; i < splashLen; i++) {
+    const t = i / RATE;
+    const env = Math.min(1, t / 0.055) * Math.exp(-Math.max(0, t - 0.08) / 0.11);
+    const bubble = 0.72 + 0.28 * Math.sin(2 * Math.PI * (14 + t * 22) * t);
+    splashRaw[i] = rng() * env * bubble;
+  }
+  const splashMid = biquadBandpass(splashRaw, 780, 0.9);
+  const splashLow = biquadBandpass(splashRaw, 290, 1.1);
+  mixInto(out, splashMid, 0.12, 0.95);
+  mixInto(out, splashLow, 0.15, 0.72);
+  addLowThump(out, { at: 0.19, dur: 0.16, fStart: 140, fEnd: 54, curve: 3.6, amp: 0.34, decay: 0.055, attack: 0.012 });
+
+  // 3. Горячее шипение кипятка и пара (0.20..0.74 с)
+  const hissLen = Math.round(0.54 * RATE);
+  const hissRaw = new Float64Array(hissLen);
+  for (let i = 0; i < hissLen; i++) {
+    const t = i / RATE;
+    const env = Math.min(1, t / 0.07) * Math.exp(-Math.max(0, t - 0.09) / 0.18);
+    hissRaw[i] = rng() * env;
+  }
+  const hiss = biquadLowpass(highpass(hissRaw, 2400), 6200);
+  mixInto(out, hiss, 0.20, 0.58);
+
+  return shapeAndNormalize(biquadLowpass(out, 6500), { peak: 0.68, fadeInSec: 0.004, fadeOutSec: 0.06 });
+}
+
 function encodeWav(samples) {
   const data = Buffer.alloc(samples.length * 2);
   for (let i = 0; i < samples.length; i++) {
@@ -267,6 +306,7 @@ const files = {
   "slingshot_shoot.wav": makeSlingshotShoot(pigTrack),
   "wolf_hit.wav": makeWolfHit(runTrack),
   "hut_hit.wav": makeHutHit(runTrack),
+  "cauldron_pour.wav": makeCauldronPour(),
 };
 
 mkdirSync(outDir, { recursive: true });

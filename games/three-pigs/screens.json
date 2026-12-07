@@ -128,6 +128,78 @@
       "font_size": 0.34,
       "color": "#fff8e8",
       "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["bonus_popup"] },
+      "anchor": "center",
+      "offset": [-0.035, -0.035],
+      "size": [3.2, 0.72],
+      "text": "+{bonus_coins}",
+      "font": "ui",
+      "font_size": 0.56,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["bonus_popup"] },
+      "anchor": "center",
+      "offset": [0.035, -0.035],
+      "size": [3.2, 0.72],
+      "text": "+{bonus_coins}",
+      "font": "ui",
+      "font_size": 0.56,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["bonus_popup"] },
+      "anchor": "center",
+      "offset": [-0.035, 0.035],
+      "size": [3.2, 0.72],
+      "text": "+{bonus_coins}",
+      "font": "ui",
+      "font_size": 0.56,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["bonus_popup"] },
+      "anchor": "center",
+      "offset": [0.035, 0.035],
+      "size": [3.2, 0.72],
+      "text": "+{bonus_coins}",
+      "font": "ui",
+      "font_size": 0.56,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["bonus_popup"] },
+      "anchor": "center",
+      "offset": [0, 0.055],
+      "size": [3.2, 0.72],
+      "text": "+{bonus_coins}",
+      "font": "ui",
+      "font_size": 0.56,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["bonus_popup"] },
+      "anchor": "center",
+      "offset": [0, 0],
+      "size": [3.2, 0.72],
+      "text": "+{bonus_coins}",
+      "font": "ui",
+      "font_size": 0.56,
+      "color": "#ffe672",
+      "align": "center"
     }
   ],
   "screens": [
@@ -135,7 +207,8 @@
       "name": "game",
       "world_runs": true,
       "keys": {
-        "Escape": ["run", "toggle_pause"]
+        "Escape": ["run", "toggle_pause"],
+        "Space": ["run", "use_cauldron"]
       },
       "elements": [
         {
@@ -393,6 +466,110 @@
           "image_hover": "play_btn_hover",
           "image_pressed": "play_btn_pressed",
           "on_click": ["run", "toggle_pause"]
+        },
+        {
+          "kind": "button",
+          "for": { "has": ["cauldron", "cauldron_ready"] },
+          "anchor": "bottom_right",
+          "offset": [44, 46],
+          "size": [186, 186],
+          "text": "",
+          "font": "ui",
+          "image": "cauldron_btn",
+          "image_hover": "cauldron_btn_hover",
+          "image_pressed": "cauldron_btn_pressed",
+          "on_click": ["run", "use_cauldron"]
+        },
+        {
+          "kind": "panel",
+          "for": { "has": ["cauldron"], "without": ["cauldron_ready"] },
+          "anchor": "bottom_right",
+          "offset": [44, 46],
+          "size": [186, 186],
+          "image": "cauldron_btn_cd"
+        },
+        {
+          "kind": "bar",
+          "for": { "has": ["cauldron", "cauldron_cooling"] },
+          "anchor": "bottom_right",
+          "offset": [63, 20],
+          "size": [148, 20],
+          "value": "cauldron_charge",
+          "max": "cauldron_cd_max",
+          "image": "cauldron_cd_fill",
+          "back_image": "cauldron_cd_back"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["cauldron", "cauldron_cooling"] },
+          "anchor": "bottom_right",
+          "offset": [80, 110],
+          "size": [120, 64],
+          "text": "{cauldron_cd_sec}",
+          "font": "ui",
+          "font_size": 56,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["cauldron", "cauldron_cooling"] },
+          "anchor": "bottom_right",
+          "offset": [74, 110],
+          "size": [120, 64],
+          "text": "{cauldron_cd_sec}",
+          "font": "ui",
+          "font_size": 56,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["cauldron", "cauldron_cooling"] },
+          "anchor": "bottom_right",
+          "offset": [80, 104],
+          "size": [120, 64],
+          "text": "{cauldron_cd_sec}",
+          "font": "ui",
+          "font_size": 56,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["cauldron", "cauldron_cooling"] },
+          "anchor": "bottom_right",
+          "offset": [74, 104],
+          "size": [120, 64],
+          "text": "{cauldron_cd_sec}",
+          "font": "ui",
+          "font_size": 56,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["cauldron", "cauldron_cooling"] },
+          "anchor": "bottom_right",
+          "offset": [77, 102],
+          "size": [120, 64],
+          "text": "{cauldron_cd_sec}",
+          "font": "ui",
+          "font_size": 56,
+          "color": "#1c1008",
+          "align": "center"
+        },
+        {
+          "kind": "label",
+          "for": { "has": ["cauldron", "cauldron_cooling"] },
+          "anchor": "bottom_right",
+          "offset": [77, 107],
+          "size": [120, 64],
+          "text": "{cauldron_cd_sec}",
+          "font": "ui",
+          "font_size": 56,
+          "color": "#fff8e8",
+          "align": "center"
         }
       ]
     }

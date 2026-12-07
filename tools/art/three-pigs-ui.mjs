@@ -11,6 +11,7 @@ import sharp from "./node_modules/sharp/lib/index.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const KIT = resolve(HERE, "../../art/three-pigs/ui/kit");
+const CAULDRON_ART = resolve(HERE, "../../art/three-pigs/cauldron");
 const OUT = resolve(HERE, "../../games/three-pigs/images/ui");
 
 const SS = 8; // 8× supersampling for razor-sharp cartoon ink edges
@@ -32,6 +33,11 @@ const COIN_PLAQUE_H = 96;
 // Круглая кнопка паузы / продолжения справа:
 // исходник 950×950 -> 108×108 (в экранных точках 1920×1080).
 const ROUND_BTN_SIZE = 108;
+
+// Главная круглая кнопка котла в правом нижнем углу (как на concept-1-wood-iron.jpg):
+const CAULDRON_BTN_SIZE = 186;
+const CAULDRON_CD_W = 148;
+const CAULDRON_CD_H = 20;
 
 // Внутренняя полоска дома (подкладывается ровно под окно рамки с запасом 2–3 px под борта):
 // в исходнике окно 307..1180 × 126..256 -> с нахлёстом 286..1190 × 118..264 = 904×146 -> 222×36 px.
@@ -348,5 +354,231 @@ await svgToPng(
   WOLF_BAR_H,
   join(OUT, "wolf_bar_trail.png"),
 );
+
+// 4. Главная круглая чугунная кнопка котла (правый нижний угол, как на concept-1-wood-iron.jpg).
+function cauldronButtonBaseSvg({ ready, hover = false, pressed = false }) {
+  const s = CAULDRON_BTN_SIZE * SS;
+  const cx = s / 2;
+  const cy = s / 2;
+  const ink = 3.2 * SS;
+  const outerR = s / 2 - ink;
+  const innerR = outerR - 18.5 * SS;
+  const innerRingR = innerR - 4.5 * SS;
+  const rivetDist = (outerR + innerR) / 2;
+  const rivetR = 4.6 * SS;
+
+  let rivets = "";
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4 + Math.PI / 8;
+    const rx = cx + Math.cos(a) * rivetDist;
+    const ry = cy + Math.sin(a) * rivetDist;
+    rivets += `
+      <circle cx="${rx}" cy="${ry + 1.2 * SS}" r="${rivetR}" fill="#17191f" fill-opacity="0.65"/>
+      <circle cx="${rx}" cy="${ry}" r="${rivetR}" fill="${ready ? "#7c8594" : "#565c67"}" stroke="#1b120e" stroke-width="${2.0 * SS}"/>
+      <circle cx="${rx - 1.3 * SS}" cy="${ry - 1.3 * SS}" r="${1.6 * SS}" fill="#d6dfec" fill-opacity="${ready ? 0.65 : 0.35}"/>
+    `;
+  }
+
+  let fieldStops;
+  if (!ready) {
+    fieldStops = `
+      <stop offset="0" stop-color="#695d53"/>
+      <stop offset="0.58" stop-color="#4e443d"/>
+      <stop offset="1" stop-color="#362f2a"/>
+    `;
+  } else if (pressed) {
+    fieldStops = `
+      <stop offset="0" stop-color="#e5b340"/>
+      <stop offset="0.58" stop-color="#c98520"/>
+      <stop offset="1" stop-color="#9e5e11"/>
+    `;
+  } else if (hover) {
+    fieldStops = `
+      <stop offset="0" stop-color="#fff09c"/>
+      <stop offset="0.55" stop-color="#f9c846"/>
+      <stop offset="1" stop-color="#d98b1e"/>
+    `;
+  } else {
+    fieldStops = `
+      <stop offset="0" stop-color="#ffe57f"/>
+      <stop offset="0.58" stop-color="#f0b234"/>
+      <stop offset="1" stop-color="#c97b18"/>
+    `;
+  }
+
+  const shiftY = pressed ? 2.5 * SS : 0;
+  const arrowOpacity = ready ? 0.96 : 0;
+  const arrows = ready
+    ? `
+      <g transform="translate(0,${shiftY})" stroke="#1b120e" stroke-width="${4.2 * SS}" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="${arrowOpacity}">
+        <line x1="${cx - 21 * SS}" y1="${cy - 48 * SS}" x2="${cx - 21 * SS}" y2="${cy - 25 * SS}"/>
+        <polyline points="${cx - 29 * SS},${cy - 33 * SS} ${cx - 21 * SS},${cy - 24 * SS} ${cx - 13 * SS},${cy - 33 * SS}"/>
+        <line x1="${cx}" y1="${cy - 53 * SS}" x2="${cx}" y2="${cy - 22 * SS}"/>
+        <polyline points="${cx - 9 * SS},${cy - 31 * SS} ${cx},${cy - 21 * SS} ${cx + 9 * SS},${cy - 31 * SS}"/>
+        <line x1="${cx + 21 * SS}" y1="${cy - 48 * SS}" x2="${cx + 21 * SS}" y2="${cy - 25 * SS}"/>
+        <polyline points="${cx + 13 * SS},${cy - 33 * SS} ${cx + 21 * SS},${cy - 24 * SS} ${cx + 29 * SS},${cy - 33 * SS}"/>
+      </g>
+    `
+    : "";
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}">
+    <defs>
+      <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${ready ? "#6c7482" : "#515762"}"/>
+        <stop offset="0.48" stop-color="${ready ? "#474d58" : "#383d46"}"/>
+        <stop offset="1" stop-color="#262930"/>
+      </linearGradient>
+      <radialGradient id="fld" cx="50%" cy="35%" r="65%">
+        ${fieldStops}
+      </radialGradient>
+    </defs>
+    <circle cx="${cx}" cy="${cy}" r="${outerR}" fill="url(#rim)" stroke="#1b120e" stroke-width="${ink * 1.15}"/>
+    <circle cx="${cx}" cy="${cy}" r="${outerR - 3 * SS}" fill="none" stroke="#9aa4b5" stroke-width="${1.8 * SS}" stroke-opacity="${ready ? 0.35 : 0.18}"/>
+    <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#2b1a0c" stroke="#1b120e" stroke-width="${ink}"/>
+    <circle cx="${cx}" cy="${cy}" r="${innerRingR}" fill="url(#fld)" stroke="#1b120e" stroke-width="${2.2 * SS}"/>
+    <path d="M ${cx - innerRingR * 0.68},${cy - innerRingR * 0.42} A ${innerRingR * 0.8},${innerRingR * 0.8} 0 0 1 ${cx + innerRingR * 0.68},${cy - innerRingR * 0.42}"
+      fill="none" stroke="#ffffff" stroke-width="${5.5 * SS}" stroke-linecap="round" stroke-opacity="${ready ? 0.32 : 0.08}"/>
+    ${rivets}
+    ${arrows}
+  </svg>`;
+}
+
+// Чистый мультяшный значок чугунка для круглой кнопки (без обрезанной дужки и верёвки).
+function cauldronIconSvg({ ready, shiftY = 0 }) {
+  const s = CAULDRON_BTN_SIZE * SS;
+  const cx = s / 2;
+  const cy = (ready ? 114 : 96) * SS + shiftY * SS;
+  const ink = 3.2 * SS;
+  const bodyTop = ready ? "#606774" : "#494e58";
+  const bodyMid = ready ? "#3d424d" : "#32363e";
+  const bodyBot = ready ? "#22252c" : "#1d2026";
+  const rimCol = ready ? "#6d7584" : "#505560";
+
+  const water = ready
+    ? `
+      <ellipse cx="${cx}" cy="${cy - 19 * SS}" rx="${32 * SS}" ry="${8.5 * SS}" fill="#b7e7ff"/>
+      <path d="M ${cx - 28 * SS},${cy - 18 * SS}
+        Q ${cx - 22 * SS},${cy - 27 * SS} ${cx - 12 * SS},${cy - 22 * SS}
+        Q ${cx - 4 * SS},${cy - 30 * SS} ${cx + 6 * SS},${cy - 23 * SS}
+        Q ${cx + 16 * SS},${cy - 29 * SS} ${cx + 26 * SS},${cy - 20 * SS}
+        Q ${cx + 28 * SS},${cy - 15 * SS} ${cx + 18 * SS},${cy - 13 * SS}
+        Q ${cx},${cy - 11 * SS} ${cx - 20 * SS},${cy - 13 * SS} Z"
+        fill="#ffffff" stroke="#1b120e" stroke-width="${2.0 * SS}" stroke-linejoin="round"/>
+      <ellipse cx="${cx}" cy="${cy - 16.5 * SS}" rx="${22 * SS}" ry="${4.5 * SS}" fill="#d6f2ff" fill-opacity="0.72"/>
+      <circle cx="${cx - 10 * SS}" cy="${cy - 21 * SS}" r="${3.2 * SS}" fill="#ffffff"/>
+      <circle cx="${cx + 8 * SS}" cy="${cy - 22 * SS}" r="${2.8 * SS}" fill="#ffffff"/>
+    `
+    : `
+      <ellipse cx="${cx}" cy="${cy - 19 * SS}" rx="${32 * SS}" ry="${8.5 * SS}" fill="#1f2228"/>
+    `;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}">
+    <defs>
+      <radialGradient id="pot_body" cx="38%" cy="38%" r="65%">
+        <stop offset="0" stop-color="${bodyTop}"/>
+        <stop offset="0.58" stop-color="${bodyMid}"/>
+        <stop offset="1" stop-color="${bodyBot}"/>
+      </radialGradient>
+    </defs>
+    <!-- Боковые ушки -->
+    <circle cx="${cx - 38 * SS}" cy="${cy - 15 * SS}" r="${6.5 * SS}" fill="none" stroke="#1b120e" stroke-width="${ink * 1.1}"/>
+    <circle cx="${cx - 38 * SS}" cy="${cy - 15 * SS}" r="${5.2 * SS}" fill="none" stroke="${rimCol}" stroke-width="${2.2 * SS}"/>
+    <circle cx="${cx + 38 * SS}" cy="${cy - 15 * SS}" r="${6.5 * SS}" fill="none" stroke="#1b120e" stroke-width="${ink * 1.1}"/>
+    <circle cx="${cx + 38 * SS}" cy="${cy - 15 * SS}" r="${5.2 * SS}" fill="none" stroke="${rimCol}" stroke-width="${2.2 * SS}"/>
+    <!-- Пузатый корпус чугунка -->
+    <path d="M ${cx - 34 * SS},${cy - 16 * SS}
+      C ${cx - 46 * SS},${cy + 4 * SS} ${cx - 36 * SS},${cy + 34 * SS} ${cx},${cy + 36 * SS}
+      C ${cx + 36 * SS},${cy + 34 * SS} ${cx + 46 * SS},${cy + 4 * SS} ${cx + 34 * SS},${cy - 16 * SS} Z"
+      fill="url(#pot_body)" stroke="#1b120e" stroke-width="${ink}" stroke-linejoin="round"/>
+    <!-- Блик на боку чугунка -->
+    <path d="M ${cx - 26 * SS},${cy - 4 * SS} C ${cx - 28 * SS},${cy + 8 * SS} ${cx - 21 * SS},${cy + 18 * SS} ${cx - 12 * SS},${cy + 22 * SS}"
+      fill="none" stroke="#9ea8b8" stroke-width="${4.2 * SS}" stroke-linecap="round" stroke-opacity="${ready ? 0.34 : 0.16}"/>
+    <circle cx="${cx + 22 * SS}" cy="${cy + 2 * SS}" r="${5.2 * SS}" fill="#8e98a8" fill-opacity="${ready ? 0.28 : 0.12}"/>
+    <!-- Ободок горлышка -->
+    <ellipse cx="${cx}" cy="${cy - 18 * SS}" rx="${37 * SS}" ry="${11 * SS}" fill="${rimCol}" stroke="#1b120e" stroke-width="${ink}"/>
+    ${water}
+    <!-- Передняя кромка ободка -->
+    <path d="M ${cx - 36.5 * SS},${cy - 18 * SS} A ${36.5 * SS},${10.8 * SS} 0 0 0 ${cx + 36.5 * SS},${cy - 18 * SS}"
+      fill="none" stroke="#1b120e" stroke-width="${ink}" stroke-linecap="round"/>
+  </svg>`;
+}
+
+async function buildCauldronButtonVariant(opts, outPath) {
+  const baseBuf = await sharp(Buffer.from(cauldronButtonBaseSvg(opts)))
+    .resize(CAULDRON_BTN_SIZE, CAULDRON_BTN_SIZE, { kernel: "lanczos3" })
+    .png()
+    .toBuffer();
+
+  const shiftY = opts.pressed ? 3 : 0;
+  const iconBuf = await sharp(Buffer.from(cauldronIconSvg({ ready: opts.ready, shiftY })))
+    .resize(CAULDRON_BTN_SIZE, CAULDRON_BTN_SIZE, { kernel: "lanczos3" })
+    .png()
+    .toBuffer();
+
+  await sharp(baseBuf)
+    .composite([{ input: iconBuf, left: 0, top: 0 }])
+    .png()
+    .toFile(outPath);
+}
+
+await buildCauldronButtonVariant({ ready: true }, join(OUT, "cauldron_btn.png"));
+await buildCauldronButtonVariant({ ready: true, hover: true }, join(OUT, "cauldron_btn_hover.png"));
+await buildCauldronButtonVariant({ ready: true, pressed: true }, join(OUT, "cauldron_btn_pressed.png"));
+await buildCauldronButtonVariant({ ready: false }, join(OUT, "cauldron_btn_cd.png"));
+
+// Компактная кованая полоска перезарядки котла (под кнопкой).
+function cauldronCdBackSvg() {
+  const w = CAULDRON_CD_W * SS;
+  const h = CAULDRON_CD_H * SS;
+  const r = h / 2;
+  const ink = 2.0 * SS;
+  const rim = 1.6 * SS;
+  const innerInset = ink + rim;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
+    <defs>
+      <linearGradient id="cb_iron" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#606773"/>
+        <stop offset="0.45" stop-color="#3c414b"/>
+        <stop offset="1" stop-color="#272a31"/>
+      </linearGradient>
+      <linearGradient id="cb_trough" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#191311"/>
+        <stop offset="0.55" stop-color="#2b201c"/>
+        <stop offset="1" stop-color="#362823"/>
+      </linearGradient>
+    </defs>
+    <rect x="0" y="0" width="${w}" height="${h}" rx="${r}" fill="#1b120e"/>
+    <rect x="${ink}" y="${ink}" width="${w - 2 * ink}" height="${h - 2 * ink}" rx="${r - ink}" fill="url(#cb_iron)"/>
+    <rect x="${innerInset}" y="${innerInset}" width="${w - 2 * innerInset}" height="${h - 2 * innerInset}" rx="${Math.max(1, r - innerInset)}" fill="url(#cb_trough)"/>
+  </svg>`;
+}
+
+function cauldronCdFillSvg() {
+  const w = CAULDRON_CD_W * SS;
+  const h = CAULDRON_CD_H * SS;
+  const inset = 3.6 * SS;
+  const iw = w - 2 * inset;
+  const ih = h - 2 * inset;
+  const ir = ih / 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
+    <defs>
+      <linearGradient id="cf" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#a8e6ff"/>
+        <stop offset="0.55" stop-color="#58b8eb"/>
+        <stop offset="1" stop-color="#2f7cb3"/>
+      </linearGradient>
+      <clipPath id="cf_clip">
+        <rect x="${inset}" y="${inset}" width="${iw}" height="${ih}" rx="${ir}"/>
+      </clipPath>
+    </defs>
+    <g clip-path="url(#cf_clip)">
+      <rect x="${inset}" y="${inset}" width="${iw}" height="${ih}" fill="url(#cf)"/>
+      <rect x="${inset}" y="${inset + 0.8 * SS}" width="${iw}" height="${3.2 * SS}" fill="#ffffff" fill-opacity="0.55"/>
+    </g>
+  </svg>`;
+}
+
+await svgToPng(cauldronCdBackSvg(), CAULDRON_CD_W, CAULDRON_CD_H, join(OUT, "cauldron_cd_back.png"));
+await svgToPng(cauldronCdFillSvg(), CAULDRON_CD_W, CAULDRON_CD_H, join(OUT, "cauldron_cd_fill.png"));
 
 console.log("Generated UI bar assets in", OUT);

@@ -131,7 +131,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 34);
+    assert_eq!(image_names.len(), 46);
 
     let cauldron_id = game
         .world
@@ -139,15 +139,29 @@ fn three_pigs_map_loads_without_errors_or_warnings() {
         .find(|&id| {
             game.world
                 .image(id, property::IMAGE)
-                .is_some_and(|img| image_names[img] == "cauldron")
+                .is_some_and(|img| image_names[img] == "cauldron_boiling")
         })
-        .expect("чугунок не найден");
+        .expect("чугунок с кипятком не найден");
     let pos = game.world.vec2(cauldron_id, property::POSITION).unwrap();
     let size = game.world.vec2(cauldron_id, property::SIZE).unwrap();
     let cauldron_bottom = pos[1] + size[1];
     assert!(
         cauldron_bottom < 6.0,
         "чугунок висит слишком низко и перекроет волков: низ={cauldron_bottom:.2}"
+    );
+    let pole_tip_id = game
+        .world
+        .ids()
+        .find(|&id| {
+            game.world
+                .image(id, property::IMAGE)
+                .is_some_and(|img| image_names[img] == "straw_hut_pole_tip")
+        })
+        .expect("передний слой кончика ветки не найден");
+    assert!(
+        game.world.layer(pole_tip_id, property::LAYER).unwrap()
+            > game.world.layer(cauldron_id, property::LAYER).unwrap(),
+        "кончик ветки должен лежать поверх дужки чугунка"
     );
 }
 
@@ -1296,11 +1310,18 @@ fn pause_button_and_escape_freeze_simulation_and_toggle_icon() {
             screens::process_ui_queue(queue, mouse, game, &screens, state, viewport);
         };
 
-    // 1. В начале игра идёт и видна ровно одна кнопка — пауза
+    // 1. В начале игра идёт и видна кнопка паузы (рядом с кнопкой котла)
     let btns = visible_buttons(&game, &screen_state);
-    assert_eq!(btns.len(), 1);
-    assert_eq!(btns[0].0, "pause_btn");
-    assert_eq!(btns[0].1, [1780.0, 47.0, 108.0, 108.0]);
+    assert_eq!(btns.len(), 2);
+    let pause_btn = btns
+        .iter()
+        .find(|(name, _)| name == "pause_btn")
+        .expect("кнопка паузы не найдена");
+    assert_eq!(pause_btn.1, [1780.0, 47.0, 108.0, 108.0]);
+    assert!(
+        btns.iter().any(|(name, _)| name == "cauldron_btn"),
+        "кнопка котла не найдена: {btns:?}"
+    );
     assert!(!game.world.flag(hut_id, p_paused));
     assert!(!game.time_is_stopped());
 
@@ -1318,16 +1339,16 @@ fn pause_button_and_escape_freeze_simulation_and_toggle_icon() {
     let step_before_pause = game.step_count();
 
     // 2. Щелчок по кнопке паузы останавливает время и меняет значок на треугольник
-    let cx = btns[0].1[0] + btns[0].1[2] / 2.0;
-    let cy = btns[0].1[1] + btns[0].1[3] / 2.0;
+    let cx = pause_btn.1[0] + pause_btn.1[2] / 2.0;
+    let cy = pause_btn.1[1] + pause_btn.1[3] / 2.0;
     click_at(cx, cy, &mut queue, &mut mouse, &mut game, &mut screen_state);
 
     assert!(game.world.flag(hut_id, p_paused));
     assert!(game.time_is_stopped());
     assert_eq!(game.time_scale(), 0.0);
     let btns = visible_buttons(&game, &screen_state);
-    assert_eq!(btns.len(), 1);
-    assert_eq!(btns[0].0, "play_btn");
+    assert!(btns.iter().any(|(name, _)| name == "play_btn"));
+    assert!(!btns.iter().any(|(name, _)| name == "pause_btn"));
 
     // 3. Три секунды реального времени на паузе не двигают мир
     for _ in 0..180 {
@@ -1345,8 +1366,8 @@ fn pause_button_and_escape_freeze_simulation_and_toggle_icon() {
     assert!(!game.time_is_stopped());
     assert_eq!(game.time_scale(), 1.0);
     let btns = visible_buttons(&game, &screen_state);
-    assert_eq!(btns.len(), 1);
-    assert_eq!(btns[0].0, "pause_btn");
+    assert!(btns.iter().any(|(name, _)| name == "pause_btn"));
+    assert!(!btns.iter().any(|(name, _)| name == "play_btn"));
 
     runner.advance_or_reset(&mut game, 1.0 / 60.0, screen_state.is_live(&screens));
     assert_eq!(
@@ -1363,12 +1384,20 @@ fn pause_button_and_escape_freeze_simulation_and_toggle_icon() {
     press_escape(&mut queue, &mut mouse, &mut game, &mut screen_state);
     assert!(game.world.flag(hut_id, p_paused));
     assert!(game.time_is_stopped());
-    assert_eq!(visible_buttons(&game, &screen_state)[0].0, "play_btn");
+    assert!(
+        visible_buttons(&game, &screen_state)
+            .iter()
+            .any(|(name, _)| name == "play_btn")
+    );
 
     press_escape(&mut queue, &mut mouse, &mut game, &mut screen_state);
     assert!(!game.world.flag(hut_id, p_paused));
     assert!(!game.time_is_stopped());
-    assert_eq!(visible_buttons(&game, &screen_state)[0].0, "pause_btn");
+    assert!(
+        visible_buttons(&game, &screen_state)
+            .iter()
+            .any(|(name, _)| name == "pause_btn")
+    );
 }
 
 #[test]
@@ -1613,6 +1642,315 @@ fn slingshot_stretch_shoot_and_wolf_hit_sounds_trigger_in_order_and_respect_edge
         assert!(!game.sound_window().mark(s_stretch), "натяжение на паузе");
         assert!(!game.sound_window().mark(s_shoot), "выстрел на паузе");
         assert!(!game.sound_window().mark(s_hit), "попадание на паузе");
-        assert!(!game.sound_window().mark(s_hut_hit), "удар по дому на паузе");
+        assert!(
+            !game.sound_window().mark(s_hut_hit),
+            "удар по дому на паузе"
+        );
     }
+}
+
+#[test]
+fn cauldron_boiling_steam_button_pour_damage_crowd_bonus_and_cooldown() {
+    let (mut game, screens, warnings, image_names, sound_names) = load_three_pigs_full();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let s_pour = sound_names
+        .iter()
+        .position(|s| s == "cauldron_pour")
+        .expect("звук cauldron_pour не объявлен");
+
+    let p_hut = prop(&game, "hut");
+    let p_coins = prop(&game, "coins");
+    let p_paused = prop(&game, "paused");
+    let p_cauldron = prop(&game, "cauldron");
+    let p_ready = prop(&game, "cauldron_ready");
+    let p_pouring = prop(&game, "cauldron_pouring");
+    let p_cooling = prop(&game, "cauldron_cooling");
+    let p_cd_sec = prop(&game, "cauldron_cd_sec");
+    let p_steam = prop(&game, "steam_puff");
+    let p_drop = prop(&game, "water_drop");
+    let p_splash = prop(&game, "splash_ring");
+    let p_popup = prop(&game, "bonus_popup");
+    let p_bonus_coins = prop(&game, "bonus_coins");
+    let p_wolf = prop(&game, "wolf");
+    let p_wolf_dying = prop(&game, "wolf_dying");
+    let p_hp = prop(&game, "hp");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+    let cauldron_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_cauldron))
+        .expect("чугунок не найден");
+
+    let viewport = [1920.0_f32, 1080.0];
+    let mut screen_state = ScreenState::from_config(&screens);
+    let mut queue = UiQueue::new();
+    let mut mouse = MouseState::default();
+
+    let press_key = |key: &str,
+                     queue: &mut UiQueue,
+                     mouse: &mut MouseState,
+                     game: &mut Game,
+                     state: &mut ScreenState| {
+        queue.push_key_down(key);
+        queue.push_key_up(key);
+        screens::process_ui_queue(queue, mouse, game, &screens, state, viewport);
+    };
+
+    let cauldron_btn_rect = |game: &Game, state: &ScreenState| -> Option<[f32; 4]> {
+        let screen_id = state.active();
+        let parts = screen_layout(
+            &screens.screens[screen_id],
+            screen_id,
+            &game.world,
+            state,
+            viewport,
+        );
+        for part in parts {
+            let Part::Element(placed) = part else {
+                continue;
+            };
+            if let Element::Button { fill, .. } = placed.element
+                && let Fill::Image { image, .. } = fill
+                && image_names[*image] == "cauldron_btn"
+            {
+                return Some(placed.rect);
+            }
+        }
+        None
+    };
+
+    // 1. На старте котёл полон кипятком, видна кнопка и за секунду поднимается живой пар
+    assert!(game.world.flag(cauldron_id, p_ready));
+    assert_eq!(
+        game.world
+            .image(cauldron_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("cauldron_boiling")
+    );
+    let btn_rect = cauldron_btn_rect(&game, &screen_state).expect("кнопка котла должна быть видна");
+    assert_eq!(btn_rect, [1690.0, 848.0, 186.0, 186.0]);
+
+    let mut saw_idle_steam = false;
+    for _ in 0..60 {
+        game.step(StepInput::empty());
+        if game.world.ids().any(|id| game.world.flag(id, p_steam)) {
+            saw_idle_steam = true;
+        }
+    }
+    assert!(saw_idle_steam, "над кипящим чугунком не появился пар");
+
+    // 2. Отрицательный случай: на паузе Space не запускает котёл
+    press_key(
+        "Escape",
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut screen_state,
+    );
+    assert!(game.world.flag(hut_id, p_paused));
+    game.sound_window_mut().clear_marks();
+    press_key(
+        "Space",
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut screen_state,
+    );
+    assert!(
+        game.world.flag(cauldron_id, p_ready),
+        "котёл сработал на паузе"
+    );
+    assert!(
+        !game.sound_window().mark(s_pour),
+        "звук выливания сработал на паузе"
+    );
+    press_key(
+        "Escape",
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut screen_state,
+    );
+
+    // 3. Собираем 3 живых волков и ставим их прямо под котлом у стены, чтобы проверить удар и бонус за толпу
+    for _ in 0..420 {
+        game.step(StepInput::empty());
+        let live_count = game
+            .world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_wolf))
+            .count();
+        if live_count >= 3 {
+            break;
+        }
+    }
+    let live_wolves: Vec<_> = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf))
+        .take(3)
+        .collect();
+    assert_eq!(
+        live_wolves.len(),
+        3,
+        "не собралось 3 живых волка для проверки толпы"
+    );
+    for (idx, &wid) in live_wolves.iter().enumerate() {
+        game.world
+            .set_vec2(wid, property::POSITION, [13.5 + idx as f64 * 1.1, 8.8]);
+        game.world.set_number(wid, p_hp, 3.0);
+    }
+    // Убираем камни в полёте, чтобы они не смазали подсчёт монет от котла
+    let p_stone = prop(&game, "stone");
+    let stones: Vec<_> = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_stone))
+        .collect();
+    for sid in stones {
+        game.world.delete(sid);
+    }
+
+    let coins_before = game.world.number_like(hut_id, p_coins).unwrap();
+
+    // Щёлкаем мышкой по круглой кнопке котла
+    game.sound_window_mut().clear_marks();
+    let cx = btn_rect[0] + btn_rect[2] / 2.0;
+    let cy = btn_rect[1] + btn_rect[3] / 2.0;
+    queue.push_mouse_move(cx, cy);
+    queue.push_mouse_down();
+    screens::process_ui_queue(
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &screens,
+        &mut screen_state,
+        viewport,
+    );
+    queue.push_mouse_up();
+    screens::process_ui_queue(
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &screens,
+        &mut screen_state,
+        viewport,
+    );
+
+    assert!(
+        game.sound_window().mark(s_pour),
+        "звук cauldron_pour не проигрался"
+    );
+    assert!(!game.world.flag(cauldron_id, p_ready));
+    assert!(game.world.flag(cauldron_id, p_pouring));
+    assert_eq!(
+        game.world
+            .image(cauldron_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("cauldron_empty")
+    );
+    assert!(
+        cauldron_btn_rect(&game, &screen_state).is_none(),
+        "во время выливания активная кнопка должна скрыться"
+    );
+
+    // Повторное нажатие Space во время выливания игнорируется
+    game.sound_window_mut().clear_marks();
+    press_key(
+        "Space",
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut screen_state,
+    );
+    assert!(
+        !game.sound_window().mark(s_pour),
+        "повторный Space сработал при выливании"
+    );
+
+    let mut saw_drops = false;
+    let mut saw_splash = false;
+    let mut saw_popup_coins = None;
+    for _ in 0..50 {
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua при выливании: {}", error.message);
+        }
+        if game.world.ids().any(|id| game.world.flag(id, p_drop)) {
+            saw_drops = true;
+        }
+        if game.world.ids().any(|id| game.world.flag(id, p_splash)) {
+            saw_splash = true;
+        }
+        for id in game.world.ids() {
+            if game.world.flag(id, p_popup) {
+                saw_popup_coins = game.world.number_like(id, p_bonus_coins);
+            }
+        }
+    }
+
+    assert!(saw_drops, "при выливании не появились капли кипятка");
+    assert!(saw_splash, "при ударе кипятка не появился всплеск на земле");
+    for &wid in &live_wolves {
+        assert!(
+            !game.world.flag(wid, p_wolf)
+                && (game.world.flag(wid, p_wolf_dying)
+                    || game.world.flag(wid, prop(&game, "wolf_corpse"))),
+            "волк под котлом не был убит кипятком"
+        );
+    }
+    let coins_after = game.world.number_like(hut_id, p_coins).unwrap();
+    // 3 волка × 5 базовых = 15 + бонус за толпу 15 (×2) = +30 монет
+    assert_eq!(
+        coins_after - coins_before,
+        30.0,
+        "ожидали +30 монет за толпу из 3 волков (15 базовых + 15 бонуса)"
+    );
+    assert_eq!(
+        saw_popup_coins,
+        Some(15.0),
+        "всплывающий бонус должен показать +15 монет"
+    );
+
+    // 4. Котёл ушёл на перезарядку (8 секунд), Space на перезарядке игнорируется
+    assert!(game.world.flag(cauldron_id, p_cooling));
+    assert!(game.world.number_like(cauldron_id, p_cd_sec).unwrap() >= 7.0);
+    game.sound_window_mut().clear_marks();
+    press_key(
+        "Space",
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut screen_state,
+    );
+    assert!(
+        !game.sound_window().mark(s_pour),
+        "котёл сработал на перезарядке"
+    );
+
+    // Прогоняем перезарядку (8 секунд = 480 шагов + небольшой запас)
+    for _ in 0..500 {
+        game.step(StepInput::empty());
+    }
+    assert!(
+        game.world.flag(cauldron_id, p_ready),
+        "котёл не перезарядился через 8 секунд"
+    );
+    assert!(!game.world.flag(cauldron_id, p_cooling));
+    assert_eq!(
+        game.world
+            .image(cauldron_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("cauldron_boiling")
+    );
+    assert!(
+        cauldron_btn_rect(&game, &screen_state).is_some(),
+        "после перезарядки кнопка котла должна вернуться"
+    );
 }

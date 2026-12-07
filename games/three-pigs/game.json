@@ -22,7 +22,8 @@
       "slingshot_stretch": "sounds/slingshot_stretch.wav",
       "slingshot_shoot": "sounds/slingshot_shoot.wav",
       "wolf_hit": "sounds/wolf_hit.wav",
-      "hut_hit": "sounds/hut_hit.wav"
+      "hut_hit": "sounds/hut_hit.wav",
+      "cauldron_pour": "sounds/cauldron_pour.wav"
     },
     "fonts": {
       "ui": {
@@ -44,7 +45,19 @@
         "offset": [0.1, 0]
       },
       "straw_hut_sill": { "path": "images/straw_hut_sill.png", "smooth": true },
+      "straw_hut_pole_tip": { "path": "images/straw_hut_pole_tip.png", "smooth": true },
       "cauldron": { "path": "images/cauldron.png", "smooth": true },
+      "cauldron_boiling": { "path": "images/cauldron_boiling.png", "smooth": true },
+      "cauldron_empty": { "path": "images/cauldron_empty.png", "smooth": true },
+      "steam_puff": { "path": "images/steam_puff.png", "smooth": true },
+      "splash_ring": { "path": "images/splash_ring.png", "smooth": true },
+      "water_drop": {
+        "path": "images/water_drop.png",
+        "smooth": true,
+        "frames": 12,
+        "columns": 6,
+        "frame_by": "anim_frame"
+      },
       "stump": { "path": "images/stump.png", "smooth": true },
       "front_edge_right": { "path": "images/front_edge_right.png", "smooth": true },
       "hut_bar_frame": { "path": "images/ui/hut_bar_frame.png", "smooth": true },
@@ -64,6 +77,12 @@
       "play_btn": { "path": "images/ui/play_btn.png", "smooth": true },
       "play_btn_hover": { "path": "images/ui/play_btn_hover.png", "smooth": true },
       "play_btn_pressed": { "path": "images/ui/play_btn_pressed.png", "smooth": true },
+      "cauldron_btn": { "path": "images/ui/cauldron_btn.png", "smooth": true },
+      "cauldron_btn_hover": { "path": "images/ui/cauldron_btn_hover.png", "smooth": true },
+      "cauldron_btn_pressed": { "path": "images/ui/cauldron_btn_pressed.png", "smooth": true },
+      "cauldron_btn_cd": { "path": "images/ui/cauldron_btn_cd.png", "smooth": true },
+      "cauldron_cd_back": { "path": "images/ui/cauldron_cd_back.png", "slice": [9, 9, 9, 9], "smooth": true },
+      "cauldron_cd_fill": { "path": "images/ui/cauldron_cd_fill.png", "slice": [9, 9, 9, 9], "smooth": true },
       "pig_shoot": {
         "path": "images/pig_shoot.png",
         "smooth": true,

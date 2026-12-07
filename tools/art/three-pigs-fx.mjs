@@ -11,6 +11,7 @@ import sharp from "./node_modules/sharp/lib/index.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(HERE, "../../games/three-pigs/images");
+const CAULDRON_ART = resolve(HERE, "../../art/three-pigs/cauldron");
 
 const FRAME = 48;
 const COLS = 6;
@@ -107,3 +108,94 @@ await mkdir(OUT, { recursive: true });
 await renderSheet(woodSplinterAInner, "splinter_wood_a.png");
 await renderSheet(woodSplinterBInner, "splinter_wood_b.png");
 await renderSheet(strawSplinterInner, "splinter_straw.png");
+
+// Капля кипятка для брызг при выливании котла (12 кадров поворота, как щепки).
+function waterDropInner() {
+  return `
+    <defs>
+      <linearGradient id="wd_body" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ffffff"/>
+        <stop offset="0.32" stop-color="#d8f2ff"/>
+        <stop offset="0.78" stop-color="#8fd0f2"/>
+        <stop offset="1" stop-color="#5ca8d6"/>
+      </linearGradient>
+    </defs>
+    <path d="M -17,0 Q -6,-10.5 7.5,-8.5 Q 17.5,-6.5 18,0 Q 17.5,6.5 7.5,8.5 Q -6,10.5 -17,0 Z"
+      fill="url(#wd_body)" stroke="${INK}" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M -6,-3.8 Q 3,-5.4 11,-2.2"
+      fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-opacity="0.95"/>
+  `;
+}
+
+await renderSheet(waterDropInner, "water_drop.png");
+
+// Пухлый мультяшный клубок белого пара (над кипящим чугунком и при всплеске кипятка).
+async function renderSteamPuff() {
+  const size = 96;
+  const hi = size * SS;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${hi}" height="${hi}">
+    <defs>
+      <radialGradient id="sp_fill" cx="44%" cy="38%" r="58%">
+        <stop offset="0" stop-color="#ffffff" stop-opacity="0.96"/>
+        <stop offset="0.58" stop-color="#edf8ff" stop-opacity="0.90"/>
+        <stop offset="1" stop-color="#cbe4f5" stop-opacity="0.82"/>
+      </radialGradient>
+    </defs>
+    <g transform="translate(${hi / 2},${hi / 2}) scale(${SS})">
+      <path d="M -26,10 C -34,6 -35,-7 -25,-12 C -24,-24 -10,-30 1,-24 C 11,-32 28,-24 27,-10 C 36,-4 34,11 22,14 C 16,24 -2,25 -10,18 C -18,22 -27,18 -26,10 Z"
+        fill="url(#sp_fill)" stroke="#5b7385" stroke-width="2.8" stroke-linejoin="round" stroke-opacity="0.72"/>
+      <path d="M -17,-8 C -14,-16 -5,-19 2,-15"
+        fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-opacity="0.92"/>
+      <path d="M 9,-15 C 16,-16 20,-10 19,-4"
+        fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-opacity="0.85"/>
+    </g>
+  </svg>`;
+  const outPath = join(OUT, "steam_puff.png");
+  await sharp(Buffer.from(svg)).resize(size, size, { kernel: "lanczos3" }).png().toFile(outPath);
+  console.log("Generated", outPath, `${size}x${size}`);
+}
+
+// Широкий пенный всплеск кипятка на земле в момент удара.
+async function renderSplashRing() {
+  const w = 320;
+  const h = 128;
+  const hiW = w * SS;
+  const hiH = h * SS;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${hiW}" height="${hiH}">
+    <defs>
+      <radialGradient id="sr_fill" cx="50%" cy="46%" r="54%">
+        <stop offset="0" stop-color="#ffffff" stop-opacity="0.92"/>
+        <stop offset="0.48" stop-color="#d4f0ff" stop-opacity="0.86"/>
+        <stop offset="0.84" stop-color="#8ccff2" stop-opacity="0.78"/>
+        <stop offset="1" stop-color="#68b3dc" stop-opacity="0.65"/>
+      </radialGradient>
+    </defs>
+    <g transform="scale(${SS})">
+      <path d="M 38,68 C 16,58 22,42 52,38 C 68,24 102,22 126,28 C 148,14 190,14 212,28 C 242,22 276,30 286,44 C 306,52 302,74 276,82 C 266,98 228,108 194,102 C 166,114 124,112 102,100 C 66,106 34,94 34,78 C 28,74 32,70 38,68 Z"
+        fill="url(#sr_fill)" stroke="${INK}" stroke-width="3.4" stroke-linejoin="round"/>
+      <ellipse cx="160" cy="64" rx="88" ry="24" fill="#ffffff" fill-opacity="0.58"/>
+      <path d="M 88,52 Q 134,36 184,42" fill="none" stroke="#ffffff" stroke-width="4.2" stroke-linecap="round" stroke-opacity="0.9"/>
+      <circle cx="24" cy="40" r="6" fill="#e6f7ff" stroke="${INK}" stroke-width="2.4"/>
+      <circle cx="298" cy="36" r="7" fill="#e6f7ff" stroke="${INK}" stroke-width="2.4"/>
+      <circle cx="288" cy="96" r="5" fill="#e6f7ff" stroke="${INK}" stroke-width="2.2"/>
+      <circle cx="46" cy="100" r="5.5" fill="#e6f7ff" stroke="${INK}" stroke-width="2.2"/>
+    </g>
+  </svg>`;
+  const outPath = join(OUT, "splash_ring.png");
+  await sharp(Buffer.from(svg)).resize(w, h, { kernel: "lanczos3" }).png().toFile(outPath);
+  console.log("Generated", outPath, `${w}x${h}`);
+}
+
+await renderSteamPuff();
+await renderSplashRing();
+
+// Чистые спрайты чугунка (полный с кипятком и пустой) в чётком игровом разрешении.
+await sharp(join(CAULDRON_ART, "cauldron_boiling_cutout.png"))
+  .resize(448, 375, { kernel: "lanczos3" })
+  .png()
+  .toFile(join(OUT, "cauldron_boiling.png"));
+await sharp(join(CAULDRON_ART, "cauldron_empty_cutout.png"))
+  .resize(448, 375, { kernel: "lanczos3" })
+  .png()
+  .toFile(join(OUT, "cauldron_empty.png"));
+console.log("Updated cauldron_boiling.png and cauldron_empty.png");

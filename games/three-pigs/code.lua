@@ -17,8 +17,36 @@ local WAVE_PAUSE_SEC = 2.0
 local LEVEL_PAUSE_SEC = 2.6
 
 local LAYER_CORPSE = 43
+local LAYER_SPLASH = 43
 local LAYER_WOLF = 44
 local LAYER_SPLINTER = 45
+local LAYER_STEAM = 48
+local LAYER_DROP = 49
+local LAYER_POPUP = 52
+
+local CAULDRON_COOLDOWN = 8.0
+local CAULDRON_POUR_DUR = 0.75
+local CAULDRON_IMPACT_TIME = 0.22
+local CAULDRON_DAMAGE = 3
+local CAULDRON_HIT_MAX_X = 18.2
+local CAULDRON_HIT_MIN_Y = 6.8
+local CAULDRON_HIT_MAX_Y = 11.4
+local CAULDRON_RIM_X = 15.65
+local CAULDRON_RIM_Y = 3.55
+local CAULDRON_POUR_X = 16.05
+local CAULDRON_POUR_Y = 3.95
+local CAULDRON_SPLASH_X = 15.35
+local CAULDRON_SPLASH_Y = 9.25
+local DROP_FRAMES = 12
+local DROP_GRAVITY = 21.0
+local MAX_STEAM = 24
+local MAX_DROPS = 36
+
+local fx_seed = 48271
+local function fx_rand()
+  fx_seed = (fx_seed * 16807) % 2147483647
+  return fx_seed / 2147483647
+end
 
 local PIG_SHOOT_FRAMES = 22
 local PIG_SHOOT_FPS = 21
@@ -41,6 +69,30 @@ local WOLF_RECOIL_RECOVER_SPEED = 0.65
 local function find_hut()
   local list = find({ has = { "hut" } })
   return list[1]
+end
+
+local function find_cauldron()
+  local list = find({ has = { "cauldron" } })
+  return list[1]
+end
+
+local function reset_cauldron()
+  local c = find_cauldron()
+  if c == nil then
+    return
+  end
+  c.cauldron_ready = true
+  c.cauldron_pouring = false
+  c.cauldron_cooling = false
+  c.cauldron_cd = 0
+  c.cauldron_cd_max = CAULDRON_COOLDOWN
+  c.cauldron_cd_sec = 0
+  c.cauldron_charge = CAULDRON_COOLDOWN
+  c.pour_time = 0
+  c.pour_hit_done = 0
+  c.steam_timer = 0.15
+  c.stream_timer = 0
+  c.image = "cauldron_boiling"
 end
 
 local function sync_hut_hp_band(hut)
@@ -174,7 +226,19 @@ local function wave_spawn_interval(level, wave)
 end
 
 local function clear_battlefield()
-  local tags = { "wolf", "wolf_dying", "wolf_corpse", "wolf_shadow", "corpse_shadow", "stone", "splinter" }
+  local tags = {
+    "wolf",
+    "wolf_dying",
+    "wolf_corpse",
+    "wolf_shadow",
+    "corpse_shadow",
+    "stone",
+    "splinter",
+    "steam_puff",
+    "water_drop",
+    "splash_ring",
+    "bonus_popup",
+  }
   for t = 1, #tags do
     local list = find({ has = { tags[t] } })
     for i = 1, #list do
@@ -373,6 +437,7 @@ function tick_hut(hut)
 
   if hut.hp <= 0 then
     clear_battlefield()
+    reset_cauldron()
     hut.hp = hut.max_hp
     sync_hut_hp_band(hut)
     start_wave(hut, hut.level, 1)
@@ -387,6 +452,7 @@ function tick_hut(hut)
         start_wave(hut, hut.level, hut.wave + 1)
       else
         clear_battlefield()
+        reset_cauldron()
         hut.hp = hut.max_hp
         sync_hut_hp_band(hut)
         start_wave(hut, hut.level + 1, 1)
@@ -649,4 +715,372 @@ function tick_stone(st)
   local arc = 4 * u * (1 - u) * (0.75 + dist * 0.045)
   st.position.x = x - STONE_SIZE / 2
   st.position.y = y - arc - STONE_SIZE / 2
+end
+
+local function spawn_steam_puff(cx, cy, base_size, rise_speed, life_max, start_opacity)
+  local active = find({ has = { "steam_puff" } })
+  if #active >= MAX_STEAM then
+    return
+  end
+  local sz = base_size * (0.85 + fx_rand() * 0.30)
+  local vx = (fx_rand() - 0.5) * 0.55
+  local vy = -rise_speed * (0.85 + fx_rand() * 0.30)
+  create({
+    name = "пар",
+    position = { cx - sz / 2, cy - sz / 2 },
+    size = { sz, sz },
+    image = "steam_puff",
+    opacity = start_opacity,
+    layer = LAYER_STEAM,
+    steam_puff = true,
+    vx = vx,
+    vy = vy,
+    life = 0,
+    life_max = life_max,
+    start_size_x = sz,
+    start_size_y = sz,
+    hit_flash = start_opacity,
+  })
+end
+
+local function spawn_water_drop(cx, cy, vx, vy, sz, ground_y, life_max)
+  local active = find({ has = { "water_drop" } })
+  if #active >= MAX_DROPS then
+    return
+  end
+  local spin_mag = 14.0 + fx_rand() * 12.0
+  local spin = (fx_rand() < 0.5) and spin_mag or -spin_mag
+  local start_frame = math.floor(fx_rand() * DROP_FRAMES) % DROP_FRAMES
+  create({
+    name = "капля",
+    position = { cx - sz / 2, cy - sz / 2 },
+    size = { sz, sz },
+    image = "water_drop",
+    opacity = 1,
+    layer = LAYER_DROP,
+    water_drop = true,
+    vx = vx,
+    vy = vy,
+    spin = spin,
+    life = 0,
+    life_max = life_max,
+    ground_y = ground_y,
+    anim_time = start_frame,
+    anim_frame = start_frame,
+  })
+end
+
+local function spawn_splash_ring()
+  local w = 4.6
+  local h = 1.85
+  create({
+    name = "всплеск",
+    position = { CAULDRON_SPLASH_X - w / 2, CAULDRON_SPLASH_Y - h / 2 },
+    size = { w, h },
+    image = "splash_ring",
+    opacity = 0.92,
+    layer = LAYER_SPLASH,
+    splash_ring = true,
+    life = 0,
+    life_max = 0.58,
+    start_size_x = w,
+    start_size_y = h,
+  })
+end
+
+local function spawn_bonus_popup(cx, cy, coins)
+  create({
+    name = "бонус",
+    position = { cx - 1.6, cy - 0.36 },
+    size = { 3.2, 0.72 },
+    layer = LAYER_POPUP,
+    bonus_popup = true,
+    bonus_coins = coins,
+    vy = -1.35,
+    life = 0,
+    life_max = 1.15,
+  })
+end
+
+local function apply_cauldron_hit()
+  local hut = find_hut()
+  local wolves = find({ has = { "wolf" } })
+  local hit_wolves = {}
+  local base_sum = 0
+
+  for i = 1, #wolves do
+    local w = wolves[i]
+    if w.hp > 0
+      and w.position.x <= CAULDRON_HIT_MAX_X
+      and w.position.y >= CAULDRON_HIT_MIN_Y
+      and w.position.y <= CAULDRON_HIT_MAX_Y
+    then
+      hit_wolves[#hit_wolves + 1] = w
+      base_sum = base_sum + (w.reward or WOLF_BASE_REWARD)
+    end
+  end
+
+  local hit_count = #hit_wolves
+  local sum_x = 0
+  local sum_y = 0
+  for i = 1, hit_count do
+    local w = hit_wolves[i]
+    sum_x = sum_x + w.position.x + 0.65
+    sum_y = sum_y + w.position.y - 1.1
+    w.hp = w.hp - CAULDRON_DAMAGE
+    w.show_bar = true
+    w.hit_flash = 0.22
+    spawn_steam_puff(w.position.x + 0.6, w.position.y - 0.5, 0.85, 1.35, 0.78, 0.85)
+    if w.hp <= 0 then
+      kill_wolf(w)
+    else
+      if w.attacking then
+        w.position.x = w.position.x + 0.55
+      else
+        w.position.x = w.position.x + 0.75
+      end
+    end
+  end
+
+  if hit_count >= 2 and hut ~= nil then
+    local extra_coins = math.floor(base_sum * 0.5 * (hit_count - 1) + 0.5)
+    if extra_coins > 0 then
+      hut.coins = hut.coins + extra_coins
+      spawn_bonus_popup(sum_x / hit_count, sum_y / hit_count - 0.5, extra_coins)
+    end
+  end
+
+  spawn_splash_ring()
+
+  for _ = 1, 14 do
+    local dx = (fx_rand() - 0.5) * 3.6
+    local sx = CAULDRON_SPLASH_X + dx * 0.55
+    local sy = CAULDRON_SPLASH_Y - 0.2 + (fx_rand() - 0.5) * 0.4
+    local vx = dx * 1.45 + (fx_rand() - 0.5) * 1.4
+    local vy = -(3.2 + fx_rand() * 3.8)
+    local sz = 0.28 + fx_rand() * 0.20
+    local gy = CAULDRON_SPLASH_Y + 0.35 + (fx_rand() - 0.5) * 0.65
+    spawn_water_drop(sx, sy, vx, vy, sz, gy, 0.42 + fx_rand() * 0.22)
+  end
+
+  for _ = 1, 7 do
+    local sx = CAULDRON_SPLASH_X + (fx_rand() - 0.5) * 3.4
+    local sy = CAULDRON_SPLASH_Y - 0.25 + (fx_rand() - 0.5) * 0.65
+    spawn_steam_puff(sx, sy, 0.95, 1.45, 0.88 + fx_rand() * 0.25, 0.86)
+  end
+end
+
+function use_cauldron()
+  local hut = find_hut()
+  if hut ~= nil and hut.paused then
+    return
+  end
+  local c = find_cauldron()
+  if c == nil or not c.cauldron_ready then
+    return
+  end
+  c.cauldron_ready = false
+  c.cauldron_pouring = true
+  c.cauldron_cooling = false
+  c.pour_time = 0
+  c.pour_hit_done = 0
+  c.stream_timer = 0
+  c.image = "cauldron_empty"
+  play_sound("cauldron_pour")
+
+  for _ = 1, 4 do
+    spawn_steam_puff(
+      CAULDRON_RIM_X + (fx_rand() - 0.5) * 0.9,
+      CAULDRON_RIM_Y - 0.1,
+      0.72,
+      1.25,
+      0.75,
+      0.82
+    )
+  end
+end
+
+function tick_cauldron(c)
+  if c.cauldron_pouring then
+    c.pour_time = c.pour_time + DT
+
+    if c.pour_time <= 0.34 then
+      c.stream_timer = c.stream_timer - DT
+      if c.stream_timer <= 0 then
+        c.stream_timer = 0.032
+        for _ = 1, 2 do
+          local ox = CAULDRON_POUR_X + (fx_rand() - 0.5) * 0.45
+          local oy = CAULDRON_POUR_Y + (fx_rand() - 0.5) * 0.25
+          local vx = -0.9 + fx_rand() * 1.9
+          local vy = 3.5 + fx_rand() * 3.2
+          local sz = 0.34 + fx_rand() * 0.20
+          local gy = CAULDRON_SPLASH_Y + 0.3 + (fx_rand() - 0.5) * 0.6
+          spawn_water_drop(ox, oy, vx, vy, sz, gy, 0.52)
+        end
+      end
+    end
+
+    if c.pour_time >= CAULDRON_IMPACT_TIME and c.pour_hit_done == 0 then
+      c.pour_hit_done = 1
+      apply_cauldron_hit()
+    end
+
+    if c.pour_time >= CAULDRON_POUR_DUR then
+      c.cauldron_pouring = false
+      c.cauldron_cooling = true
+      c.cauldron_cd = CAULDRON_COOLDOWN
+      c.cauldron_cd_max = CAULDRON_COOLDOWN
+      c.cauldron_cd_sec = math.ceil(CAULDRON_COOLDOWN)
+      c.cauldron_charge = 0
+      c.steam_timer = 0.5
+    end
+    return
+  end
+
+  if c.cauldron_cooling then
+    c.cauldron_cd = math.max(0, c.cauldron_cd - DT)
+    c.cauldron_cd_sec = math.max(1, math.ceil(c.cauldron_cd))
+    c.cauldron_charge = CAULDRON_COOLDOWN - c.cauldron_cd
+
+    if c.cauldron_cd <= 1.6 then
+      c.steam_timer = c.steam_timer - DT
+      if c.steam_timer <= 0 then
+        c.steam_timer = 0.48
+        spawn_steam_puff(
+          CAULDRON_RIM_X + (fx_rand() - 0.5) * 0.65,
+          CAULDRON_RIM_Y,
+          0.46,
+          0.95,
+          0.85,
+          0.52
+        )
+      end
+    end
+
+    if c.cauldron_cd <= 0 then
+      c.cauldron_cooling = false
+      c.cauldron_ready = true
+      c.cauldron_cd_sec = 0
+      c.cauldron_charge = CAULDRON_COOLDOWN
+      c.image = "cauldron_boiling"
+      c.steam_timer = 0.22
+      for _ = 1, 3 do
+        spawn_steam_puff(
+          CAULDRON_RIM_X + (fx_rand() - 0.5) * 0.85,
+          CAULDRON_RIM_Y - 0.05,
+          0.64,
+          1.15,
+          0.95,
+          0.74
+        )
+      end
+    end
+    return
+  end
+
+  if c.cauldron_ready then
+    c.steam_timer = c.steam_timer - DT
+    if c.steam_timer <= 0 then
+      c.steam_timer = 0.34 + fx_rand() * 0.22
+      spawn_steam_puff(
+        CAULDRON_RIM_X + (fx_rand() - 0.5) * 0.85,
+        CAULDRON_RIM_Y + (fx_rand() - 0.5) * 0.14,
+        0.58,
+        1.05,
+        1.05 + fx_rand() * 0.30,
+        0.72
+      )
+    end
+  end
+end
+
+function tick_steam_puff(p)
+  p.life = p.life + DT
+  if p.life >= p.life_max then
+    delete(p)
+    return
+  end
+  local u = p.life / p.life_max
+  local prev_cx = p.position.x + p.size.x / 2
+  local prev_cy = p.position.y + p.size.y / 2
+  local sway = math.sin(p.life * 4.5 + p.start_size_x * 10) * 0.35
+  local nx = prev_cx + (p.vx + sway) * DT
+  local ny = prev_cy + p.vy * DT
+  local scale = 0.82 + 0.72 * u
+  local nw = p.start_size_x * scale
+  local nh = p.start_size_y * scale
+  p.size.x = nw
+  p.size.y = nh
+  p.position.x = nx - nw / 2
+  p.position.y = ny - nh / 2
+
+  local base_op = p.hit_flash > 0 and p.hit_flash or 0.72
+  if u < 0.18 then
+    p.opacity = base_op * (u / 0.18)
+  else
+    p.opacity = base_op * math.max(0, 1 - (u - 0.18) / 0.82)
+  end
+end
+
+function tick_water_drop(d)
+  d.life = d.life + DT
+  if d.life >= d.life_max then
+    delete(d)
+    return
+  end
+  d.vy = d.vy + DROP_GRAVITY * DT
+  d.position.x = d.position.x + d.vx * DT
+  d.position.y = d.position.y + d.vy * DT
+
+  local bottom = d.position.y + d.size.y
+  if bottom >= d.ground_y and d.vy > 0 then
+    d.position.y = d.ground_y - d.size.y
+    d.vy = -d.vy * 0.24
+    d.vx = d.vx * 0.55
+    if math.abs(d.vy) < 1.2 then
+      d.vy = 0
+      d.vx = 0
+    end
+  end
+
+  d.anim_time = d.anim_time + d.spin * DT
+  d.anim_frame = ((math.floor(d.anim_time) % DROP_FRAMES) + DROP_FRAMES) % DROP_FRAMES
+
+  local rem = d.life_max - d.life
+  if rem < 0.14 then
+    d.opacity = math.max(0, rem / 0.14)
+  end
+end
+
+function tick_splash_ring(s)
+  s.life = s.life + DT
+  if s.life >= s.life_max then
+    delete(s)
+    return
+  end
+  local u = s.life / s.life_max
+  local cx = s.position.x + s.size.x / 2
+  local cy = s.position.y + s.size.y / 2
+  local scale = 0.65 + 0.52 * (1 - (1 - u) * (1 - u))
+  local nw = s.start_size_x * scale
+  local nh = s.start_size_y * scale
+  s.size.x = nw
+  s.size.y = nh
+  s.position.x = cx - nw / 2
+  s.position.y = cy - nh / 2
+  if u < 0.15 then
+    s.opacity = 0.92 * (u / 0.15)
+  else
+    s.opacity = 0.92 * math.max(0, 1 - (u - 0.15) / 0.85)
+  end
+end
+
+function tick_bonus_popup(b)
+  b.life = b.life + DT
+  if b.life >= b.life_max then
+    delete(b)
+    return
+  end
+  b.position.y = b.position.y + b.vy * DT
+  b.vy = b.vy * 0.94
 end
