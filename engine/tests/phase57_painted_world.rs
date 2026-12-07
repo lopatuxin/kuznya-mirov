@@ -346,6 +346,37 @@ fn shadow_on_a_lit_model_or_not_a_flag_is_an_error_with_its_own_place() {
     );
 }
 
+#[test]
+fn cast_shadow_and_align_ground_work_on_lit_models_and_reject_invalid_values() {
+    let game = with_models(
+        &house_and_birch(r#","cast_shadow":false,"align_ground":0.85"#),
+        BOTH,
+    )
+    .expect("cast_shadow и align_ground на lit");
+    let house = model_of(&game, "house");
+    assert!(!house.cast_shadow);
+    assert!(!house.casts_shadow());
+    assert!((house.align_ground - 0.85).abs() < 1e-6);
+    assert!(model_of(&game, "birch").casts_shadow());
+    assert_eq!(model_of(&game, "birch").align_ground, 0.0);
+
+    expect_error(
+        with_models(
+            &house_and_birch(r#","look":"picture","cast_shadow":false"#),
+            BOTH,
+        ),
+        "house → cast_shadow",
+        "только у освещённой модели",
+    );
+    for bad in ["-0.1", "1.2", "\"да\"", "null"] {
+        expect_error(
+            with_models(&house_and_birch(&format!(r#","align_ground":{bad}"#)), BOTH),
+            "house → align_ground",
+            "align_ground",
+        );
+    }
+}
+
 // -------------------------------------------------------------------------------------------
 // Ортографическая камера игры
 // -------------------------------------------------------------------------------------------

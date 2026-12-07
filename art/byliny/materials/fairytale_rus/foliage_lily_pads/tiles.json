@@ -1,0 +1,49 @@
+{
+  "color": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_lily_pads\\color.png",
+  "alpha_check": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_lily_pads\\alpha_check.png",
+  "size": 1024,
+  "bg_rgb": [
+    255,
+    255,
+    255
+  ],
+  "opaque_pct": 47.3,
+  "tiles": {
+    "bottom_left": {
+      "uv": [
+        0.0313,
+        0.4775,
+        0.0322,
+        0.4678
+      ],
+      "fill_pct": 53.4
+    },
+    "bottom_right": {
+      "uv": [
+        0.5254,
+        0.9736,
+        0.04,
+        0.4023
+      ],
+      "fill_pct": 33.4
+    },
+    "top_left": {
+      "uv": [
+        0.0381,
+        0.4668,
+        0.5381,
+        0.9619
+      ],
+      "fill_pct": 54.2
+    },
+    "top_right": {
+      "uv": [
+        0.5322,
+        0.9678,
+        0.5303,
+        0.9678
+      ],
+      "fill_pct": 51.3
+    }
+  }
+}

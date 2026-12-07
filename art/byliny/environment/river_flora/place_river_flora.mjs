@@ -40,6 +40,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../../../..");
 const GAME_DIR = join(REPO, "games/byliny");
 const RIVER_MANIFEST_PATH = join(HERE, "work/kit/manifest.json");
+const RIVER_FOLIAGE_MANIFEST_PATH = join(REPO, "art/byliny/environment/river_foliage/manifest.json");
 const FARM_MANIFEST_PATH = join(REPO, "art/byliny/environment/farmstead_flora/work/kit/manifest.json");
 const FOREST_MANIFEST_PATH = join(REPO, "art/byliny/environment/forest/work/kit/manifest.json");
 const GRID_DENSITY = 2;
@@ -48,8 +49,8 @@ const RIVER_FLORA_PREFIX = "Берег ";
 
 const REGISTER_MODELS = {
   river_cattails_01: { path: "models/river_cattails_01.glb" },
-  river_sedge_01: { path: "models/river_sedge_01.glb" },
-  river_fern_cluster_01: { path: "models/river_fern_cluster_01.glb" },
+  river_sedge_01: { path: "models/river_sedge_01.glb", align_ground: 0.55 },
+  river_fern_cluster_01: { path: "models/river_fern_cluster_01.glb", align_ground: 0.60 },
   river_lily_pads_01: { path: "models/river_lily_pads_01.glb" },
   river_willow_bush_01: { path: "models/river_willow_bush_01.glb" },
   river_willow_tree_01: { path: "models/river_willow_tree_01.glb" },
@@ -58,11 +59,15 @@ const REGISTER_MODELS = {
   river_snag_roots_01: { path: "models/river_snag_roots_01.glb", solid: true, walkable: false },
   river_pebble_cluster_01: { path: "models/river_pebble_cluster_01.glb" },
   river_ford_post_01: { path: "models/river_ford_post_01.glb", solid: true, walkable: false },
-  // Already-built farmstead flora models reused harmoniously on the riverbanks
+  // Upgraded AAA riverbank shrubs, herbs, and dense low understory ("подшёрсток мелкий")
   bush_rowan_01: { path: "models/bush_rowan_01.glb" },
   bush_autumn_01: { path: "models/bush_autumn_01.glb" },
-  weed_clump_tall: { path: "models/weed_clump_tall.glb" },
-  grass_tuft_autumn: { path: "models/grass_tuft_autumn.glb" },
+  bush_hazel_01: { path: "models/bush_hazel_01.glb" },
+  weed_clump_tall: { path: "models/weed_clump_tall.glb", align_ground: 0.45 },
+  grass_tuft_autumn: { path: "models/grass_tuft_autumn.glb", align_ground: 0.65 },
+  river_understory_grass_01: { path: "models/river_understory_grass_01.glb", align_ground: 0.88, cast_shadow: false },
+  river_understory_clover_01: { path: "models/river_understory_clover_01.glb", align_ground: 0.88, cast_shadow: false },
+  river_understory_shore_01: { path: "models/river_understory_shore_01.glb", align_ground: 0.90, cast_shadow: false },
   farmstead_tree_autumn: { path: "models/farmstead_tree_autumn.glb" },
 };
 
@@ -234,7 +239,8 @@ function main() {
   const riverManifest = JSON.parse(readFileSync(RIVER_MANIFEST_PATH, "utf8"));
   const farmManifest = JSON.parse(readFileSync(FARM_MANIFEST_PATH, "utf8"));
   const forestManifest = JSON.parse(readFileSync(FOREST_MANIFEST_PATH, "utf8"));
-  const allManifests = { ...forestManifest, ...farmManifest, ...riverManifest };
+  const foliageManifest = JSON.parse(readFileSync(RIVER_FOLIAGE_MANIFEST_PATH, "utf8"));
+  const allManifests = { ...forestManifest, ...farmManifest, ...riverManifest, ...foliageManifest };
 
   // 1) Register all river flora & detail models in `games/byliny/game.json`
   const gamePath = join(GAME_DIR, "game.json");
@@ -594,63 +600,84 @@ function main() {
     if (p.surf - bedZ < 0.12) continue;
     if (hitsRock(p.cx, p.cy, 0.72, 0.74)) continue;
     if (hitsPlaced(p.cx, p.cy, 1.35, (q) => q.role === "driftwood" || q.role === "lily")) continue;
-    const scale = 1.05 + rng() * 0.42;
+    const scale = 0.88 + rng() * 0.36;
+    const lilyNative = allManifests.river_lily_pads_01.size;
     addEntry({
       label: "кувшинки",
       model: "river_lily_pads_01",
       role: "lily",
       cx: p.cx,
       cy: p.cy,
-      z: p.surf + 0.022,
-      height: +(0.0262 * scale).toFixed(3),
+      z: p.surf + 0.016,
+      height: +(lilyNative[2] * scale).toFixed(3),
       rot: rng() * 360,
       sway: 0,
-      footprintSize: [+(1.74 * scale).toFixed(2), +(1.42 * scale).toFixed(2)],
+      footprintSize: [+(lilyNative[0] * scale).toFixed(2), +(lilyNative[1] * scale).toFixed(2)],
     });
   }
 
   // =========================================================================
-  // PASS 5: RIVERBANK SHRUB CLUSTERS (WILLOW BUSHES, CRIMSON ROWAN, AUTUMN SHRUBS)
+  // PASS 5: RIVERBANK SHRUB CLUSTERS (WILLOW BUSHES, CRIMSON ROWAN, AUTUMN & WILD HAZEL)
   // =========================================================================
   // Hand-curated asymmetric clusters flanking bridge corners, ford shoulders, bends & gorges
   const shrubAnchors = [
     // West gorge & upper bends
     { x: 15.5, side: -1, extra: 1.5, model: "river_willow_bush_01", h: 2.1 },
     { x: 22.8, side:  1, extra: 1.6, model: "river_willow_bush_01", h: 1.9 },
+    { x: 27.6, side: -1, extra: 2.0, model: "bush_hazel_01",        h: 1.42 },
     { x: 33.2, side: -1, extra: 1.7, model: "bush_rowan_01",        h: 1.7 },
     { x: 36.0, side:  1, extra: 1.9, model: "bush_autumn_01",       h: 1.45 },
     { x: 41.2, side:  1, extra: 1.8, model: "river_willow_bush_01", h: 2.0 },
+    { x: 43.8, side:  1, extra: 2.5, model: "bush_hazel_01",        h: 1.38 },
     // Western Ford flanks (framing the crossing without blocking X=52..64!)
     { x: 47.6, side: -1, extra: 1.9, model: "river_willow_bush_01", h: 2.05 },
     { x: 48.2, side:  1, extra: 1.8, model: "bush_rowan_01",        h: 1.65 },
+    { x: 50.0, side: -1, extra: 2.6, model: "bush_hazel_01",        h: 1.36 },
+    { x: 67.2, side:  1, extra: 2.5, model: "bush_hazel_01",        h: 1.40 },
     { x: 67.8, side: -1, extra: 2.1, model: "bush_rowan_01",        h: 1.68 },
     { x: 69.2, side:  1, extra: 1.9, model: "river_willow_bush_01", h: 1.95 },
     // Central S-bend (rich layered Slavic riparian shoreline!)
     { x: 74.0, side:  1, extra: 2.2, model: "bush_autumn_01",       h: 1.48 },
+    { x: 78.2, side:  1, extra: 2.3, model: "bush_hazel_01",        h: 1.44 },
     { x: 80.5, side: -1, extra: 1.7, model: "river_willow_bush_01", h: 2.15 },
+    { x: 82.4, side:  1, extra: 1.9, model: "bush_rowan_01",        h: 1.66 },
     { x: 83.2, side: -1, extra: 2.4, model: "bush_rowan_01",        h: 1.62 },
     { x: 85.8, side:  1, extra: 1.8, model: "river_willow_bush_01", h: 1.95 },
+    { x: 88.8, side: -1, extra: 2.1, model: "bush_hazel_01",        h: 1.42 },
+    { x: 91.2, side:  1, extra: 2.0, model: "bush_hazel_01",        h: 1.40 },
     { x: 92.2, side: -1, extra: 1.9, model: "bush_autumn_01",       h: 1.50 },
     { x: 94.5, side:  1, extra: 2.5, model: "bush_rowan_01",        h: 1.72 },
+    { x: 97.6, side: -1, extra: 2.4, model: "bush_hazel_01",        h: 1.38 },
+    { x: 98.8, side:  1, extra: 1.9, model: "river_willow_bush_01", h: 1.92 },
     { x: 99.8, side: -1, extra: 1.8, model: "river_willow_bush_01", h: 2.10 },
     { x: 102.8, side: 1, extra: 2.1, model: "bush_autumn_01",       h: 1.42 },
+    { x: 106.4, side: 1, extra: 2.2, model: "bush_hazel_01",        h: 1.46 },
     // Kalinov Bridge 4-corner iconic framing (strictly clear of bridge deck X=114..126!)
     { x: 109.8, side: -1, extra: 1.7, model: "bush_rowan_01",        h: 1.75 },
     { x: 110.2, side:  1, extra: 1.8, model: "river_willow_bush_01", h: 1.95 },
+    { x: 112.4, side: -1, extra: 2.5, model: "bush_hazel_01",        h: 1.36 },
+    { x: 128.4, side:  1, extra: 2.3, model: "bush_hazel_01",        h: 1.40 },
     { x: 130.8, side: -1, extra: 2.1, model: "river_willow_bush_01", h: 2.15 },
     { x: 130.5, side:  1, extra: 1.8, model: "bush_rowan_01",        h: 1.72 },
     // East S-bend & birch bank
+    { x: 134.8, side: -1, extra: 1.9, model: "bush_hazel_01",        h: 1.42 },
     { x: 136.8, side: -1, extra: 2.0, model: "bush_autumn_01",       h: 1.48 },
+    { x: 138.8, side:  1, extra: 2.4, model: "bush_hazel_01",        h: 1.42 },
     { x: 141.2, side:  1, extra: 1.9, model: "river_willow_bush_01", h: 2.00 },
+    { x: 143.6, side: -1, extra: 2.1, model: "bush_rowan_01",        h: 1.65 },
     { x: 146.5, side: -1, extra: 1.8, model: "river_willow_bush_01", h: 2.20 },
     { x: 150.2, side:  1, extra: 2.1, model: "bush_rowan_01",        h: 1.66 },
     { x: 153.5, side: -1, extra: 2.2, model: "bush_rowan_01",        h: 1.64 },
+    { x: 156.4, side:  1, extra: 2.2, model: "bush_hazel_01",        h: 1.44 },
+    { x: 157.8, side: -1, extra: 1.9, model: "bush_autumn_01",       h: 1.46 },
     { x: 159.5, side:  1, extra: 1.9, model: "bush_autumn_01",       h: 1.50 },
     { x: 164.8, side: -1, extra: 1.9, model: "river_willow_bush_01", h: 2.08 },
     { x: 169.5, side:  1, extra: 1.8, model: "river_willow_bush_01", h: 1.92 },
+    { x: 172.6, side: -1, extra: 2.3, model: "bush_hazel_01",        h: 1.38 },
     { x: 175.8, side:  1, extra: 2.2, model: "bush_rowan_01",        h: 1.62 },
     { x: 180.8, side: -1, extra: 1.8, model: "river_willow_bush_01", h: 2.12 },
     // East gorge exit
+    { x: 186.8, side:  1, extra: 2.1, model: "bush_hazel_01",        h: 1.40 },
     { x: 190.5, side: -1, extra: 1.7, model: "river_willow_bush_01", h: 2.00 },
     { x: 194.2, side:  1, extra: 1.8, model: "bush_autumn_01",       h: 1.52 },
   ];
@@ -667,18 +694,25 @@ function main() {
     if (hitsPlaced(p.cx, p.cy, 1.45, (q) => q.role === "tree" || q.role === "shrub")) continue;
     const minZ = perimeterMinZ(p.cx, p.cy, 0.55);
     const sway = sh.model === "river_willow_bush_01" ? 0.39 + rng() * 0.08 : 0.41 + rng() * 0.07;
+    const label = sh.model === "bush_rowan_01"
+      ? "рябина"
+      : sh.model === "river_willow_bush_01"
+      ? "ивняк"
+      : sh.model === "bush_hazel_01"
+      ? "орешник"
+      : "куст";
     addEntry({
-      label: sh.model === "bush_rowan_01" ? "рябина" : sh.model === "river_willow_bush_01" ? "ивняк" : "куст",
+      label,
       model: sh.model,
       role: "shrub",
       cx: p.cx,
       cy: p.cy,
-      z: minZ - 0.18,
+      z: minZ - 0.16,
       height: sh.h * (0.90 + rng() * 0.20),
       rot: rng() * 360,
       sway,
       footprintSize: [0.95, 0.95],
-      shadeR: sh.model === "river_willow_bush_01" ? 1.8 : 1.45,
+      shadeR: sh.model === "river_willow_bush_01" ? 1.8 : sh.model === "bush_hazel_01" ? 1.55 : 1.45,
       shadeStrength: 0.42,
     });
   }
@@ -813,6 +847,7 @@ function main() {
       const isFern = (bankSide < 0 && rng() < 0.55) || rng() < 0.36;
       const model = isFern ? "river_fern_cluster_01" : "river_sedge_01";
       const minZ = perimeterMinZ(tx, ty, 0.35);
+      const centerZ = heightAt(tx, ty);
       if (minZ < q.surf - 0.08) continue;
       addEntry({
         label: isFern ? "папоротник" : "осока",
@@ -820,7 +855,7 @@ function main() {
         role: isFern ? "fern" : "sedge",
         cx: tx,
         cy: ty,
-        z: minZ - 0.08,
+        z: centerZ * 0.55 + minZ * 0.45 - 0.05,
         height: isFern ? (0.64 + rng() * 0.26) : (0.72 + rng() * 0.30),
         rot: rng() * 360,
         sway: isFern ? (0.48 + rng() * 0.14) : (0.60 + rng() * 0.16),
@@ -841,6 +876,7 @@ function main() {
       if (hitsCliff(p.cx, p.cy, 0.42) || hitsRock(p.cx, p.cy, 0.22, 0.52)) continue;
       if (hitsPlaced(p.cx, p.cy, 0.72, (u) => u.role === "sedge" || u.role === "fern" || u.role === "cattail")) continue;
       const minZ = perimeterMinZ(p.cx, p.cy, 0.32);
+      const centerZ = heightAt(p.cx, p.cy);
       if (minZ < p.surf - 0.08) continue;
       const rPick = rng();
       const isFern = (side < 0 ? rPick < 0.32 : rPick < 0.20);
@@ -851,7 +887,7 @@ function main() {
         role: isFern ? "fern" : "sedge",
         cx: p.cx,
         cy: p.cy,
-        z: minZ - 0.08,
+        z: centerZ * 0.55 + minZ * 0.45 - 0.05,
         height: isFern ? (0.62 + rng() * 0.26) : (0.72 + rng() * 0.32),
         rot: rng() * 360,
         sway: isFern ? (0.48 + rng() * 0.14) : (0.60 + rng() * 0.16),
@@ -872,6 +908,7 @@ function main() {
       if (hitsCliff(p.cx, p.cy, 0.55) || hitsRock(p.cx, p.cy, 0.35, 0.65)) continue;
       if (hitsPlaced(p.cx, p.cy, 1.15, (u) => u.role === "meadow" || u.role === "shrub" || u.role === "tree")) continue;
       const minZ = perimeterMinZ(p.cx, p.cy, 0.32);
+      const centerZ = heightAt(p.cx, p.cy);
       if (minZ < p.surf + 0.12) continue;
       const isWeed = rng() < 0.44;
       const model = isWeed ? "weed_clump_tall" : "grass_tuft_autumn";
@@ -881,13 +918,152 @@ function main() {
         role: "meadow",
         cx: p.cx,
         cy: p.cy,
-        z: minZ - 0.06,
+        z: centerZ * 0.60 + minZ * 0.40 - 0.04,
         height: isWeed ? (0.74 + rng() * 0.26) : (0.48 + rng() * 0.20),
         rot: rng() * 360,
         sway: isWeed ? (0.56 + rng() * 0.12) : (0.62 + rng() * 0.12),
         footprintSize: [0.76, 0.76],
       });
     }
+  }
+
+  // =========================================================================
+  // PASS 9: DENSE 3-LAYER AAA RIVERBANK UNDERSTORY ("подшёрсток мелкий")
+  // =========================================================================
+  // Slope-aligned (`align_ground: 0.88..0.90`, `cast_shadow: false`) ground cover
+  // placed as OVERLAPPING COMPOSITE RIBBONS & MERGED BOTANICAL DRIFTS (never isolated
+  // polka-dot singletons!), anchored directly at `heightAt(cx, cy) - 0.025`.
+  const uRng = makeRng(20261207);
+  const understoryModels = {
+    shore: { model: "river_understory_shore_01", label: "подшёрсток берега", nativeH: allManifests.river_understory_shore_01.size[2] },
+    clover: { model: "river_understory_clover_01", label: "подшёрсток клевер", nativeH: allManifests.river_understory_clover_01.size[2] },
+    grass: { model: "river_understory_grass_01", label: "подшёрсток трава", nativeH: allManifests.river_understory_grass_01.size[2] },
+  };
+
+  function understoryBlocked(cx, cy) {
+    if (blockedByCorridors(cx, cy, 0.30, false)) return true;
+    // Extra clean clearance on the Western Ford walkable crossing bar
+    if (boxOverlaps(cx, cy, 0.25, 52.4, 112.5, 65.6, 128.5)) return true;
+    if (hitsCliff(cx, cy, 0.35) || hitsRock(cx, cy, 0.04, 0.42)) return true;
+    return false;
+  }
+
+  function tryAddUnderstory(kind, cx, cy, scale, minSameDist, minAnyDist, minAboveWater = -0.03) {
+    if (understoryBlocked(cx, cy)) return false;
+    const q = queryMeander(dense, cx, cy);
+    if (!q) return false;
+    const tz = heightAt(cx, cy);
+    if (tz < q.surf + minAboveWater) return false;
+    const role = `u_${kind}`;
+    if (hitsPlaced(cx, cy, minSameDist, (u) => u.role === role)) return false;
+    if (minAnyDist > 0 && hitsPlaced(cx, cy, minAnyDist, (u) => u.role.startsWith("u_"))) return false;
+    const spec = understoryModels[kind];
+    addEntry({
+      label: spec.label,
+      model: spec.model,
+      role,
+      cx,
+      cy,
+      z: tz - 0.025,
+      height: +(spec.nativeH * scale).toFixed(3),
+      rot: uRng() * 360,
+      sway: 0.24 + uRng() * 0.10,
+      footprintSize: [0.68, 0.68],
+    });
+    return true;
+  }
+
+  // Helper: stamp a merged organic cluster of overlapping carpets (no lone buttons!)
+  function stampUnderstoryDrift(cx, cy, tx, ty, nPieces, spreadAlong, spreadAcross, kinds, minAboveWater = 0.02) {
+    for (let k = 0; k < nPieces; k++) {
+      const aOff = (k === 0 ? 0 : (uRng() - 0.5) * 2.0 * spreadAlong);
+      const cOff = (k === 0 ? 0 : (uRng() - 0.5) * 2.0 * spreadAcross);
+      const px = cx + tx * aOff + (-ty) * cOff;
+      const py = cy + ty * aOff + tx * cOff;
+      const kind = kinds[k % kinds.length];
+      const sc = (k === 0 ? 1.38 : 1.18) + uRng() * 0.46;
+      tryAddUnderstory(kind, px, py, sc, 0.48, 0.34, minAboveWater);
+    }
+  }
+
+  // 9A-1) Continuous lush overlapping shoreline moss/grass/clover ribbon softening the ENTIRE cut-bank lip (X=8..210)
+  for (let x = 8.0; x <= 210.0; x += 0.90) {
+    for (const side of [-1, 1]) {
+      const rx = x + (uRng() - 0.5) * 0.45;
+      const hw = riverHalfWidthAtX(rx);
+      // Inner wet bank-lip carpet (`shore` / `grass` merged tight along the clay cut-bank edge)
+      const pInner = riverPoint(rx, side * (hw - 0.05 + uRng() * 0.72));
+      const innerKind = uRng() < 0.68 ? "shore" : "grass";
+      tryAddUnderstory(innerKind, pInner.cx, pInner.cy, 1.24 + uRng() * 0.46, 0.54, 0.38, -0.02);
+
+      // Overlapping upper-lip shoulder carpet (`grass` / `clover`) welded directly behind inner lip
+      if (uRng() < 0.84) {
+        const pMid = riverPoint(rx + (uRng() - 0.5) * 0.55, side * (hw + 0.55 + uRng() * 0.90));
+        const midKind = uRng() < 0.52 ? "grass" : "clover";
+        tryAddUnderstory(midKind, pMid.cx, pMid.cy, 1.22 + uRng() * 0.48, 0.58, 0.40, 0.02);
+      }
+    }
+  }
+
+  // 9A-2) Damp mossy shoreline & clover cushions welded tightly to the land-side foot of every boulder & ledge
+  for (const rk of existingRocks) {
+    const q = queryMeander(dense, rk.cx, rk.cy);
+    if (!q || Math.abs(q.signed) < q.hw * 0.65) continue;
+    const bankSide = q.signed >= 0 ? 1 : -1;
+    const nPads = rk.model === "river_bank_ledge" ? 4 : 3;
+    for (let k = 0; k < nPads; k++) {
+      const alongOff = (k - (nPads - 1) * 0.5) * Math.max(0.65, rk.w * 0.42) + (uRng() - 0.5) * 0.32;
+      const landPush = rk.r * 0.56 + 0.16 + uRng() * 0.36;
+      const tx = rk.cx + q.tx * alongOff + (-q.ty * bankSide) * landPush;
+      const ty = rk.cy + q.ty * alongOff + (q.tx * bankSide) * landPush;
+      const kind = k % 2 === 0 ? "shore" : (k === 1 ? "clover" : "grass");
+      tryAddUnderstory(kind, tx, ty, 1.22 + uRng() * 0.44, 0.50, 0.36, -0.02);
+    }
+  }
+
+  // 9B) Tightly merged root skirts (4-5 overlapping carpets) tucked directly under EVERY riverbank bush & tree base
+  const woodyAnchors = placed.filter((p) => p.role === "shrub" || p.role === "tree");
+  for (const w of woodyAnchors) {
+    const nSkirts = w.role === "shrub" ? 4 : 5;
+    const baseAng = uRng() * Math.PI * 2;
+    for (let k = 0; k < nSkirts; k++) {
+      const ang = baseAng + (k * Math.PI * 2) / nSkirts + (uRng() - 0.5) * 0.50;
+      const rad = (w.role === "shrub" ? 0.42 : 0.52) + uRng() * (w.role === "shrub" ? 0.52 : 0.62);
+      const tx = w.cx + Math.cos(ang) * rad;
+      const ty = w.cy + Math.sin(ang) * rad;
+      const kind = k % 3 === 0 ? "clover" : (k % 3 === 1 ? "grass" : "shore");
+      tryAddUnderstory(kind, tx, ty, 1.24 + uRng() * 0.46, 0.50, 0.36, 0.02);
+    }
+  }
+
+  // 9C) Merged botanical drifts weaving softly into the outer bank shoulder (+1.3..+3.8 m) — multi-carpet beds, zero lone dots!
+  for (let x = 14.0; x <= 204.0; x += 4.6) {
+    for (const side of [-1, 1]) {
+      const wave = 0.5 + 0.5 * Math.sin(x * 0.17 + side * 1.3);
+      if (uRng() > 0.52 + wave * 0.30) continue;
+      const rx = x + (uRng() - 0.5) * 2.2;
+      const hw = riverHalfWidthAtX(rx);
+      const extra = 1.45 + uRng() * 1.95;
+      const p = riverPoint(rx, side * (hw + extra));
+      const nPieces = 3 + Math.floor(uRng() * 3); // 3..5 merged carpets per organic bed!
+      const kinds = uRng() < 0.55 ? ["grass", "clover", "grass", "clover", "shore"] : ["clover", "grass", "clover", "shore", "grass"];
+      stampUnderstoryDrift(p.cx, p.cy, p.tan.tx, p.tan.ty, nPieces, 1.15, 0.68, kinds, 0.06);
+    }
+  }
+
+  // 9D) Handcrafted lush merged beds flanking Kalinov Bridge corners & Western Ford shoulders (strictly clear of roads/deck!)
+  const cornerDrifts = [
+    { x: 111.5, side:  1, extra: 1.1 }, { x: 112.8, side:  1, extra: 0.7 },
+    { x: 127.4, side:  1, extra: 0.8 }, { x: 129.0, side:  1, extra: 1.3 },
+    { x: 111.6, side: -1, extra: 1.1 }, { x: 112.9, side: -1, extra: 0.7 },
+    { x: 127.5, side: -1, extra: 0.8 }, { x: 129.2, side: -1, extra: 1.4 },
+    { x: 49.4,  side:  1, extra: 0.9 }, { x: 66.8,  side:  1, extra: 1.0 },
+    { x: 49.6,  side: -1, extra: 0.9 }, { x: 66.8,  side: -1, extra: 1.0 },
+  ];
+  for (const cd of cornerDrifts) {
+    const hw = riverHalfWidthAtX(cd.x);
+    const p = riverPoint(cd.x, cd.side * (hw + cd.extra));
+    stampUnderstoryDrift(p.cx, p.cy, p.tan.tx, p.tan.ty, 4, 0.95, 0.60, ["shore", "clover", "grass", "clover"], -0.02);
   }
 
   // 3) Write `games/byliny/scene.json` preserving `"wind"` and all non-river-flora objects

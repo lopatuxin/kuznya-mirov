@@ -1,0 +1,49 @@
+{
+  "color": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_cattails\\color.png",
+  "alpha_check": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_cattails\\alpha_check.png",
+  "size": 1024,
+  "bg_rgb": [
+    255,
+    255,
+    255
+  ],
+  "opaque_pct": 10.7,
+  "tiles": {
+    "bottom_left": {
+      "uv": [
+        0.04,
+        0.4668,
+        0.0186,
+        0.4775
+      ],
+      "fill_pct": 21.2
+    },
+    "bottom_right": {
+      "uv": [
+        0.5586,
+        0.9424,
+        0.0186,
+        0.4834
+      ],
+      "fill_pct": 9
+    },
+    "top_left": {
+      "uv": [
+        0.127,
+        0.3955,
+        0.5166,
+        0.9814
+      ],
+      "fill_pct": 11.4
+    },
+    "top_right": {
+      "uv": [
+        0.5742,
+        0.9258,
+        0.5176,
+        0.9824
+      ],
+      "fill_pct": 10.4
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "color": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_rowan\\color.png",
+  "alpha_check": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_rowan\\alpha_check.png",
+  "size": 1024,
+  "bg_rgb": [
+    255,
+    255,
+    255
+  ],
+  "opaque_pct": 31.2,
+  "tiles": {
+    "bottom_left": {
+      "uv": [
+        0.043,
+        0.4629,
+        0.0195,
+        0.4795
+      ],
+      "fill_pct": 41.2
+    },
+    "bottom_right": {
+      "uv": [
+        0.5469,
+        0.9521,
+        0.0166,
+        0.4854
+      ],
+      "fill_pct": 20.2
+    },
+    "top_left": {
+      "uv": [
+        0.0459,
+        0.4648,
+        0.5166,
+        0.9854
+      ],
+      "fill_pct": 37.4
+    },
+    "top_right": {
+      "uv": [
+        0.5537,
+        0.9561,
+        0.5186,
+        0.9854
+      ],
+      "fill_pct": 31.2
+    }
+  }
+}

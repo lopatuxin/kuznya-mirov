@@ -1,0 +1,49 @@
+{
+  "color": "C:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_sedge\\color.png",
+  "alpha_check": "C:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_sedge\\alpha_check.png",
+  "size": 1024,
+  "bg_rgb": [
+    255,
+    255,
+    255
+  ],
+  "opaque_pct": 23.3,
+  "tiles": {
+    "bottom_left": {
+      "uv": [
+        0.0234,
+        0.4756,
+        0.0361,
+        0.4658
+      ],
+      "fill_pct": 28.5
+    },
+    "bottom_right": {
+      "uv": [
+        0.5303,
+        0.9766,
+        0.0361,
+        0.4639
+      ],
+      "fill_pct": 18.2
+    },
+    "top_left": {
+      "uv": [
+        0.0293,
+        0.498,
+        0.5332,
+        0.9609
+      ],
+      "fill_pct": 23.7
+    },
+    "top_right": {
+      "uv": [
+        0.502,
+        0.9658,
+        0.5332,
+        0.9785
+      ],
+      "fill_pct": 24.9
+    }
+  }
+}

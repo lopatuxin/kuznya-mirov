@@ -18,8 +18,8 @@ use super::imported::{ImportedPlan, PackedFault, PackedFiles, resolve_uri};
 use super::materials::pixel_problem;
 use super::motions::{self, MotionSet};
 use super::{
-    ErrorSink, ImageVerdict, ParsedObject, code_mentions_word, expect_object, expect_string,
-    find_value, join, kind_name, reject_unknown_keys, require_field,
+    ErrorSink, ImageVerdict, ParsedObject, code_mentions_word, expect_number, expect_object,
+    expect_string, find_value, join, kind_name, reject_unknown_keys, require_field,
 };
 
 /// Одна модель `files.models`: имя, путь файла `.glb` от папки игры, как она освещена и, у модели со скелетом,
@@ -31,6 +31,10 @@ pub struct ModelDecl {
     pub look: Look,
     /// `shadow`: есть ли ключ и его значение; ключ бывает только у картины.
     pub shadow: Option<bool>,
+    /// `cast_shadow`: отбрасывает ли освещённая модель (`lit`) тень; по умолчанию `true`.
+    pub cast_shadow: Option<bool>,
+    /// `align_ground`: доля наклона модели по нормали рельефа (`0.0..=1.0`, только в 3D-сцене).
+    pub align_ground: Option<f32>,
     /// `solid`: есть ли ключ и его значение.
     pub solid: Option<bool>,
     /// `walkable`: есть ли ключ и его значение; ключ бывает только у твёрдой модели.
@@ -103,8 +107,24 @@ fn parse_model_decl(
 ) -> Option<ModelDecl> {
     let obj = expect_object(value, file, path, errors)?;
     let known = [
-        "path", "look", "shadow", "solid", "walkable", "cutaway", "idle", "walk", "run", "climb",
-        "feet", "spine", "hands", "hand", "support", "hide",
+        "path",
+        "look",
+        "shadow",
+        "cast_shadow",
+        "align_ground",
+        "solid",
+        "walkable",
+        "cutaway",
+        "idle",
+        "walk",
+        "run",
+        "climb",
+        "feet",
+        "spine",
+        "hands",
+        "hand",
+        "support",
+        "hide",
     ];
     reject_unknown_keys(obj, &known, file, path, errors);
     if !obj.keys().all(|key| known.contains(&key.as_str())) {
@@ -168,6 +188,27 @@ fn parse_model_decl(
         &join(path, "shadow"),
         errors,
     );
+    if obj.contains_key("cast_shadow") && look == Some(Look::Picture) {
+        errors.push(
+            file,
+            &join(path, "cast_shadow"),
+            "cast_shadow есть только у освещённой модели (look \"lit\"): у картины для тени есть ключ shadow",
+        );
+        return None;
+    }
+    let cast_shadow = parse_flag(
+        "cast_shadow",
+        obj.get("cast_shadow"),
+        file,
+        &join(path, "cast_shadow"),
+        errors,
+    );
+    let align_ground = parse_align_ground(
+        obj.get("align_ground"),
+        file,
+        &join(path, "align_ground"),
+        errors,
+    );
     let cutaway = match obj.get("cutaway") {
         None => Some(None),
         Some(value) => expect_string(value, file, &join(path, "cutaway"), errors).map(Some),
@@ -220,6 +261,8 @@ fn parse_model_decl(
         path: model_path,
         look: look?,
         shadow: shadow?,
+        cast_shadow: cast_shadow?,
+        align_ground: align_ground?,
         solid: solid?,
         walkable: walkable?,
         cutaway: cutaway?,
@@ -315,6 +358,27 @@ fn parse_flag(
         );
     }
     flag.map(Some)
+}
+
+fn parse_align_ground(
+    value: Option<&Json>,
+    file: &str,
+    path: &str,
+    errors: &mut ErrorSink,
+) -> Option<Option<f32>> {
+    let Some(value) = value else {
+        return Some(None);
+    };
+    let factor = expect_number(value, file, path, errors)?;
+    if !factor.is_finite() || !(0.0..=1.0).contains(&factor) {
+        errors.push(
+            file,
+            path,
+            format!("align_ground должен быть числом от 0 до 1, получено {factor}"),
+        );
+        return None;
+    }
+    Some(Some(factor as f32))
 }
 
 /// «Трёхмерная сцена» → «Здания»: `cutaway` есть только у твёрдой модели и называет другую модель из
@@ -481,6 +545,8 @@ pub(super) fn load_models(
                     attach_motion(decl, &mut model, &field, motions, errors);
                     model.look = decl.look;
                     model.picture_shadow = decl.shadow == Some(true);
+                    model.cast_shadow = decl.cast_shadow.unwrap_or(true);
+                    model.align_ground = decl.align_ground.unwrap_or(0.0);
                     if let Some(support) = &decl.support
                         && model.support.is_none()
                     {

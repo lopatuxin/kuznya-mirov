@@ -1157,7 +1157,7 @@ fn model_world(vertex: ModelVertex, instance: ModelInstance) -> vec3<f32> {
     let c = instance.placement.z;
     let s = instance.placement.w;
     let rotated_xy = vec2<f32>(c * local.x - s * local.y, s * local.x + c * local.y);
-    let sway = model_wind_offset(local.z, rotated_xy, instance);
+    let sway = model_wind_offset(scaled.z, rotated_xy, instance);
     return vec3<f32>(
         instance.placement.x + rotated_xy.x + sway.x,
         instance.placement.y + rotated_xy.y + sway.y,

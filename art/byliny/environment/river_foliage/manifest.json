@@ -1,0 +1,455 @@
+{
+  "bush_hazel_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\bush_hazel_01.glb",
+    "size": [
+      1.7506,
+      1.5961,
+      1.3285
+    ],
+    "tris": 1574,
+    "images": 6,
+    "lowest_gltf_y": 0.0
+  },
+  "river_willow_bush_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_willow_bush_01.glb",
+    "size": [
+      2.0686,
+      1.8985,
+      1.8609
+    ],
+    "tris": 1782,
+    "images": 6,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "Byliny_RiverWillowBush_leaf",
+        "alphaMode": "MASK",
+        "alphaCutoff": 0.41999998688697815,
+        "doubleSided": true,
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ],
+        "map_sizes": {
+          "baseColorTexture": [
+            1024,
+            1024
+          ],
+          "metallicRoughnessTexture": [
+            1024,
+            1024
+          ],
+          "normalTexture": [
+            1024,
+            1024
+          ],
+          "occlusionTexture": [
+            1024,
+            1024
+          ]
+        }
+      },
+      {
+        "name": "Byliny_RiverWillowBush_bark",
+        "alphaMode": "OPAQUE",
+        "alphaCutoff": null,
+        "doubleSided": false,
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ],
+        "map_sizes": {
+          "baseColorTexture": [
+            512,
+            512
+          ],
+          "metallicRoughnessTexture": [
+            512,
+            512
+          ],
+          "normalTexture": [
+            512,
+            512
+          ],
+          "occlusionTexture": [
+            512,
+            512
+          ]
+        }
+      }
+    ],
+    "file_mb": 3.26,
+    "vram_bc_mb": 5.0
+  },
+  "bush_rowan_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\bush_rowan_01.glb",
+    "size": [
+      1.7682,
+      1.5783,
+      1.5016
+    ],
+    "tris": 1772,
+    "images": 6,
+    "lowest_gltf_y": 0.0,
+    "file_mb": 3.88,
+    "vram_bc_mb": 5.0
+  },
+  "bush_autumn_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\bush_autumn_01.glb",
+    "size": [
+      1.6451,
+      1.5344,
+      1.2676
+    ],
+    "tris": 1772,
+    "images": 6,
+    "lowest_gltf_y": 0.0,
+    "file_mb": 3.38,
+    "vram_bc_mb": 5.0
+  },
+  "river_cattails_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_cattails_01.glb",
+    "size": [
+      1.1394,
+      1.0665,
+      1.6114
+    ],
+    "tris": 488,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "Byliny_RiverCattails_leaf",
+        "alphaMode": "MASK",
+        "alphaCutoff": 0.4000000059604645,
+        "doubleSided": true,
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ],
+        "map_sizes": {
+          "baseColorTexture": [
+            1024,
+            1024
+          ],
+          "metallicRoughnessTexture": [
+            1024,
+            1024
+          ],
+          "normalTexture": [
+            1024,
+            1024
+          ],
+          "occlusionTexture": [
+            1024,
+            1024
+          ]
+        }
+      }
+    ],
+    "file_mb": 1.97,
+    "vram_bc_mb": 4.0
+  },
+  "river_sedge_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_sedge_01.glb",
+    "size": [
+      1.0628,
+      1.0208,
+      0.7595
+    ],
+    "tris": 588,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "Byliny_RiverSedge_leaf",
+        "alphaMode": "MASK",
+        "alphaCutoff": 0.4000000059604645,
+        "doubleSided": true,
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ],
+        "map_sizes": {
+          "baseColorTexture": [
+            1024,
+            1024
+          ],
+          "metallicRoughnessTexture": [
+            1024,
+            1024
+          ],
+          "normalTexture": [
+            1024,
+            1024
+          ],
+          "occlusionTexture": [
+            1024,
+            1024
+          ]
+        }
+      }
+    ],
+    "file_mb": 2.54,
+    "vram_bc_mb": 4.0
+  },
+  "river_fern_cluster_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_fern_cluster_01.glb",
+    "size": [
+      1.2337,
+      1.1933,
+      0.6541
+    ],
+    "tris": 540,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "Byliny_RiverFern_leaf",
+        "alphaMode": "MASK",
+        "alphaCutoff": 0.38999998569488525,
+        "doubleSided": true,
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ],
+        "map_sizes": {
+          "baseColorTexture": [
+            1024,
+            1024
+          ],
+          "metallicRoughnessTexture": [
+            1024,
+            1024
+          ],
+          "normalTexture": [
+            1024,
+            1024
+          ],
+          "occlusionTexture": [
+            1024,
+            1024
+          ]
+        }
+      }
+    ],
+    "file_mb": 2.32,
+    "vram_bc_mb": 4.0
+  },
+  "grass_tuft_autumn": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\grass_tuft_autumn.glb",
+    "size": [
+      0.9151,
+      0.8952,
+      0.5412
+    ],
+    "tris": 492,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "Byliny_GrassAutumn_leaf",
+        "alphaMode": "MASK",
+        "alphaCutoff": 0.3799999952316284,
+        "doubleSided": true,
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ],
+        "map_sizes": {
+          "baseColorTexture": [
+            1024,
+            1024
+          ],
+          "metallicRoughnessTexture": [
+            1024,
+            1024
+          ],
+          "normalTexture": [
+            1024,
+            1024
+          ],
+          "occlusionTexture": [
+            1024,
+            1024
+          ]
+        }
+      }
+    ],
+    "file_mb": 2.61,
+    "vram_bc_mb": 4.0
+  },
+  "weed_clump_tall": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\weed_clump_tall.glb",
+    "size": [
+      1.0852,
+      1.048,
+      0.8258
+    ],
+    "tris": 516,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "file_mb": 2.4,
+    "vram_bc_mb": 4.0
+  },
+  "river_lily_pads_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_lily_pads_01.glb",
+    "size": [
+      1.744,
+      1.4499,
+      0.14
+    ],
+    "tris": 350,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "file_mb": 3.07,
+    "vram_bc_mb": 4.0
+  },
+  "river_understory_grass_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_understory_grass_01.glb",
+    "size": [
+      0.9545,
+      0.9114,
+      0.2375
+    ],
+    "tris": 376,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "Byliny_UnderstoryGrass_leaf",
+        "alphaMode": "MASK",
+        "alphaCutoff": 0.4399999976158142,
+        "doubleSided": true,
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ],
+        "map_sizes": {
+          "baseColorTexture": [
+            1024,
+            1024
+          ],
+          "metallicRoughnessTexture": [
+            1024,
+            1024
+          ],
+          "normalTexture": [
+            1024,
+            1024
+          ],
+          "occlusionTexture": [
+            1024,
+            1024
+          ]
+        }
+      }
+    ],
+    "file_mb": 2.37,
+    "vram_bc_mb": 4.0
+  },
+  "river_understory_clover_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_understory_clover_01.glb",
+    "size": [
+      0.9582,
+      0.925,
+      0.1937
+    ],
+    "tris": 336,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "Byliny_UnderstoryClover_leaf",
+        "alphaMode": "MASK",
+        "alphaCutoff": 0.46000000834465027,
+        "doubleSided": true,
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ],
+        "map_sizes": {
+          "baseColorTexture": [
+            1024,
+            1024
+          ],
+          "metallicRoughnessTexture": [
+            1024,
+            1024
+          ],
+          "normalTexture": [
+            1024,
+            1024
+          ],
+          "occlusionTexture": [
+            1024,
+            1024
+          ]
+        }
+      }
+    ],
+    "file_mb": 2.89,
+    "vram_bc_mb": 4.0
+  },
+  "river_understory_shore_01": {
+    "glb": "c:\\projects\\kuznya-mirov\\games\\byliny\\models\\river_understory_shore_01.glb",
+    "size": [
+      0.8808,
+      0.893,
+      0.2536
+    ],
+    "tris": 376,
+    "images": 3,
+    "lowest_gltf_y": 0.0,
+    "materials": [
+      {
+        "name": "Byliny_UnderstoryShore_leaf",
+        "alphaMode": "MASK",
+        "alphaCutoff": 0.46000000834465027,
+        "doubleSided": true,
+        "maps": [
+          "baseColorTexture",
+          "metallicRoughnessTexture",
+          "normalTexture",
+          "occlusionTexture"
+        ],
+        "map_sizes": {
+          "baseColorTexture": [
+            1024,
+            1024
+          ],
+          "metallicRoughnessTexture": [
+            1024,
+            1024
+          ],
+          "normalTexture": [
+            1024,
+            1024
+          ],
+          "occlusionTexture": [
+            1024,
+            1024
+          ]
+        }
+      }
+    ],
+    "file_mb": 2.48,
+    "vram_bc_mb": 4.0
+  }
+}

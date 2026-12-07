@@ -1,0 +1,49 @@
+{
+  "color": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_willow_bush\\color.png",
+  "alpha_check": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_willow_bush\\alpha_check.png",
+  "size": 1024,
+  "bg_rgb": [
+    255,
+    255,
+    255
+  ],
+  "opaque_pct": 13.8,
+  "tiles": {
+    "bottom_left": {
+      "uv": [
+        0.0332,
+        0.4854,
+        0.0166,
+        0.4844
+      ],
+      "fill_pct": 27.5
+    },
+    "bottom_right": {
+      "uv": [
+        0.5537,
+        0.9521,
+        0.0166,
+        0.4834
+      ],
+      "fill_pct": 6.8
+    },
+    "top_left": {
+      "uv": [
+        0.0596,
+        0.4521,
+        0.5166,
+        0.9775
+      ],
+      "fill_pct": 14.7
+    },
+    "top_right": {
+      "uv": [
+        0.584,
+        0.9141,
+        0.5186,
+        0.9805
+      ],
+      "fill_pct": 13.3
+    }
+  }
+}

@@ -815,6 +815,8 @@ pub fn rebuild_skeleton(
             path: String::new(),
             look: Look::Lit,
             shadow: None,
+            cast_shadow: None,
+            align_ground: None,
             solid: None,
             walkable: None,
             cutaway: None,

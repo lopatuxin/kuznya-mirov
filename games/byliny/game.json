@@ -357,10 +357,12 @@
         "path": "models/river_cattails_01.glb"
       },
       "river_sedge_01": {
-        "path": "models/river_sedge_01.glb"
+        "path": "models/river_sedge_01.glb",
+        "align_ground": 0.55
       },
       "river_fern_cluster_01": {
-        "path": "models/river_fern_cluster_01.glb"
+        "path": "models/river_fern_cluster_01.glb",
+        "align_ground": 0.6
       },
       "river_lily_pads_01": {
         "path": "models/river_lily_pads_01.glb"
@@ -402,13 +404,30 @@
         "path": "models/bush_hazel_01.glb"
       },
       "weed_clump_tall": {
-        "path": "models/weed_clump_tall.glb"
+        "path": "models/weed_clump_tall.glb",
+        "align_ground": 0.45
       },
       "grass_tuft_autumn": {
-        "path": "models/grass_tuft_autumn.glb"
+        "path": "models/grass_tuft_autumn.glb",
+        "align_ground": 0.65
       },
       "farmstead_tree_autumn": {
         "path": "models/farmstead_tree_autumn.glb"
+      },
+      "river_understory_grass_01": {
+        "path": "models/river_understory_grass_01.glb",
+        "align_ground": 0.88,
+        "cast_shadow": false
+      },
+      "river_understory_clover_01": {
+        "path": "models/river_understory_clover_01.glb",
+        "align_ground": 0.88,
+        "cast_shadow": false
+      },
+      "river_understory_shore_01": {
+        "path": "models/river_understory_shore_01.glb",
+        "align_ground": 0.9,
+        "cast_shadow": false
       }
     },
     "motions": "motions.json"

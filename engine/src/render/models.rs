@@ -390,9 +390,60 @@ struct CullCandidate<'a> {
     cutaway: Option<(usize, &'a Model, f32)>,
 }
 
+const GROUND_ALIGN_MAX_TILT_RAD: f64 = 38.0 * std::f64::consts::PI / 180.0;
+
+fn ground_align_quaternion(world_normal: [f64; 3], factor: f32, cos: f64, sin: f64) -> [f32; 4] {
+    if !factor.is_finite() || factor <= 0.0 {
+        return [0.0, 0.0, 0.0, 1.0];
+    }
+    let [rx, ry, rz] = world_normal;
+    if !rx.is_finite() || !ry.is_finite() || !rz.is_finite() {
+        return [0.0, 0.0, 0.0, 1.0];
+    }
+    let n_len = (rx * rx + ry * ry + rz * rz).sqrt();
+    if n_len < 1e-6 {
+        return [0.0, 0.0, 0.0, 1.0];
+    }
+    let nx = rx / n_len;
+    let ny = ry / n_len;
+    let nz = (rz / n_len).clamp(-1.0, 1.0);
+    let horiz = nx.hypot(ny);
+    if horiz < 1e-6 {
+        return [0.0, 0.0, 0.0, 1.0];
+    }
+    let full_angle = horiz.atan2(nz.max(1e-6));
+    let angle = (full_angle * f64::from(factor)).min(GROUND_ALIGN_MAX_TILT_RAD);
+    let (sa, ca) = angle.sin_cos();
+    let dir_x = nx / horiz;
+    let dir_y = ny / horiz;
+    let wx = dir_x * sa;
+    let wy = dir_y * sa;
+    let lx = cos * wx + sin * wy;
+    let ly = -sin * wx + cos * wy;
+    let lz = ca;
+    let qx = -ly;
+    let qy = lx;
+    let qw = 1.0 + lz;
+    let len = (qx * qx + qy * qy + qw * qw).sqrt();
+    if !len.is_finite() || len < 1e-8 {
+        return [0.0, 0.0, 0.0, 1.0];
+    }
+    [(qx / len) as f32, (qy / len) as f32, 0.0, (qw / len) as f32]
+}
+
 fn object_in_frustums(c: &CullCandidate<'_>, frustums: &[Frustum]) -> bool {
     let mut pad_xy = 0.0;
     let mut pad_z = 0.0;
+    if c.model.align_ground > 0.0 && c.model.skeleton.is_none() && c.model.building.solid.is_none()
+    {
+        let hx = c.model.size[0] * c.scale * 0.5;
+        let hy = c.model.size[1] * c.scale * 0.5;
+        let radius_xy = hx.hypot(hy);
+        let height = c.model.size[2] * c.scale;
+        let sin_max = GROUND_ALIGN_MAX_TILT_RAD.sin();
+        pad_xy += height * sin_max + (radius_xy - hx.min(hy));
+        pad_z += radius_xy * sin_max;
+    }
     if c.wind_sway[2] > 0.0 {
         pad_xy += f64::from(c.wind_sway[0].abs().max(c.wind_sway[1].abs()))
             + f64::from(c.wind_sway[3]) * 0.35
@@ -581,11 +632,22 @@ pub fn model_draws_culled(
                 )
             })
             .unwrap_or([None, None]);
+        let attachment = if cutaway.is_none()
+            && model.align_ground > 0.0
+            && model.skeleton.is_none()
+            && model.building.solid.is_none()
+            && tilt == 0.0
+        {
+            let normal = world.terrain().normal_at(middle[0], middle[1]);
+            ground_align_quaternion(normal, model.align_ground, cos, sin)
+        } else {
+            [0.0, 0.0, 0.0, 1.0]
+        };
         let instance = ModelInstance {
             placement: [middle[0] as f32, middle[1] as f32, cos as f32, sin as f32],
             base: [base as f32, scale as f32, 1.0, tilt as f32],
             fade: cutaway.map_or(0.0, |(_, _, share)| share),
-            attachment: [0.0, 0.0, 0.0, 1.0],
+            attachment,
             hidden_parts,
             wind_sway,
         };
@@ -1616,5 +1678,96 @@ mod tests {
             "картинки моделей: 1 на видеокарте, 5,6 МБ"
         );
         assert_eq!(line(0, 0), "картинки моделей: 0 на видеокарте, 0,0 МБ");
+    }
+
+    fn apply_shader_turn_and_yaw(v: [f64; 3], q: [f32; 4], cos: f64, sin: f64) -> [f64; 3] {
+        let qx = f64::from(q[0]);
+        let qy = f64::from(q[1]);
+        let qz = f64::from(q[2]);
+        let qw = f64::from(q[3]);
+        let tx = qy * v[2] - qz * v[1] + qw * v[0];
+        let ty = qz * v[0] - qx * v[2] + qw * v[1];
+        let tz = qx * v[1] - qy * v[0] + qw * v[2];
+        let lx = v[0] + 2.0 * (qy * tz - qz * ty);
+        let ly = v[1] + 2.0 * (qz * tx - qx * tz);
+        let lz = v[2] + 2.0 * (qx * ty - qy * tx);
+        [cos * lx - sin * ly, sin * lx + cos * ly, lz]
+    }
+
+    #[test]
+    fn ground_align_quaternion_matches_terrain_normal_for_every_yaw_and_clamps_cliffs() {
+        assert_eq!(
+            ground_align_quaternion([0.0, 0.0, 1.0], 0.85, 1.0, 0.0),
+            [0.0, 0.0, 0.0, 1.0]
+        );
+        assert_eq!(
+            ground_align_quaternion([0.5, 0.0, 0.8660254], 0.0, 1.0, 0.0),
+            [0.0, 0.0, 0.0, 1.0]
+        );
+
+        let slope_rad = 24.0_f64.to_radians();
+        let az = 35.0_f64.to_radians();
+        let world_n = [
+            slope_rad.sin() * az.cos(),
+            slope_rad.sin() * az.sin(),
+            slope_rad.cos(),
+        ];
+        for yaw_deg in [0.0_f64, 47.0, 90.0, 180.0, 237.0] {
+            let (sin, cos) = yaw_deg.to_radians().sin_cos();
+            let q = ground_align_quaternion(world_n, 1.0, cos, sin);
+            let up = apply_shader_turn_and_yaw([0.0, 0.0, 1.0], q, cos, sin);
+            for axis in 0..3 {
+                assert!(
+                    (up[axis] - world_n[axis]).abs() < 1e-5,
+                    "yaw={yaw_deg}: up={up:?} != world_n={world_n:?}"
+                );
+            }
+            let edge = apply_shader_turn_and_yaw([1.0, 0.0, 0.0], q, cos, sin);
+            let dot = edge[0] * world_n[0] + edge[1] * world_n[1] + edge[2] * world_n[2];
+            assert!(
+                dot.abs() < 1e-5,
+                "yaw={yaw_deg}: tilted ground edge must stay perpendicular to terrain normal, dot={dot}"
+            );
+        }
+
+        let cliff_n = [0.95_f64, 0.0, (1.0 - 0.95_f64 * 0.95).sqrt()];
+        let q_clamped = ground_align_quaternion(cliff_n, 1.0, 1.0, 0.0);
+        let up_clamped = apply_shader_turn_and_yaw([0.0, 0.0, 1.0], q_clamped, 1.0, 0.0);
+        let clamped_deg = up_clamped[0]
+            .hypot(up_clamped[1])
+            .atan2(up_clamped[2])
+            .to_degrees();
+        assert!(
+            (clamped_deg - 38.0).abs() < 0.05,
+            "expected 38 deg clamp, got {clamped_deg}"
+        );
+
+        let q_half = ground_align_quaternion(world_n, 0.5, 1.0, 0.0);
+        let up_half = apply_shader_turn_and_yaw([0.0, 0.0, 1.0], q_half, 1.0, 0.0);
+        let half_deg = up_half[0].hypot(up_half[1]).atan2(up_half[2]).to_degrees();
+        assert!(
+            (half_deg - 12.0).abs() < 0.05,
+            "expected 12 deg, got {half_deg}"
+        );
+
+        let q_unnorm = ground_align_quaternion([2.0, 0.0, 2.0], 0.5, 1.0, 0.0);
+        let up_unnorm = apply_shader_turn_and_yaw([0.0, 0.0, 1.0], q_unnorm, 1.0, 0.0);
+        let unnorm_deg = up_unnorm[0]
+            .hypot(up_unnorm[1])
+            .atan2(up_unnorm[2])
+            .to_degrees();
+        assert!(
+            (unnorm_deg - 22.5).abs() < 0.05,
+            "expected 22.5 deg, got {unnorm_deg}"
+        );
+
+        assert_eq!(
+            ground_align_quaternion([f64::NAN, 0.0, 1.0], 1.0, 1.0, 0.0),
+            [0.0, 0.0, 0.0, 1.0]
+        );
+        assert_eq!(
+            ground_align_quaternion([0.0, 0.0, 0.0], 1.0, 1.0, 0.0),
+            [0.0, 0.0, 0.0, 1.0]
+        );
     }
 }

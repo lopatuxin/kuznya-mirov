@@ -219,6 +219,10 @@ pub struct Model {
     pub look: Look,
     /// Картина `picture` с ключом `shadow: true`: отбрасывает тень своим объёмом на всё, кроме таких же картин.
     pub picture_shadow: bool,
+    /// Отбрасывает ли освещённая модель (`lit`) тень в карту теней; по умолчанию `true`.
+    pub cast_shadow: bool,
+    /// Доля наклона модели по нормали рельефа (`0.0..=1.0`, по умолчанию `0.0`): прижимает низкую траву и подшёрсток к склонам.
+    pub align_ground: f32,
     pub building: Building,
     pub held_hand: HeldHand,
     /// Точка `support` в осях модели: к ней тянется вторая кисть держащего.
@@ -291,6 +295,8 @@ impl Model {
             skin: Vec::new(),
             look: Look::Lit,
             picture_shadow: false,
+            cast_shadow: true,
+            align_ground: 0.0,
             building: Default::default(),
             held_hand: HeldHand::Right,
             support: None,
@@ -314,9 +320,12 @@ impl Model {
         mask
     }
 
-    /// Бросает ли модель тень: модель `picture` — только с `shadow: true`, иначе её тени нарисованы на картине.
+    /// Бросает ли модель тень: модель `lit` — если `cast_shadow`, модель `picture` — только с `shadow: true`.
     pub fn casts_shadow(&self) -> bool {
-        self.look == Look::Lit || self.picture_shadow
+        match self.look {
+            Look::Lit => self.cast_shadow,
+            Look::Picture => self.picture_shadow,
+        }
     }
 
     /// Есть ли у модели часть `BLEND`: её рисуют отдельно от сплошных частей, по порядку от дальнего к ближнему.

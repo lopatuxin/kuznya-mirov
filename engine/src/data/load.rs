@@ -3859,6 +3859,7 @@ fn parse_game_json(text: &str, errors: &mut ErrorSink) -> Option<GameConfig> {
                 ("solid", decl.solid.is_some()),
                 ("walkable", decl.walkable.is_some()),
                 ("cutaway", decl.cutaway.is_some()),
+                ("align_ground", decl.align_ground.is_some()),
             ];
             for (key, _) in keys.into_iter().filter(|&(_, present)| present) {
                 errors.push(

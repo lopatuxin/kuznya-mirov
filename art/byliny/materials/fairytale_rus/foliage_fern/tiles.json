@@ -1,0 +1,49 @@
+{
+  "color": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_fern\\color.png",
+  "alpha_check": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_fern\\alpha_check.png",
+  "size": 1024,
+  "bg_rgb": [
+    255,
+    255,
+    255
+  ],
+  "opaque_pct": 19,
+  "tiles": {
+    "bottom_left": {
+      "uv": [
+        0.0508,
+        0.4541,
+        0.0215,
+        0.4814
+      ],
+      "fill_pct": 32.8
+    },
+    "bottom_right": {
+      "uv": [
+        0.5381,
+        0.9629,
+        0.0205,
+        0.4541
+      ],
+      "fill_pct": 13.8
+    },
+    "top_left": {
+      "uv": [
+        0.1035,
+        0.3975,
+        0.5166,
+        0.9834
+      ],
+      "fill_pct": 21
+    },
+    "top_right": {
+      "uv": [
+        0.6191,
+        0.8662,
+        0.5186,
+        0.9844
+      ],
+      "fill_pct": 15.7
+    }
+  }
+}

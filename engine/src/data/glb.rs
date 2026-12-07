@@ -643,6 +643,8 @@ impl<F: FnMut(FileImage<'_>) -> Result<ModelImage, String>> Builder<'_, F> {
             skin,
             look: Look::Lit,
             picture_shadow: false,
+            cast_shadow: true,
+            align_ground: 0.0,
             building: Building {
                 inside,
                 shift,

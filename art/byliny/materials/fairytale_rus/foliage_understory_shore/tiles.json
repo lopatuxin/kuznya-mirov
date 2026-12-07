@@ -1,0 +1,49 @@
+{
+  "color": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_understory_shore\\color.png",
+  "alpha_check": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_understory_shore\\alpha_check.png",
+  "size": 1024,
+  "bg_rgb": [
+    255,
+    255,
+    255
+  ],
+  "opaque_pct": 25.6,
+  "tiles": {
+    "bottom_left": {
+      "uv": [
+        0.0205,
+        0.4795,
+        0.0811,
+        0.416
+      ],
+      "fill_pct": 37.5
+    },
+    "bottom_right": {
+      "uv": [
+        0.5264,
+        0.9756,
+        0.0537,
+        0.4512
+      ],
+      "fill_pct": 24.7
+    },
+    "top_left": {
+      "uv": [
+        0.0449,
+        0.4746,
+        0.5898,
+        0.9102
+      ],
+      "fill_pct": 25.8
+    },
+    "top_right": {
+      "uv": [
+        0.5244,
+        0.9766,
+        0.6201,
+        0.8809
+      ],
+      "fill_pct": 22.5
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "color": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_autumn_bush\\color.png",
+  "alpha_check": "c:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_autumn_bush\\alpha_check.png",
+  "size": 1024,
+  "bg_rgb": [
+    255,
+    255,
+    255
+  ],
+  "opaque_pct": 24.6,
+  "tiles": {
+    "bottom_left": {
+      "uv": [
+        0.0527,
+        0.4492,
+        0.0195,
+        0.4795
+      ],
+      "fill_pct": 32.2
+    },
+    "bottom_right": {
+      "uv": [
+        0.5586,
+        0.9414,
+        0.0166,
+        0.4854
+      ],
+      "fill_pct": 18.9
+    },
+    "top_left": {
+      "uv": [
+        0.0527,
+        0.4482,
+        0.5166,
+        0.9854
+      ],
+      "fill_pct": 28.6
+    },
+    "top_right": {
+      "uv": [
+        0.5947,
+        0.9092,
+        0.5186,
+        0.9844
+      ],
+      "fill_pct": 22.8
+    }
+  }
+}

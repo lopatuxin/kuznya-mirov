@@ -1,0 +1,49 @@
+{
+  "color": "C:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_understory_clover\\color.png",
+  "alpha_check": "C:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_understory_clover\\alpha_check.png",
+  "size": 1024,
+  "bg_rgb": [
+    255,
+    255,
+    255
+  ],
+  "opaque_pct": 31.3,
+  "tiles": {
+    "bottom_left": {
+      "uv": [
+        0.0322,
+        0.4707,
+        0.0498,
+        0.4482
+      ],
+      "fill_pct": 44.1
+    },
+    "bottom_right": {
+      "uv": [
+        0.5361,
+        0.9629,
+        0.0459,
+        0.4805
+      ],
+      "fill_pct": 29.2
+    },
+    "top_left": {
+      "uv": [
+        0.0273,
+        0.4639,
+        0.5361,
+        0.9336
+      ],
+      "fill_pct": 30.4
+    },
+    "top_right": {
+      "uv": [
+        0.5303,
+        0.9707,
+        0.5527,
+        0.9355
+      ],
+      "fill_pct": 28.9
+    }
+  }
+}

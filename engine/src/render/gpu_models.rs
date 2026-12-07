@@ -156,7 +156,7 @@ impl ModelGpu {
     fn goes_to(&self, which: Shadowing) -> bool {
         match which {
             Shadowing::All => true,
-            Shadowing::Lit => !self.picture,
+            Shadowing::Lit => !self.picture && self.casts_shadow,
             Shadowing::PictureCasters => self.picture && self.casts_shadow,
             Shadowing::Pictures => self.picture,
         }

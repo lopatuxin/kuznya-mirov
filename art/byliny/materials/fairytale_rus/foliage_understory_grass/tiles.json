@@ -1,0 +1,49 @@
+{
+  "color": "C:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_understory_grass\\color.png",
+  "alpha_check": "C:\\projects\\kuznya-mirov\\art\\byliny\\materials\\fairytale_rus\\foliage_understory_grass\\alpha_check.png",
+  "size": 1024,
+  "bg_rgb": [
+    255,
+    255,
+    255
+  ],
+  "opaque_pct": 24.2,
+  "tiles": {
+    "bottom_left": {
+      "uv": [
+        0.0234,
+        0.4766,
+        0.0947,
+        0.4053
+      ],
+      "fill_pct": 34.7
+    },
+    "bottom_right": {
+      "uv": [
+        0.5332,
+        0.9678,
+        0.0488,
+        0.4639
+      ],
+      "fill_pct": 18.8
+    },
+    "top_left": {
+      "uv": [
+        0.0342,
+        0.4619,
+        0.5313,
+        0.9648
+      ],
+      "fill_pct": 24.6
+    },
+    "top_right": {
+      "uv": [
+        0.5645,
+        0.9492,
+        0.5273,
+        0.9707
+      ],
+      "fill_pct": 22
+    }
+  }
+}

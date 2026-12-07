@@ -134,6 +134,8 @@ mod tests {
             path: path.to_string(),
             look: Look::Lit,
             shadow: None,
+            cast_shadow: None,
+            align_ground: None,
             solid: None,
             walkable: None,
             cutaway: None,

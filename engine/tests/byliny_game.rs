@@ -1703,6 +1703,7 @@ fn river_flora_and_details_sway_sit_grounded_and_keep_water_clean() {
         "river_birch_01",
         "bush_rowan_01",
         "bush_autumn_01",
+        "bush_hazel_01",
         "grass_tuft_autumn",
         "weed_clump_tall",
         "farmstead_tree_autumn",
@@ -1718,6 +1719,38 @@ fn river_flora_and_details_sway_sit_grounded_and_keep_water_clean() {
             assert!(
                 inst.wind_sway[2] > 0.2 && inst.wind_sway[3] > 0.0,
                 "прибрежное растение {swaying_model} должно качаться от ветра: {:?}",
+                inst.wind_sway
+            );
+        }
+    }
+
+    for understory_model in [
+        "river_understory_grass_01",
+        "river_understory_clover_01",
+        "river_understory_shore_01",
+    ] {
+        let idx = models
+            .index_of(understory_model)
+            .unwrap_or_else(|| panic!("подшёрсток {understory_model} не объявлен в game.json"));
+        let model = models.get(idx).expect("модель подшёрстка");
+        assert!(
+            model.align_ground > 0.7,
+            "подшёрсток {understory_model} должен повторять склон берега: align_ground={}",
+            model.align_ground
+        );
+        assert!(
+            !model.casts_shadow(),
+            "мелкий подшёрсток {understory_model} не должен бросать тень в карту теней"
+        );
+        assert!(
+            draws.instances[idx].len() >= 100,
+            "подшёрсток {understory_model} должен плотно покрывать берега: найдено {}",
+            draws.instances[idx].len()
+        );
+        for inst in &draws.instances[idx] {
+            assert!(
+                inst.wind_sway[2] > 0.1 && inst.wind_sway[3] > 0.0,
+                "подшёрсток {understory_model} должен мягко колыхаться от ветра: {:?}",
                 inst.wind_sway
             );
         }
@@ -1766,6 +1799,15 @@ fn river_flora_and_details_sway_sit_grounded_and_keep_water_clean() {
                 assert!(
                     base_z <= ground + 0.05,
                     "прибрежное дерево {model_name} висит над берегом на {ctr:?}: base_z={base_z:.3}, ground={ground:.3}"
+                );
+            }
+            "river_understory_grass_01"
+            | "river_understory_clover_01"
+            | "river_understory_shore_01" => {
+                let ground = terrain.height_at(ctr[0], ctr[1]);
+                assert!(
+                    (base_z - ground).abs() <= 0.12,
+                    "подшёрсток {model_name} оторван от берега на {ctr:?}: base_z={base_z:.3}, ground={ground:.3}"
                 );
             }
             _ => {}
