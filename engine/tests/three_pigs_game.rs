@@ -44,7 +44,15 @@ fn prop(game: &Game, name: &str) -> property::PropertyId {
         .unwrap_or_else(|| panic!("нет свойства {name}"))
 }
 
-fn load_three_pigs_full() -> (
+fn screen_id_by_name(screens: &ScreensConfig, name: &str) -> usize {
+    screens
+        .screens
+        .iter()
+        .position(|s| s.name == name)
+        .unwrap_or_else(|| panic!("экран {name} не найден"))
+}
+
+fn load_three_pigs_raw() -> (
     Game,
     ScreensConfig,
     Vec<engine::data::error::GameError>,
@@ -117,6 +125,18 @@ fn load_three_pigs_full() -> (
     (game, screens, warnings, image_names, sound_names)
 }
 
+fn load_three_pigs_full() -> (
+    Game,
+    ScreensConfig,
+    Vec<engine::data::error::GameError>,
+    Vec<String>,
+    Vec<String>,
+) {
+    let (mut game, screens, warnings, image_names, sound_names) = load_three_pigs_raw();
+    game.new_game();
+    (game, screens, warnings, image_names, sound_names)
+}
+
 fn load_three_pigs() -> (
     Game,
     ScreensConfig,
@@ -131,7 +151,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 46);
+    assert_eq!(image_names.len(), 65);
 
     let cauldron_id = game
         .world
@@ -911,7 +931,7 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
         .find(|&id| game.world.flag(id, p_hut))
         .expect("хижина не найдена");
 
-    let game_screen_id = screens.start_screen;
+    let game_screen_id = screen_id_by_name(&screens, "game");
     let screen_state = ScreenState::new(game_screen_id);
     let game_screen = &screens.screens[game_screen_id];
 
@@ -1096,7 +1116,7 @@ fn coins_awarded_per_killed_wolf_and_displayed_on_plaque_across_levels_and_reset
         .find(|&id| game.world.flag(id, p_hut))
         .expect("хижина не найдена");
 
-    let game_screen_id = screens.start_screen;
+    let game_screen_id = screen_id_by_name(&screens, "game");
     let screen_state = ScreenState::new(game_screen_id);
     let game_screen = &screens.screens[game_screen_id];
 
@@ -1262,7 +1282,7 @@ fn pause_button_and_escape_freeze_simulation_and_toggle_icon() {
         .expect("хижина не найдена");
 
     let viewport = [1920.0_f32, 1080.0_f32];
-    let mut screen_state = ScreenState::from_config(&screens);
+    let mut screen_state = ScreenState::new(screen_id_by_name(&screens, "game"));
     let mut runner = Runner::new();
     let mut mouse = MouseState::default();
     let mut queue = UiQueue::new();
@@ -1634,7 +1654,7 @@ fn slingshot_stretch_shoot_and_wolf_hit_sounds_trigger_in_order_and_respect_edge
 
     // Отрицательный случай 2: на паузе ни один из звуков не срабатывает
     let mut runner = Runner::new();
-    let screen_state = ScreenState::from_config(&screens);
+    let screen_state = ScreenState::new(screen_id_by_name(&screens, "game"));
     game.world.set_number(hut_id, property::TIME_SCALE, 0.0);
     game.world.set_flag(hut_id, p_paused, true);
     for _ in 0..180 {
@@ -1688,7 +1708,7 @@ fn cauldron_boiling_steam_button_pour_damage_crowd_bonus_and_cooldown() {
         .expect("чугунок не найден");
 
     let viewport = [1920.0_f32, 1080.0];
-    let mut screen_state = ScreenState::from_config(&screens);
+    let mut screen_state = ScreenState::new(screen_id_by_name(&screens, "game"));
     let mut queue = UiQueue::new();
     let mut mouse = MouseState::default();
 
@@ -1953,4 +1973,179 @@ fn cauldron_boiling_steam_button_pour_damage_crowd_bonus_and_cooldown() {
         cauldron_btn_rect(&game, &screen_state).is_some(),
         "после перезарядки кнопка котла должна вернуться"
     );
+}
+
+#[test]
+fn title_menu_and_settings_screens_work_end_to_end() {
+    let (mut game, screens, warnings, image_names, _) = load_three_pigs_raw();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+    assert_eq!(
+        game.world.ids().count(),
+        0,
+        "до нажатия ИГРАТЬ мир должен быть пуст"
+    );
+
+    let menu_id = screen_id_by_name(&screens, "menu");
+    let settings_id = screen_id_by_name(&screens, "settings");
+    let game_id = screen_id_by_name(&screens, "game");
+    assert_eq!(screens.start_screen, menu_id, "стартовый экран должен быть menu");
+    assert!(!screens.screens[menu_id].world_runs, "мир не должен идти в меню");
+    assert!(!screens.screens[settings_id].world_runs, "мир не должен идти в настройках");
+
+    let viewport = [1920.0_f32, 1080.0];
+    let mut state = ScreenState::from_config(&screens);
+    let mut queue = UiQueue::new();
+    let mut mouse = MouseState::default();
+
+    let click_at = |x: f32,
+                    y: f32,
+                    queue: &mut UiQueue,
+                    mouse: &mut MouseState,
+                    game: &mut Game,
+                    state: &mut ScreenState| {
+        queue.push_mouse_move(x, y);
+        queue.push_mouse_down();
+        queue.push_mouse_up();
+        screens::process_ui_queue(queue, mouse, game, &screens, state, viewport);
+    };
+
+    let find_image_rect = |img: &str, game: &Game, state: &ScreenState| -> Option<[f32; 4]> {
+        let sid = state.active();
+        let parts = screen_layout(&screens.screens[sid], sid, &game.world, state, viewport);
+        parts.into_iter().find_map(|p| {
+            let Part::Element(placed) = p else {
+                return None;
+            };
+            let matched = match placed.element {
+                Element::Panel {
+                    fill: PanelFill::Fixed(Fill::Image { image, .. }),
+                    ..
+                } => image_names[*image] == img,
+                Element::Button {
+                    fill: Fill::Image { image, .. },
+                    ..
+                } => image_names[*image] == img,
+                Element::Switch {
+                    setting, on, off, ..
+                } => {
+                    let active_fill = if state.toggle_is_on(*setting) { on } else { off };
+                    matches!(active_fill, Fill::Image { image, .. } if image_names[*image] == img)
+                }
+                Element::Slider { track, .. } => {
+                    matches!(track, Some(Fill::Image { image, .. }) if image_names[*image] == img)
+                }
+                _ => false,
+            };
+            matched.then_some(placed.rect)
+        })
+    };
+
+    assert!(find_image_rect("title_bg", &game, &state).is_some());
+    assert!(find_image_rect("title_emblem", &game, &state).is_some());
+    let play_rect = find_image_rect("menu_play_btn", &game, &state).expect("кнопка ИГРАТЬ не найдена");
+    let sound_rect = find_image_rect("sound_on_btn", &game, &state).expect("кнопка звука не найдена");
+    let settings_rect = find_image_rect("settings_btn", &game, &state).expect("кнопка настроек не найдена");
+
+    // Переключение звука в меню: вкл -> выкл -> вкл
+    assert!(state.sound_enabled());
+    click_at(
+        sound_rect[0] + sound_rect[2] * 0.5,
+        sound_rect[1] + sound_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert!(!state.sound_enabled(), "клик по звуку должен выключить звук");
+    assert!(find_image_rect("sound_off_btn", &game, &state).is_some());
+    click_at(
+        sound_rect[0] + sound_rect[2] * 0.5,
+        sound_rect[1] + sound_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert!(state.sound_enabled(), "повторный клик должен вернуть звук");
+    assert!(find_image_rect("sound_on_btn", &game, &state).is_some());
+
+    // Открытие настроек, изменение громкости и возврат кнопкой НАЗАД и клавишей Escape
+    click_at(
+        settings_rect[0] + settings_rect[2] * 0.5,
+        settings_rect[1] + settings_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), settings_id, "должен открыться экран настроек");
+    let slider_rect = find_image_rect("settings_slider_back", &game, &state).expect("ползунок не найден");
+    click_at(
+        slider_rect[0] + slider_rect[2] * 0.5,
+        slider_rect[1] + slider_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(
+        state.volume(engine::core::settings::Volume::Sound),
+        50,
+        "клик по середине ползунка должен выставить громкость 50"
+    );
+    let back_rect = find_image_rect("menu_back_btn", &game, &state).expect("кнопка НАЗАД не найдена");
+    click_at(
+        back_rect[0] + back_rect[2] * 0.5,
+        back_rect[1] + back_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), menu_id, "кнопка НАЗАД должна вернуть в меню");
+
+    // Возврат из настроек по Escape
+    click_at(
+        settings_rect[0] + settings_rect[2] * 0.5,
+        settings_rect[1] + settings_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), settings_id);
+    queue.push_key_down("Escape");
+    queue.push_key_up("Escape");
+    screens::process_ui_queue(&mut queue, &mut mouse, &mut game, &screens, &mut state, viewport);
+    assert_eq!(state.active(), menu_id, "Escape в настройках должен вернуть в меню");
+
+    // Клик по ИГРАТЬ запускает новую игру на экране game
+    click_at(
+        play_rect[0] + play_rect[2] * 0.5,
+        play_rect[1] + play_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), game_id, "клик по ИГРАТЬ должен открыть экран game");
+    assert!(state.is_live(&screens));
+    let p_hut = prop(&game, "hut");
+    let p_hp = prop(&game, "hp");
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина должна появиться после начала игры");
+    assert_eq!(game.world.number_like(hut_id, p_hp), Some(100.0));
+
+    // Запуск с клавиатуры (Enter) из свежего состояния меню
+    let (mut game2, screens2, _, _, _) = load_three_pigs_raw();
+    let mut state2 = ScreenState::from_config(&screens2);
+    let mut queue2 = UiQueue::new();
+    let mut mouse2 = MouseState::default();
+    queue2.push_key_down("Enter");
+    queue2.push_key_up("Enter");
+    screens::process_ui_queue(&mut queue2, &mut mouse2, &mut game2, &screens2, &mut state2, viewport);
+    assert_eq!(state2.active(), game_id, "Enter в меню должен запустить игру");
 }

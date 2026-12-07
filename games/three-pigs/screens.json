@@ -204,6 +204,238 @@
   ],
   "screens": [
     {
+      "name": "menu",
+      "world_runs": false,
+      "keys": {
+        "Enter": ["new_game", "game"],
+        "Space": ["new_game", "game"]
+      },
+      "elements": [
+        {
+          "kind": "panel",
+          "anchor": "center",
+          "offset": [0, 0],
+          "size": [6000, 4000],
+          "color": "#273a1e"
+        },
+        {
+          "kind": "panel",
+          "anchor": "center",
+          "offset": [0, 0],
+          "size": [2640, 1080],
+          "image": "title_bg"
+        },
+        {
+          "kind": "panel",
+          "anchor": "center",
+          "offset": [0, -137],
+          "size": [1160, 690],
+          "image": "title_emblem"
+        },
+        {
+          "kind": "button",
+          "anchor": "center",
+          "offset": [0, 385],
+          "size": [510, 138],
+          "text": "",
+          "font": "ui",
+          "image": "menu_play_btn",
+          "image_hover": "menu_play_btn_hover",
+          "image_pressed": "menu_play_btn_pressed",
+          "on_click": ["new_game", "game"]
+        },
+        {
+          "kind": "switch",
+          "setting": "sound",
+          "anchor": "top_right",
+          "offset": [166, 40],
+          "size": [104, 104],
+          "image_on": "sound_on_btn",
+          "image_off": "sound_off_btn"
+        },
+        {
+          "kind": "button",
+          "anchor": "top_right",
+          "offset": [44, 40],
+          "size": [104, 104],
+          "text": "",
+          "font": "ui",
+          "image": "settings_btn",
+          "image_hover": "settings_btn_hover",
+          "image_pressed": "settings_btn_pressed",
+          "on_click": ["show_screen", "settings"]
+        }
+      ]
+    },
+    {
+      "name": "settings",
+      "world_runs": false,
+      "keys": {
+        "Escape": ["resume"]
+      },
+      "elements": [
+        {
+          "kind": "panel",
+          "anchor": "center",
+          "offset": [0, 0],
+          "size": [6000, 4000],
+          "color": "#273a1e"
+        },
+        {
+          "kind": "panel",
+          "anchor": "center",
+          "offset": [0, 0],
+          "size": [2640, 1080],
+          "image": "title_bg"
+        },
+        {
+          "kind": "panel",
+          "anchor": "center",
+          "offset": [0, 0],
+          "size": [6000, 4000],
+          "color": "#140b0699"
+        },
+        {
+          "kind": "panel",
+          "anchor": "center",
+          "offset": [0, 0],
+          "size": [860, 580],
+          "image": "settings_panel"
+        },
+        {
+          "kind": "label",
+          "anchor": "center",
+          "offset": [-292, -37],
+          "size": [160, 52],
+          "text": "Звуки",
+          "font": "ui",
+          "font_size": 36,
+          "color": "#1c1008",
+          "align": "left"
+        },
+        {
+          "kind": "label",
+          "anchor": "center",
+          "offset": [-288, -37],
+          "size": [160, 52],
+          "text": "Звуки",
+          "font": "ui",
+          "font_size": 36,
+          "color": "#1c1008",
+          "align": "left"
+        },
+        {
+          "kind": "label",
+          "anchor": "center",
+          "offset": [-290, -40],
+          "size": [160, 52],
+          "text": "Звуки",
+          "font": "ui",
+          "font_size": 36,
+          "color": "#fff8e8",
+          "align": "left"
+        },
+        {
+          "kind": "slider",
+          "setting": "sound_volume",
+          "anchor": "center",
+          "offset": [15, -40],
+          "size": [360, 34],
+          "image": "settings_slider_back",
+          "fill_image": "settings_slider_fill",
+          "knob_image": "settings_slider_knob",
+          "knob_size": [52, 52]
+        },
+        {
+          "kind": "label",
+          "anchor": "center",
+          "offset": [313, -37],
+          "size": [110, 52],
+          "text": "{setting:sound_volume}",
+          "font": "ui",
+          "font_size": 36,
+          "color": "#1c1008",
+          "align": "right"
+        },
+        {
+          "kind": "label",
+          "anchor": "center",
+          "offset": [317, -37],
+          "size": [110, 52],
+          "text": "{setting:sound_volume}",
+          "font": "ui",
+          "font_size": 36,
+          "color": "#1c1008",
+          "align": "right"
+        },
+        {
+          "kind": "label",
+          "anchor": "center",
+          "offset": [315, -40],
+          "size": [110, 52],
+          "text": "{setting:sound_volume}",
+          "font": "ui",
+          "font_size": 36,
+          "color": "#ffe394",
+          "align": "right"
+        },
+        {
+          "kind": "label",
+          "anchor": "center",
+          "offset": [-222, 59],
+          "size": [300, 52],
+          "text": "Во весь экран",
+          "font": "ui",
+          "font_size": 36,
+          "color": "#1c1008",
+          "align": "left"
+        },
+        {
+          "kind": "label",
+          "anchor": "center",
+          "offset": [-218, 59],
+          "size": [300, 52],
+          "text": "Во весь экран",
+          "font": "ui",
+          "font_size": 36,
+          "color": "#1c1008",
+          "align": "left"
+        },
+        {
+          "kind": "label",
+          "anchor": "center",
+          "offset": [-220, 56],
+          "size": [300, 52],
+          "text": "Во весь экран",
+          "font": "ui",
+          "font_size": 36,
+          "color": "#fff8e8",
+          "align": "left"
+        },
+        {
+          "kind": "switch",
+          "setting": "fullscreen",
+          "anchor": "center",
+          "offset": [-10, 56],
+          "size": [64, 64],
+          "image_on": "settings_switch_on",
+          "image_off": "settings_switch_off"
+        },
+        {
+          "kind": "button",
+          "anchor": "center",
+          "offset": [0, 186],
+          "size": [340, 94],
+          "text": "",
+          "font": "ui",
+          "image": "menu_back_btn",
+          "image_hover": "menu_back_btn_hover",
+          "image_pressed": "menu_back_btn_pressed",
+          "on_click": ["resume"]
+        }
+      ]
+    },
+    {
       "name": "game",
       "world_runs": true,
       "keys": {
