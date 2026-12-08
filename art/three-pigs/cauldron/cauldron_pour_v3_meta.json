@@ -1,0 +1,29 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "view": {
+    "x": 6.2,
+    "y": 1.35,
+    "w": 17.6,
+    "h": 9.9
+  },
+  "ppu": 109.0909090909091,
+  "cauldronRect": {
+    "left": 753,
+    "top": 129,
+    "width": 407,
+    "height": 343
+  },
+  "poleRect": {
+    "left": 1010,
+    "top": 70,
+    "width": 136,
+    "height": 134
+  },
+  "shadowRect": {
+    "left": 938,
+    "top": 833,
+    "width": 218,
+    "height": 94
+  }
+}

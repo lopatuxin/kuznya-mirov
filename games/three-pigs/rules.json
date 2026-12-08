@@ -10,7 +10,6 @@
     { "kind": "check", "for": { "has": ["cauldron"] }, "do": [["run", "tick_cauldron"]] },
     { "kind": "check", "for": { "has": ["steam_puff"] }, "do": [["run", "tick_steam_puff"]] },
     { "kind": "check", "for": { "has": ["water_drop"] }, "do": [["run", "tick_water_drop"]] },
-    { "kind": "check", "for": { "has": ["splash_ring"] }, "do": [["run", "tick_splash_ring"]] },
     { "kind": "check", "for": { "has": ["bonus_popup"] }, "do": [["run", "tick_bonus_popup"]] }
   ]
 }

@@ -130,39 +130,6 @@ function waterDropInner() {
 
 await renderSheet(waterDropInner, "water_drop.png");
 
-// Широкий пенный всплеск кипятка на земле в момент удара.
-async function renderSplashRing() {
-  const w = 320;
-  const h = 128;
-  const hiW = w * SS;
-  const hiH = h * SS;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${hiW}" height="${hiH}">
-    <defs>
-      <radialGradient id="sr_fill" cx="50%" cy="46%" r="54%">
-        <stop offset="0" stop-color="#ffffff" stop-opacity="0.92"/>
-        <stop offset="0.48" stop-color="#d4f0ff" stop-opacity="0.86"/>
-        <stop offset="0.84" stop-color="#8ccff2" stop-opacity="0.78"/>
-        <stop offset="1" stop-color="#68b3dc" stop-opacity="0.65"/>
-      </radialGradient>
-    </defs>
-    <g transform="scale(${SS})">
-      <path d="M 38,68 C 16,58 22,42 52,38 C 68,24 102,22 126,28 C 148,14 190,14 212,28 C 242,22 276,30 286,44 C 306,52 302,74 276,82 C 266,98 228,108 194,102 C 166,114 124,112 102,100 C 66,106 34,94 34,78 C 28,74 32,70 38,68 Z"
-        fill="url(#sr_fill)" stroke="${INK}" stroke-width="3.4" stroke-linejoin="round"/>
-      <ellipse cx="160" cy="64" rx="88" ry="24" fill="#ffffff" fill-opacity="0.58"/>
-      <path d="M 88,52 Q 134,36 184,42" fill="none" stroke="#ffffff" stroke-width="4.2" stroke-linecap="round" stroke-opacity="0.9"/>
-      <circle cx="24" cy="40" r="6" fill="#e6f7ff" stroke="${INK}" stroke-width="2.4"/>
-      <circle cx="298" cy="36" r="7" fill="#e6f7ff" stroke="${INK}" stroke-width="2.4"/>
-      <circle cx="288" cy="96" r="5" fill="#e6f7ff" stroke="${INK}" stroke-width="2.2"/>
-      <circle cx="46" cy="100" r="5.5" fill="#e6f7ff" stroke="${INK}" stroke-width="2.2"/>
-    </g>
-  </svg>`;
-  const outPath = join(OUT, "splash_ring.png");
-  await sharp(Buffer.from(svg)).resize(w, h, { kernel: "lanczos3" }).png().toFile(outPath);
-  console.log("Generated", outPath, `${w}x${h}`);
-}
-
-await renderSplashRing();
-
 // Пустой чугунок в игровом разрешении; кипящая база, лист кипения и пар собираются в three-pigs-cauldron-fx.mjs.
 await sharp(join(CAULDRON_ART, "cauldron_empty_cutout.png"))
   .resize(448, 375, { kernel: "lanczos3" })

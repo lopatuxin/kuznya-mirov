@@ -1674,6 +1674,14 @@ fn slingshot_stretch_shoot_and_wolf_hit_sounds_trigger_in_order_and_respect_edge
     assert!(stone_expired, "камень не завершил полёт");
 
     // Отрицательный случай 2: на паузе ни один из звуков не срабатывает
+    let s_boil = sound_names
+        .iter()
+        .position(|s| s == "cauldron_boil")
+        .expect("звук cauldron_boil не объявлен");
+    let s_pour = sound_names
+        .iter()
+        .position(|s| s == "cauldron_pour")
+        .expect("звук cauldron_pour не объявлен");
     let mut runner = Runner::new();
     let screen_state = ScreenState::new(screen_id_by_name(&screens, "game"));
     game.world.set_number(hut_id, property::TIME_SCALE, 0.0);
@@ -1686,6 +1694,11 @@ fn slingshot_stretch_shoot_and_wolf_hit_sounds_trigger_in_order_and_respect_edge
         assert!(
             !game.sound_window().mark(s_hut_hit),
             "удар по дому на паузе"
+        );
+        assert!(!game.sound_window().mark(s_boil), "кипение котла на паузе");
+        assert!(
+            !game.sound_window().mark(s_pour),
+            "выливание котла на паузе"
         );
     }
 }
@@ -1710,9 +1723,9 @@ fn cauldron_boiling_steam_button_pour_damage_crowd_bonus_and_cooldown() {
     let p_cd_sec = prop(&game, "cauldron_cd_sec");
     let p_steam = prop(&game, "steam_puff");
     let p_drop = prop(&game, "water_drop");
-    let p_splash = prop(&game, "splash_ring");
     let p_popup = prop(&game, "bonus_popup");
     let p_bonus_coins = prop(&game, "bonus_coins");
+    let p_anim_frame = prop(&game, "anim_frame");
     let p_wolf = prop(&game, "wolf");
     let p_wolf_dying = prop(&game, "wolf_dying");
     let p_hp = prop(&game, "hp");
@@ -1729,6 +1742,7 @@ fn cauldron_boiling_steam_button_pour_damage_crowd_bonus_and_cooldown() {
         .expect("чугунок не найден");
 
     let viewport = [1920.0_f32, 1080.0];
+    let mut runner = Runner::new();
     let mut screen_state = ScreenState::new(screen_id_by_name(&screens, "game"));
     let mut queue = UiQueue::new();
     let mut mouse = MouseState::default();
@@ -1736,11 +1750,21 @@ fn cauldron_boiling_steam_button_pour_damage_crowd_bonus_and_cooldown() {
     let press_key = |key: &str,
                      queue: &mut UiQueue,
                      mouse: &mut MouseState,
+                     runner: &mut Runner,
                      game: &mut Game,
                      state: &mut ScreenState| {
         queue.push_key_down(key);
         queue.push_key_up(key);
-        screens::process_ui_queue(queue, mouse, game, &screens, state, viewport);
+        screens::engine_call(
+            queue,
+            mouse,
+            runner,
+            game,
+            &screens,
+            state,
+            viewport,
+            1.0 / 60.0,
+        );
     };
 
     let cauldron_btn_rect = |game: &Game, state: &ScreenState| -> Option<[f32; 4]> {
@@ -1791,15 +1815,16 @@ fn cauldron_boiling_steam_button_pour_damage_crowd_bonus_and_cooldown() {
         "Escape",
         &mut queue,
         &mut mouse,
+        &mut runner,
         &mut game,
         &mut screen_state,
     );
     assert!(game.world.flag(hut_id, p_paused));
-    game.sound_window_mut().clear_marks();
     press_key(
         "Space",
         &mut queue,
         &mut mouse,
+        &mut runner,
         &mut game,
         &mut screen_state,
     );
@@ -1815,6 +1840,7 @@ fn cauldron_boiling_steam_button_pour_damage_crowd_bonus_and_cooldown() {
         "Escape",
         &mut queue,
         &mut mouse,
+        &mut runner,
         &mut game,
         &mut screen_state,
     );
@@ -1860,33 +1886,36 @@ fn cauldron_boiling_steam_button_pour_damage_crowd_bonus_and_cooldown() {
 
     let coins_before = game.world.number_like(hut_id, p_coins).unwrap();
 
-    // Щёлкаем мышкой по круглой кнопке котла
-    game.sound_window_mut().clear_marks();
+    // Щёлкаем мышкой по круглой кнопке котла через реальный engine_call (как в браузере)
     let cx = btn_rect[0] + btn_rect[2] / 2.0;
     let cy = btn_rect[1] + btn_rect[3] / 2.0;
     queue.push_mouse_move(cx, cy);
     queue.push_mouse_down();
-    screens::process_ui_queue(
+    screens::engine_call(
         &mut queue,
         &mut mouse,
+        &mut runner,
         &mut game,
         &screens,
         &mut screen_state,
         viewport,
+        1.0 / 60.0,
     );
     queue.push_mouse_up();
-    screens::process_ui_queue(
+    screens::engine_call(
         &mut queue,
         &mut mouse,
+        &mut runner,
         &mut game,
         &screens,
         &mut screen_state,
         viewport,
+        1.0 / 60.0,
     );
 
     assert!(
         game.sound_window().mark(s_pour),
-        "звук cauldron_pour не проигрался"
+        "звук cauldron_pour не дошёл до sound_window после реального engine_call"
     );
     assert!(!game.world.flag(cauldron_id, p_ready));
     assert!(game.world.flag(cauldron_id, p_pouring));
@@ -1894,19 +1923,24 @@ fn cauldron_boiling_steam_button_pour_damage_crowd_bonus_and_cooldown() {
         game.world
             .image(cauldron_id, property::IMAGE)
             .map(|i| image_names[i].as_str()),
-        Some("cauldron_empty")
+        Some("cauldron_pour")
+    );
+    assert_eq!(
+        game.world.number_like(cauldron_id, p_anim_frame),
+        Some(0.0),
+        "выливание должно начинаться с нулевого кадра"
     );
     assert!(
         cauldron_btn_rect(&game, &screen_state).is_none(),
         "во время выливания активная кнопка должна скрыться"
     );
 
-    // Повторное нажатие Space во время выливания игнорируется
-    game.sound_window_mut().clear_marks();
+    // Повторное нажатие Space во время выливания игнорируется (проверяем полным engine_call)
     press_key(
         "Space",
         &mut queue,
         &mut mouse,
+        &mut runner,
         &mut game,
         &mut screen_state,
     );
@@ -1916,18 +1950,76 @@ fn cauldron_boiling_steam_button_pour_damage_crowd_bonus_and_cooldown() {
     );
 
     let mut saw_drops = false;
-    let mut saw_splash = false;
     let mut saw_popup_coins = None;
-    for _ in 0..50 {
+    let mut pour_frames = BTreeSet::from([0i64]);
+    let mut prev_pour_frame: Option<i64> = Some(0);
+    let mut checked_mid_pour_repeat_space = false;
+    let mut impact_step = None;
+    for step_idx in 3..=195 {
+        game.sound_window_mut().clear_marks();
         game.step(StepInput::empty());
         if let Some(error) = game.code_error() {
             panic!("ошибка Lua при выливании: {}", error.message);
         }
+        assert!(
+            !game.sound_window().mark(s_pour),
+            "звук cauldron_pour повторился на шаге {step_idx}"
+        );
+        if game.world.flag(cauldron_id, p_pouring) {
+            assert_eq!(
+                game.world
+                    .image(cauldron_id, property::IMAGE)
+                    .map(|i| image_names[i].as_str()),
+                Some("cauldron_pour")
+            );
+            let f = game
+                .world
+                .number_like(cauldron_id, p_anim_frame)
+                .unwrap()
+                .round() as i64;
+            assert!((0..42).contains(&f), "выход кадра выливания за 0..42: {f}");
+            if let Some(prev) = prev_pour_frame {
+                assert!(
+                    f >= prev && f - prev <= 1,
+                    "скачок кадра при выливании: {prev} -> {f}"
+                );
+            }
+            if !checked_mid_pour_repeat_space && f >= 10 {
+                press_key(
+                    "Space",
+                    &mut queue,
+                    &mut mouse,
+                    &mut runner,
+                    &mut game,
+                    &mut screen_state,
+                );
+                assert!(
+                    !game.sound_window().mark(s_pour),
+                    "повторный Space в середине выливания перезапустил звук"
+                );
+                let after_f = game
+                    .world
+                    .number_like(cauldron_id, p_anim_frame)
+                    .unwrap()
+                    .round() as i64;
+                assert!(
+                    (f..=f + 1).contains(&after_f),
+                    "повторный Space в середине выливания сбил кадр: {f} -> {after_f}"
+                );
+                prev_pour_frame = Some(after_f);
+                pour_frames.insert(f);
+                pour_frames.insert(after_f);
+                checked_mid_pour_repeat_space = true;
+                continue;
+            }
+            prev_pour_frame = Some(f);
+            pour_frames.insert(f);
+        }
         if game.world.ids().any(|id| game.world.flag(id, p_drop)) {
             saw_drops = true;
-        }
-        if game.world.ids().any(|id| game.world.flag(id, p_splash)) {
-            saw_splash = true;
+            if impact_step.is_none() {
+                impact_step = Some(step_idx);
+            }
         }
         for id in game.world.ids() {
             if game.world.flag(id, p_popup) {
@@ -1936,8 +2028,34 @@ fn cauldron_boiling_steam_button_pour_damage_crowd_bonus_and_cooldown() {
         }
     }
 
+    assert!(
+        checked_mid_pour_repeat_space,
+        "не проверили повторный Space в середине выливания"
+    );
+    assert!(
+        impact_step.is_some_and(|s| (20..=26).contains(&s)),
+        "удар кипятка произошёл не в момент касания струи (~23 тик / 0.37с): {impact_step:?}"
+    );
+
+    assert_eq!(
+        pour_frames.len(),
+        42,
+        "анимация выливания не прошла все 42 кадра 0..=41: {}",
+        pour_frames.len()
+    );
     assert!(saw_drops, "при выливании не появились капли кипятка");
-    assert!(saw_splash, "при ударе кипятка не появился всплеск на земле");
+    assert_eq!(
+        game.world
+            .image(cauldron_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("cauldron_empty"),
+        "после окончания выливания чугунок должен вернуться к пустому спрайту"
+    );
+    assert_eq!(
+        game.world.number_like(cauldron_id, p_anim_frame),
+        Some(0.0),
+        "после выливания anim_frame чугунка должен сброситься в 0"
+    );
     for &wid in &live_wolves {
         assert!(
             !game.world.flag(wid, p_wolf)
@@ -1962,13 +2080,17 @@ fn cauldron_boiling_steam_button_pour_damage_crowd_bonus_and_cooldown() {
     // 4. Котёл ушёл на перезарядку (8 секунд), Space на перезарядке игнорируется
     assert!(game.world.flag(cauldron_id, p_cooling));
     assert!(game.world.number_like(cauldron_id, p_cd_sec).unwrap() >= 7.0);
-    game.sound_window_mut().clear_marks();
     press_key(
         "Space",
         &mut queue,
         &mut mouse,
+        &mut runner,
         &mut game,
         &mut screen_state,
+    );
+    assert!(
+        game.world.flag(cauldron_id, p_cooling) && !game.world.flag(cauldron_id, p_pouring),
+        "котёл сорвался с перезарядки по Space"
     );
     assert!(
         !game.sound_window().mark(s_pour),
@@ -2388,6 +2510,7 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
     );
 
     let mut saw_pouring_hidden = false;
+    let mut checked_mid_pour_pause = false;
     let mut saw_early_cool_hidden = false;
     let mut saw_warmup_steam = false;
     let mut warmup_frames = BTreeSet::new();
@@ -2402,7 +2525,7 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
     let mut was_cooling = false;
     let mut checked_warmup_to_ready = false;
 
-    for _ in 0..560 {
+    for _ in 0..700 {
         game.step(StepInput::empty());
         if let Some(error) = game.code_error() {
             panic!("ошибка Lua во время перезарядки котла: {}", error.message);
@@ -2428,6 +2551,34 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
         if game.world.flag(cauldron_id, p_pouring) {
             assert_eq!(boil_op, 0.0, "кипение проявилось во время выливания");
             assert_eq!(wisp_op, 0.0, "струи пара проявились во время выливания");
+            let pour_frame = game.world.number_like(cauldron_id, p_anim_frame);
+            if !checked_mid_pour_pause && pour_frame.is_some_and(|f| f >= 8.0) {
+                press_key(
+                    "Escape",
+                    &mut queue,
+                    &mut mouse,
+                    &mut game,
+                    &mut screen_state,
+                );
+                assert!(game.world.flag(hut_id, p_paused));
+                for _ in 0..30 {
+                    runner.advance_or_reset(&mut game, 1.0 / 60.0, screen_state.is_live(&screens));
+                    assert_eq!(
+                        game.world.number_like(cauldron_id, p_anim_frame),
+                        pour_frame,
+                        "анимация выливания котла не замерла на паузе"
+                    );
+                }
+                press_key(
+                    "Escape",
+                    &mut queue,
+                    &mut mouse,
+                    &mut game,
+                    &mut screen_state,
+                );
+                assert!(!game.world.flag(hut_id, p_paused));
+                checked_mid_pour_pause = true;
+            }
             saw_pouring_hidden = true;
         } else if game.world.flag(cauldron_id, p_cooling) {
             let cd = game.world.number_like(cauldron_id, p_cd).unwrap_or(0.0);
@@ -2515,6 +2666,10 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
         prev_wisp_frame = curr_wisp_frame;
     }
     assert!(saw_pouring_hidden, "не проверили тики выливания");
+    assert!(
+        checked_mid_pour_pause,
+        "не проверили паузу посреди анимации выливания"
+    );
     assert_eq!(
         fill_frames.len(),
         48,
@@ -2564,7 +2719,7 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
             .is_some_and(|op| op >= 0.85)
     );
 
-    // 4. Сброс после разрушения дома посреди набора воды чисто возвращает кипение/пар и удаляет клубы
+    // 4. Сброс после разрушения дома посреди выливания чисто возвращает кипение/пар и удаляет клубы
     press_key(
         "Space",
         &mut queue,
@@ -2572,7 +2727,100 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
         &mut game,
         &mut screen_state,
     );
-    for _ in 0..60 {
+    for _ in 0..35 {
+        game.step(StepInput::empty());
+    }
+    assert!(game.world.flag(cauldron_id, p_pouring));
+    assert_eq!(
+        game.world
+            .image(cauldron_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("cauldron_pour")
+    );
+    assert!(
+        game.world
+            .number_like(cauldron_id, p_anim_frame)
+            .is_some_and(|f| f >= 5.0),
+        "перед сбросом посреди выливания кадр котла должен пройти момент удара"
+    );
+    assert!(
+        game.world.ids().any(|id| game.world.flag(id, p_puff)),
+        "перед сбросом должны существовать клубы пара от удара кипятка"
+    );
+    game.world.set_number(hut_id, p_hp, 0.0);
+    game.step(StepInput::empty());
+    assert!(
+        game.world.flag(cauldron_id, p_ready),
+        "сброс дома посреди выливания не вернул готовность котла"
+    );
+    assert!(!game.world.flag(cauldron_id, p_pouring));
+    assert!(!game.world.flag(cauldron_id, p_cooling));
+    assert_eq!(
+        game.world
+            .image(cauldron_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("cauldron_boiling"),
+        "сброс дома посреди выливания не вернул кипящую базу чугунка"
+    );
+    assert_eq!(
+        game.world.number_like(cauldron_id, p_anim_frame),
+        Some(0.0),
+        "сброс дома посреди выливания не обнулил anim_frame чугунка"
+    );
+    assert_eq!(
+        game.world
+            .image(boil_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("cauldron_boil"),
+        "сброс дома посреди выливания не вернул слой кипения"
+    );
+    assert_eq!(
+        game.world.number_like(boil_id, property::OPACITY),
+        Some(1.0),
+        "сброс дома посреди выливания не вернул видимость кипения"
+    );
+    assert_eq!(
+        game.world.number_like(boil_id, p_anim_frame),
+        Some(0.0),
+        "сброс дома посреди выливания не обнулил кадр кипения"
+    );
+    assert!(
+        game.world
+            .number_like(wisp_id, property::OPACITY)
+            .is_some_and(|op| op >= 0.85),
+        "сброс дома посреди выливания не вернул видимость струй пара"
+    );
+    assert_eq!(
+        game.world.number_like(wisp_id, p_anim_frame),
+        Some(0.0),
+        "сброс дома посреди выливания не обнулил кадр струй пара"
+    );
+    assert_eq!(
+        game.world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_puff))
+            .count(),
+        0,
+        "сброс дома посреди выливания не удалил клубы пара"
+    );
+    assert_eq!(
+        game.world
+            .ids()
+            .filter(|&id| game.world.flag(id, prop(&game, "water_drop")))
+            .count(),
+        0,
+        "сброс дома посреди выливания не удалил капли кипятка"
+    );
+
+    // 5. Сброс после разрушения дома посреди набора воды чисто возвращает кипение/пар
+    press_key(
+        "Space",
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut screen_state,
+    );
+    for _ in 0..230 {
         game.step(StepInput::empty());
     }
     assert!(game.world.flag(cauldron_id, p_cooling));
@@ -2593,10 +2841,6 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
             .number_like(boil_id, p_anim_frame)
             .is_some_and(|f| f >= 1.0),
         "перед сбросом кадр набора воды должен уже продвинуться дальше 0"
-    );
-    assert!(
-        game.world.ids().any(|id| game.world.flag(id, p_puff)),
-        "перед сбросом должны существовать клубы пара от выливания"
     );
     game.world.set_number(hut_id, p_hp, 0.0);
     game.step(StepInput::empty());
@@ -2639,12 +2883,292 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
         Some(0.0),
         "сброс дома не обнулил кадр струй пара"
     );
+}
+
+#[test]
+fn cauldron_boil_and_pour_sounds_survive_real_engine_calls_across_states() {
+    let (mut game, screens, warnings, _image_names, sound_names) = load_three_pigs_full();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let s_boil = sound_names
+        .iter()
+        .position(|s| s == "cauldron_boil")
+        .expect("звук cauldron_boil не объявлен");
+    let s_pour = sound_names
+        .iter()
+        .position(|s| s == "cauldron_pour")
+        .expect("звук cauldron_pour не объявлен");
+
+    let p_hut = prop(&game, "hut");
+    let p_hp = prop(&game, "hp");
+    let p_paused = prop(&game, "paused");
+    let p_cauldron = prop(&game, "cauldron");
+    let p_ready = prop(&game, "cauldron_ready");
+    let p_pouring = prop(&game, "cauldron_pouring");
+    let p_cooling = prop(&game, "cauldron_cooling");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+    let cauldron_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_cauldron))
+        .expect("чугунок не найден");
+
+    let viewport = [1920.0_f32, 1080.0];
+    let mut runner = Runner::new();
+    let mut state = ScreenState::new(screen_id_by_name(&screens, "game"));
+    let mut queue = UiQueue::new();
+    let mut mouse = MouseState::default();
+
+    // 1. В состоянии готовности кипение звучит периодически (~раз в 57 кадров / 0.95с), выливание молчит
+    let mut boil_frames = Vec::new();
+    for frame in 1..=200 {
+        screens::engine_call(
+            &mut queue,
+            &mut mouse,
+            &mut runner,
+            &mut game,
+            &screens,
+            &mut state,
+            viewport,
+            1.0 / 60.0,
+        );
+        if game.sound_window().mark(s_boil) {
+            boil_frames.push(frame);
+        }
+        assert!(
+            !game.sound_window().mark(s_pour),
+            "звук выливания сработал сам на кадре {frame}"
+        );
+    }
+    assert!(
+        boil_frames.len() >= 3,
+        "кипение прозвучало слишком редко за 200 кадров: {boil_frames:?}"
+    );
+    assert!(
+        boil_frames[0] <= 15,
+        "первый звук кипения задержался слишком надолго: кадр {}",
+        boil_frames[0]
+    );
+    for pair in boil_frames.windows(2) {
+        let gap = pair[1] - pair[0];
+        assert!(
+            (54..=60).contains(&gap),
+            "интервал повторения кипения вне 0.95с: {gap} кадров ({boil_frames:?})"
+        );
+    }
+
+    // 2. На паузе оба звука котла молчат даже при нажатии Space
+    queue.push_key_down("Escape");
+    queue.push_key_up("Escape");
+    screens::engine_call(
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &screens,
+        &mut state,
+        viewport,
+        1.0 / 60.0,
+    );
+    assert!(game.world.flag(hut_id, p_paused));
+    for _ in 0..120 {
+        queue.push_key_down("Space");
+        queue.push_key_up("Space");
+        screens::engine_call(
+            &mut queue,
+            &mut mouse,
+            &mut runner,
+            &mut game,
+            &screens,
+            &mut state,
+            viewport,
+            1.0 / 60.0,
+        );
+        assert!(!game.sound_window().mark(s_boil), "кипение на паузе");
+        assert!(!game.sound_window().mark(s_pour), "выливание на паузе");
+    }
+    queue.push_key_down("Escape");
+    queue.push_key_up("Escape");
+    screens::engine_call(
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &screens,
+        &mut state,
+        viewport,
+        1.0 / 60.0,
+    );
+    assert!(!game.world.flag(hut_id, p_paused));
+
+    // После снятия паузы кипение возобновляется
+    let mut boil_after_unpause = false;
+    for _ in 0..65 {
+        screens::engine_call(
+            &mut queue,
+            &mut mouse,
+            &mut runner,
+            &mut game,
+            &screens,
+            &mut state,
+            viewport,
+            1.0 / 60.0,
+        );
+        if game.sound_window().mark(s_boil) {
+            boil_after_unpause = true;
+            break;
+        }
+    }
+    assert!(
+        boil_after_unpause,
+        "после снятия паузы звук кипения не возобновился"
+    );
+
+    // 3. Запуск Space на коротком кадре (144 Гц: dt=0.007с -> 0 шагов, затем dt=0.010с -> 1 шаг)
+    //    доставляет звук cauldron_pour ровно один раз в sound_window
+    queue.push_key_down("Space");
+    queue.push_key_up("Space");
+    screens::engine_call(
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &screens,
+        &mut state,
+        viewport,
+        0.007,
+    );
+    assert!(game.world.flag(cauldron_id, p_pouring));
+    let mut pour_marks = usize::from(game.sound_window().mark(s_pour));
+    assert!(
+        !game.sound_window().mark(s_boil),
+        "кипение прозвучало в момент запуска выливания"
+    );
+
+    screens::engine_call(
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &screens,
+        &mut state,
+        viewport,
+        0.010,
+    );
+    pour_marks += usize::from(game.sound_window().mark(s_pour));
     assert_eq!(
-        game.world
-            .ids()
-            .filter(|&id| game.world.flag(id, p_puff))
-            .count(),
-        0,
-        "сброс дома не удалил старые клубы пара"
+        pour_marks, 1,
+        "звук cauldron_pour должен сработать ровно один раз при старте выливания (получено {pour_marks})"
+    );
+    assert!(
+        !game.sound_window().mark(s_boil),
+        "кипение прозвучало на первом шаге выливания"
+    );
+
+    // 4. Вся остальная анимация выливания и все 8 секунд перезарядки: оба звука молчат,
+    //    даже при повторных нажатиях Space, пока котёл снова не станет готовым
+    let mut saw_cooling = false;
+    let mut resumed_boil = false;
+    let mut frames_after_ready = 0usize;
+    for frame in 0..720 {
+        if frame == 30 || frame == 250 {
+            queue.push_key_down("Space");
+            queue.push_key_up("Space");
+        }
+        screens::engine_call(
+            &mut queue,
+            &mut mouse,
+            &mut runner,
+            &mut game,
+            &screens,
+            &mut state,
+            viewport,
+            1.0 / 60.0,
+        );
+        assert!(
+            !game.sound_window().mark(s_pour),
+            "звук выливания повторился во время выливания/перезарядки (кадр {frame})"
+        );
+        if game.world.flag(cauldron_id, p_pouring) {
+            assert!(
+                !game.sound_window().mark(s_boil),
+                "кипение прозвучало во время выливания (кадр {frame})"
+            );
+        } else if game.world.flag(cauldron_id, p_cooling) {
+            saw_cooling = true;
+            assert!(
+                !game.sound_window().mark(s_boil),
+                "кипение прозвучало во время перезарядки (кадр {frame})"
+            );
+        } else if saw_cooling && game.world.flag(cauldron_id, p_ready) {
+            frames_after_ready += 1;
+            if game.sound_window().mark(s_boil) {
+                resumed_boil = true;
+                break;
+            }
+        }
+    }
+    assert!(saw_cooling, "котёл не перешёл в перезарядку");
+    assert!(
+        resumed_boil && frames_after_ready <= 3,
+        "кипение не возобновилось сразу после перезарядки: resumed={resumed_boil}, frames={frames_after_ready}"
+    );
+
+    // 5. Сброс дома посреди выливания возвращает кипение и позволяет снова услышать выливание
+    queue.push_key_down("Space");
+    queue.push_key_up("Space");
+    screens::engine_call(
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &screens,
+        &mut state,
+        viewport,
+        1.0 / 60.0,
+    );
+    assert!(game.sound_window().mark(s_pour));
+    game.world.set_number(hut_id, p_hp, 0.0);
+    let mut boil_after_reset = false;
+    for _ in 0..20 {
+        screens::engine_call(
+            &mut queue,
+            &mut mouse,
+            &mut runner,
+            &mut game,
+            &screens,
+            &mut state,
+            viewport,
+            1.0 / 60.0,
+        );
+        if game.sound_window().mark(s_boil) {
+            boil_after_reset = true;
+            break;
+        }
+    }
+    assert!(
+        boil_after_reset,
+        "после сброса дома посреди выливания кипение не вернулось"
+    );
+    queue.push_key_down("Space");
+    queue.push_key_up("Space");
+    screens::engine_call(
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &screens,
+        &mut state,
+        viewport,
+        1.0 / 60.0,
+    );
+    assert!(
+        game.sound_window().mark(s_pour),
+        "после сброса дома следующий запуск котла не проиграл cauldron_pour"
     );
 }

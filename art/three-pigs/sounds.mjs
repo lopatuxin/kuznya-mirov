@@ -1,17 +1,33 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const require = createRequire(import.meta.url);
+function resolveFfmpegPath() {
+  try {
+    const candidate = require("../../tools/art/node_modules/ffmpeg-static/index.js");
+    if (typeof candidate === "string" && candidate.length > 0) {
+      return candidate;
+    }
+  } catch {
+    // Fallback to system ffmpeg on PATH when tools/art dependencies are absent.
+  }
+  return "ffmpeg";
+}
+const ffmpegPath = resolveFfmpegPath();
+
 // Звуки «Трёх поросят»: натяжение и выстрел — из `pig_shoot_v4.mp4`, глухой удар по волку —
 // из сухого импульса `wolf_run.mp4`, удар волка по хижине — тяжёлый деревянный толчок с сухим
-// хрустом щепок и соломы.
+// хрустом щепок и соломы, кипение и опрокидывание котла — из `cauldron_pour_v2.mp4`.
 // Запуск: `node art/three-pigs/sounds.mjs` из корня репозитория.
 
 const RATE = 44100;
 const here = dirname(fileURLToPath(import.meta.url));
 const pigVideo = resolve(here, "pig/raw/pig_shoot_v4.mp4");
 const wolfRunVideo = resolve(here, "wolf/raw/wolf_run.mp4");
+const cauldronPourVideo = resolve(here, "cauldron/raw/cauldron_pour_v2.mp4");
 const outDir = resolve(here, "../../games/three-pigs/sounds");
 
 function makeRng(seed) {
@@ -22,13 +38,16 @@ function makeRng(seed) {
   };
 }
 
-function extractMonoFloat(videoPath) {
+function extractMonoFloat(videoPath, extraArgs = []) {
   const pcm = execFileSync(
-    "ffmpeg",
-    ["-v", "error", "-i", videoPath, "-vn", "-ac", "1", "-ar", String(RATE), "-f", "s16le", "pipe:1"],
+    ffmpegPath,
+    ["-v", "error", "-i", videoPath, ...extraArgs, "-vn", "-ac", "1", "-ar", String(RATE), "-f", "s16le", "pipe:1"],
     { maxBuffer: 64 * 1024 * 1024 },
   );
   const count = Math.floor(pcm.length / 2);
+  if (count === 0) {
+    throw new Error(`ffmpeg вернул пустую звуковую дорожку для ${videoPath}`);
+  }
   const out = new Float64Array(count);
   for (let i = 0; i < count; i++) {
     out[i] = pcm.readInt16LE(i * 2) / 32768;
@@ -236,43 +255,40 @@ function makeHutHit(runTrack) {
   return shapeAndNormalize(biquadLowpass(out, 3700), { peak: 0.62, fadeInSec: 0.002, fadeOutSec: 0.04 });
 }
 
-function makeCauldronPour() {
-  // Выливание кипятка из чугунка: короткий скрип/щелчок рывка, густой плеск воды об землю и шипение пара.
-  const out = new Float64Array(Math.round(0.76 * RATE));
-  const rng = makeRng(9041);
-
-  // 1. Рывок и металлический толчок чугунка (0.00..0.12 с)
-  addLowThump(out, { at: 0.005, dur: 0.11, fStart: 195, fEnd: 92, curve: 4.0, amp: 0.28, decay: 0.032, attack: 0.004 });
-  const creak = biquadBandpass(makeNoiseBurst({ dur: 0.10, attack: 0.006, decay: 0.035, seed: 801 }), 680, 3.2);
-  mixInto(out, creak, 0.01, 0.28);
-
-  // 2. Густой плеск потока и удар воды о землю (0.12..0.46 с)
-  const splashLen = Math.round(0.38 * RATE);
-  const splashRaw = new Float64Array(splashLen);
-  for (let i = 0; i < splashLen; i++) {
-    const t = i / RATE;
-    const env = Math.min(1, t / 0.055) * Math.exp(-Math.max(0, t - 0.08) / 0.11);
-    const bubble = 0.72 + 0.28 * Math.sin(2 * Math.PI * (14 + t * 22) * t);
-    splashRaw[i] = rng() * env * bubble;
+function applyEqualPowerFades(samples, fadeInSec, fadeOutSec) {
+  const out = Float64Array.from(samples);
+  const fadeIn = Math.round(fadeInSec * RATE);
+  const fadeOut = Math.round(fadeOutSec * RATE);
+  for (let i = 0; i < out.length; i++) {
+    let g = 1;
+    if (i < fadeIn) g *= Math.sin((i / fadeIn) * Math.PI * 0.5);
+    const tail = out.length - 1 - i;
+    if (tail < fadeOut) g *= Math.sin((tail / fadeOut) * Math.PI * 0.5);
+    out[i] *= g;
   }
-  const splashMid = biquadBandpass(splashRaw, 780, 0.9);
-  const splashLow = biquadBandpass(splashRaw, 290, 1.1);
-  mixInto(out, splashMid, 0.12, 0.95);
-  mixInto(out, splashLow, 0.15, 0.72);
-  addLowThump(out, { at: 0.19, dur: 0.16, fStart: 140, fEnd: 54, curve: 3.6, amp: 0.34, decay: 0.055, attack: 0.012 });
+  return out;
+}
 
-  // 3. Горячее шипение кипятка и пара (0.20..0.74 с)
-  const hissLen = Math.round(0.54 * RATE);
-  const hissRaw = new Float64Array(hissLen);
-  for (let i = 0; i < hissLen; i++) {
-    const t = i / RATE;
-    const env = Math.min(1, t / 0.07) * Math.exp(-Math.max(0, t - 0.09) / 0.18);
-    hissRaw[i] = rng() * env;
-  }
-  const hiss = biquadLowpass(highpass(hissRaw, 2400), 6200);
-  mixInto(out, hiss, 0.20, 0.58);
+function makeCauldronBoil(videoPath) {
+  // Чистое бульканье кипятка из начала `cauldron_pour_v2.mp4` (0.08..1.18 с, строго до скрипа
+  // верёвки на ~1.20 с). Равномощные края по 0.15 с бесшовно перекрываются при повторе раз в 0.95 с.
+  const raw = extractMonoFloat(videoPath, [
+    "-af",
+    "atrim=start=0.08:end=1.18,asetpts=PTS-STARTPTS,highpass=f=65",
+  ]);
+  const normalized = shapeAndNormalize(raw, { peak: 0.055, fadeInSec: 0, fadeOutSec: 0 });
+  return applyEqualPowerFades(normalized, 0.15, 0.15);
+}
 
-  return shapeAndNormalize(biquadLowpass(out, 6500), { peak: 0.68, fadeInSec: 0.004, fadeOutSec: 0.06 });
+function makeCauldronPour(videoPath) {
+  // Живой звук опрокидывания и выливания кипятка из `cauldron_pour_v2.mp4` (кадры 51..202:
+  // рывок верёвки -> густой плеск и шипение пара -> возвратный стук пустого чугунка),
+  // ускоренный ровно вдвое (`atempo=2.0` без сдвига тона) в такт 3-секундной игровой анимации.
+  const raw = extractMonoFloat(videoPath, [
+    "-af",
+    "atrim=start=2.083:end=8.40,asetpts=PTS-STARTPTS,atempo=2.0,highpass=f=45",
+  ]);
+  return shapeAndNormalize(raw, { peak: 0.85, fadeInSec: 0.015, fadeOutSec: 0.14 });
 }
 
 function encodeWav(samples) {
@@ -306,7 +322,8 @@ const files = {
   "slingshot_shoot.wav": makeSlingshotShoot(pigTrack),
   "wolf_hit.wav": makeWolfHit(runTrack),
   "hut_hit.wav": makeHutHit(runTrack),
-  "cauldron_pour.wav": makeCauldronPour(),
+  "cauldron_boil.wav": makeCauldronBoil(cauldronPourVideo),
+  "cauldron_pour.wav": makeCauldronPour(cauldronPourVideo),
 };
 
 mkdirSync(outDir, { recursive: true });

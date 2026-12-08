@@ -19,7 +19,6 @@
     "pole_tip": "flag",
     "steam_puff": "flag",
     "water_drop": "flag",
-    "splash_ring": "flag",
     "bonus_popup": "flag",
     "attacking": "flag",
     "show_bar": "flag",
@@ -68,7 +67,7 @@
     "pour_time": "number",
     "pour_hit_done": "number",
     "steam_timer": "number",
-    "stream_timer": "number",
+    "boil_sound_timer": "number",
     "bonus_coins": "number",
     "start_size_x": "number",
     "start_size_y": "number"

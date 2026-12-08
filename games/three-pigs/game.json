@@ -23,6 +23,7 @@
       "slingshot_shoot": "sounds/slingshot_shoot.wav",
       "wolf_hit": "sounds/wolf_hit.wav",
       "hut_hit": "sounds/hut_hit.wav",
+      "cauldron_boil": "sounds/cauldron_boil.wav",
       "cauldron_pour": "sounds/cauldron_pour.wav"
     },
     "fonts": {
@@ -48,6 +49,16 @@
       "straw_hut_pole_tip": { "path": "images/straw_hut_pole_tip.png", "smooth": true },
       "cauldron": { "path": "images/cauldron.png", "smooth": true },
       "cauldron_boiling": { "path": "images/cauldron_boiling.png", "smooth": true },
+      "cauldron_pour": {
+        "path": "images/cauldron_pour.png",
+        "smooth": true,
+        "frames": 42,
+        "columns": 7,
+        "frame_by": "anim_frame",
+        "size": [10.0558, 9.185],
+        "anchor": "top_left",
+        "offset": [-1.84, -0.5388]
+      },
       "cauldron_boil": {
         "path": "images/cauldron_boil.png",
         "smooth": true,
@@ -77,7 +88,6 @@
         "columns": 4,
         "frame_by": "anim_frame"
       },
-      "splash_ring": { "path": "images/splash_ring.png", "smooth": true },
       "water_drop": {
         "path": "images/water_drop.png",
         "smooth": true,

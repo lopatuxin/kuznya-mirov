@@ -17,7 +17,6 @@ local WAVE_PAUSE_SEC = 2.0
 local LEVEL_PAUSE_SEC = 2.6
 
 local LAYER_CORPSE = 43
-local LAYER_SPLASH = 43
 local LAYER_WOLF = 44
 local LAYER_SPLINTER = 45
 local LAYER_STEAM = 50
@@ -27,8 +26,10 @@ local LAYER_POPUP = 54
 
 local CAULDRON_COOLDOWN = 8.0
 local CAULDRON_WARMUP_SEC = 2.2
-local CAULDRON_POUR_DUR = 0.75
-local CAULDRON_IMPACT_TIME = 0.22
+local CAULDRON_POUR_FRAMES = 42
+local CAULDRON_POUR_FPS = 13.6
+local CAULDRON_POUR_DUR = CAULDRON_POUR_FRAMES / CAULDRON_POUR_FPS
+local CAULDRON_IMPACT_TIME = 0.37
 local CAULDRON_DAMAGE = 3
 local CAULDRON_HIT_MAX_X = 18.2
 local CAULDRON_HIT_MIN_Y = 6.8
@@ -37,12 +38,11 @@ local CAULDRON_RIM_X = 15.95
 local CAULDRON_RIM_Y = 3.55
 local CAULDRON_PUFF_X = 16.05
 local CAULDRON_PUFF_Y = 2.55
-local CAULDRON_POUR_X = 16.05
-local CAULDRON_POUR_Y = 3.95
 local CAULDRON_SPLASH_X = 15.35
 local CAULDRON_SPLASH_Y = 9.25
 local CAULDRON_BOIL_FRAMES = 24
 local CAULDRON_BOIL_FPS = 16
+local CAULDRON_BOIL_SOUND_INTERVAL = 0.95
 local CAULDRON_FILL_FRAMES = 48
 local CAULDRON_STEAM_FRAMES = 24
 local CAULDRON_STEAM_FPS = 14
@@ -139,7 +139,8 @@ local function reset_cauldron()
   c.pour_time = 0
   c.pour_hit_done = 0
   c.steam_timer = 0.15
-  c.stream_timer = 0
+  c.boil_sound_timer = 0.15
+  c.anim_frame = 0
   c.image = "cauldron_boiling"
   local boil = find_cauldron_boil()
   if boil ~= nil then
@@ -289,7 +290,6 @@ local function clear_battlefield()
     "splinter",
     "steam_puff",
     "water_drop",
-    "splash_ring",
     "bonus_popup",
   }
   for t = 1, #tags do
@@ -826,24 +826,6 @@ local function spawn_water_drop(cx, cy, vx, vy, sz, ground_y, life_max)
   })
 end
 
-local function spawn_splash_ring()
-  local w = 4.6
-  local h = 1.85
-  create({
-    name = "всплеск",
-    position = { CAULDRON_SPLASH_X - w / 2, CAULDRON_SPLASH_Y - h / 2 },
-    size = { w, h },
-    image = "splash_ring",
-    opacity = 0.92,
-    layer = LAYER_SPLASH,
-    splash_ring = true,
-    life = 0,
-    life_max = 0.58,
-    start_size_x = w,
-    start_size_y = h,
-  })
-end
-
 local function spawn_bonus_popup(cx, cy, coins)
   create({
     name = "бонус",
@@ -906,9 +888,7 @@ local function apply_cauldron_hit()
     end
   end
 
-  spawn_splash_ring()
-
-  for _ = 1, 14 do
+  for _ = 1, 12 do
     local dx = (fx_rand() - 0.5) * 3.6
     local sx = CAULDRON_SPLASH_X + dx * 0.55
     local sy = CAULDRON_SPLASH_Y - 0.2 + (fx_rand() - 0.5) * 0.4
@@ -919,16 +899,16 @@ local function apply_cauldron_hit()
     spawn_water_drop(sx, sy, vx, vy, sz, gy, 0.42 + fx_rand() * 0.22)
   end
 
-  for _ = 1, 7 do
-    local sx = CAULDRON_SPLASH_X + (fx_rand() - 0.5) * 3.4
+  for _ = 1, 5 do
+    local sx = CAULDRON_SPLASH_X + (fx_rand() - 0.5) * 3.2
     local sy = CAULDRON_SPLASH_Y - 0.25 + (fx_rand() - 0.5) * 0.65
-    spawn_steam_puff(sx, sy, 0.95, 1.45, 0.88 + fx_rand() * 0.25, 0.86)
+    spawn_steam_puff(sx, sy, 0.88, 1.4, 0.88 + fx_rand() * 0.25, 0.78)
   end
 end
 
 function use_cauldron()
   local hut = find_hut()
-  if hut ~= nil and hut.paused then
+  if hut ~= nil and (hut.paused or hut.time_scale <= 0) then
     return
   end
   local c = find_cauldron()
@@ -940,21 +920,9 @@ function use_cauldron()
   c.cauldron_cooling = false
   c.pour_time = 0
   c.pour_hit_done = 0
-  c.stream_timer = 0
-  c.image = "cauldron_empty"
+  c.anim_frame = 0
+  c.image = "cauldron_pour"
   set_cauldron_fx_visibility(0, 0, false)
-  play_sound("cauldron_pour")
-
-  for _ = 1, 5 do
-    spawn_steam_puff(
-      CAULDRON_RIM_X + (fx_rand() - 0.5) * 0.95,
-      CAULDRON_RIM_Y - 0.2 + (fx_rand() - 0.5) * 0.25,
-      0.86,
-      1.35,
-      0.92 + fx_rand() * 0.25,
-      0.92
-    )
-  end
 end
 
 function tick_cauldron(c)
@@ -962,6 +930,9 @@ function tick_cauldron(c)
   local steam = find_cauldron_steam()
 
   if c.cauldron_pouring then
+    if c.pour_time == 0 then
+      play_sound("cauldron_pour")
+    end
     if boil ~= nil and boil.opacity ~= 0 then
       boil.opacity = 0
     end
@@ -970,21 +941,11 @@ function tick_cauldron(c)
     end
     c.pour_time = c.pour_time + DT
 
-    if c.pour_time <= 0.34 then
-      c.stream_timer = c.stream_timer - DT
-      if c.stream_timer <= 0 then
-        c.stream_timer = 0.032
-        for _ = 1, 2 do
-          local ox = CAULDRON_POUR_X + (fx_rand() - 0.5) * 0.45
-          local oy = CAULDRON_POUR_Y + (fx_rand() - 0.5) * 0.25
-          local vx = -0.9 + fx_rand() * 1.9
-          local vy = 3.5 + fx_rand() * 3.2
-          local sz = 0.34 + fx_rand() * 0.20
-          local gy = CAULDRON_SPLASH_Y + 0.3 + (fx_rand() - 0.5) * 0.6
-          spawn_water_drop(ox, oy, vx, vy, sz, gy, 0.52)
-        end
-      end
+    local frame = math.floor(c.pour_time * CAULDRON_POUR_FPS)
+    if frame >= CAULDRON_POUR_FRAMES then
+      frame = CAULDRON_POUR_FRAMES - 1
     end
+    c.anim_frame = frame
 
     if c.pour_time >= CAULDRON_IMPACT_TIME and c.pour_hit_done == 0 then
       c.pour_hit_done = 1
@@ -994,6 +955,8 @@ function tick_cauldron(c)
     if c.pour_time >= CAULDRON_POUR_DUR then
       c.cauldron_pouring = false
       c.cauldron_cooling = true
+      c.image = "cauldron_empty"
+      c.anim_frame = 0
       c.cauldron_cd = CAULDRON_COOLDOWN
       c.cauldron_cd_max = CAULDRON_COOLDOWN
       c.cauldron_cd_sec = math.ceil(CAULDRON_COOLDOWN)
@@ -1032,6 +995,7 @@ function tick_cauldron(c)
         advance_loop_anim(steam, CAULDRON_STEAM_FRAMES, CAULDRON_STEAM_FPS)
       end
       c.steam_timer = 0.25
+      c.boil_sound_timer = 0
       for _ = 1, 3 do
         spawn_steam_puff(
           CAULDRON_RIM_X + (fx_rand() - 0.5) * 0.85,
@@ -1106,6 +1070,12 @@ function tick_cauldron(c)
         0.84
       )
     end
+
+    c.boil_sound_timer = c.boil_sound_timer - DT
+    if c.boil_sound_timer <= 0 then
+      c.boil_sound_timer = CAULDRON_BOIL_SOUND_INTERVAL
+      play_sound("cauldron_boil")
+    end
   end
 end
 
@@ -1176,29 +1146,6 @@ function tick_water_drop(d)
   local rem = d.life_max - d.life
   if rem < 0.14 then
     d.opacity = math.max(0, rem / 0.14)
-  end
-end
-
-function tick_splash_ring(s)
-  s.life = s.life + DT
-  if s.life >= s.life_max then
-    delete(s)
-    return
-  end
-  local u = s.life / s.life_max
-  local cx = s.position.x + s.size.x / 2
-  local cy = s.position.y + s.size.y / 2
-  local scale = 0.65 + 0.52 * (1 - (1 - u) * (1 - u))
-  local nw = s.start_size_x * scale
-  local nh = s.start_size_y * scale
-  s.size.x = nw
-  s.size.y = nh
-  s.position.x = cx - nw / 2
-  s.position.y = cy - nh / 2
-  if u < 0.15 then
-    s.opacity = 0.92 * (u / 0.15)
-  else
-    s.opacity = 0.92 * math.max(0, 1 - (u - 0.15) / 0.85)
   end
 end
 

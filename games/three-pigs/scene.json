@@ -61,7 +61,8 @@
       "pour_time": 0,
       "pour_hit_done": 0,
       "steam_timer": 0.15,
-      "stream_timer": 0
+      "boil_sound_timer": 0.15,
+      "anim_frame": 0
     },
     {
       "name": "кипение_чугунка",
