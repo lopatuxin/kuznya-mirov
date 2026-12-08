@@ -20,23 +20,34 @@ local LAYER_CORPSE = 43
 local LAYER_SPLASH = 43
 local LAYER_WOLF = 44
 local LAYER_SPLINTER = 45
-local LAYER_STEAM = 48
-local LAYER_DROP = 49
-local LAYER_POPUP = 52
+local LAYER_STEAM = 50
+local LAYER_DROP = 51
+local LAYER_STONE = 52
+local LAYER_POPUP = 54
 
 local CAULDRON_COOLDOWN = 8.0
+local CAULDRON_WARMUP_SEC = 2.2
 local CAULDRON_POUR_DUR = 0.75
 local CAULDRON_IMPACT_TIME = 0.22
 local CAULDRON_DAMAGE = 3
 local CAULDRON_HIT_MAX_X = 18.2
 local CAULDRON_HIT_MIN_Y = 6.8
 local CAULDRON_HIT_MAX_Y = 11.4
-local CAULDRON_RIM_X = 15.65
+local CAULDRON_RIM_X = 15.95
 local CAULDRON_RIM_Y = 3.55
+local CAULDRON_PUFF_X = 16.05
+local CAULDRON_PUFF_Y = 2.55
 local CAULDRON_POUR_X = 16.05
 local CAULDRON_POUR_Y = 3.95
 local CAULDRON_SPLASH_X = 15.35
 local CAULDRON_SPLASH_Y = 9.25
+local CAULDRON_BOIL_FRAMES = 24
+local CAULDRON_BOIL_FPS = 16
+local CAULDRON_FILL_FRAMES = 48
+local CAULDRON_STEAM_FRAMES = 24
+local CAULDRON_STEAM_FPS = 14
+local CAULDRON_STEAM_OPACITY = 0.92
+local STEAM_PUFF_FRAMES = 16
 local DROP_FRAMES = 12
 local DROP_GRAVITY = 21.0
 local MAX_STEAM = 24
@@ -76,6 +87,43 @@ local function find_cauldron()
   return list[1]
 end
 
+local function find_cauldron_boil()
+  local list = find({ has = { "cauldron_boil" } })
+  return list[1]
+end
+
+local function find_cauldron_steam()
+  local list = find({ has = { "cauldron_steam" } })
+  return list[1]
+end
+
+local function set_cauldron_fx_visibility(boil_opacity, steam_opacity, reset_anim)
+  local boil = find_cauldron_boil()
+  if boil ~= nil then
+    boil.opacity = boil_opacity
+    if reset_anim then
+      boil.anim_time = 0
+      boil.anim_frame = 0
+    end
+  end
+  local steam = find_cauldron_steam()
+  if steam ~= nil then
+    steam.opacity = steam_opacity
+    if reset_anim then
+      steam.anim_time = 0
+      steam.anim_frame = 0
+    end
+  end
+end
+
+local function advance_loop_anim(obj, frames, fps)
+  if obj == nil then
+    return
+  end
+  obj.anim_time = (obj.anim_time + DT * fps) % frames
+  obj.anim_frame = math.floor(obj.anim_time) % frames
+end
+
 local function reset_cauldron()
   local c = find_cauldron()
   if c == nil then
@@ -93,6 +141,11 @@ local function reset_cauldron()
   c.steam_timer = 0.15
   c.stream_timer = 0
   c.image = "cauldron_boiling"
+  local boil = find_cauldron_boil()
+  if boil ~= nil then
+    boil.image = "cauldron_boil"
+  end
+  set_cauldron_fx_visibility(1, CAULDRON_STEAM_OPACITY, true)
 end
 
 local function sync_hut_hp_band(hut)
@@ -618,7 +671,7 @@ local function launch_stone(target_wolf)
     position = { LAUNCH_X - STONE_SIZE / 2, LAUNCH_Y - STONE_SIZE / 2 },
     size = { STONE_SIZE, STONE_SIZE },
     image = "stone",
-    layer = 50,
+    layer = LAYER_STONE,
     stone = true,
     target_wolf_id = wid,
     start_x = LAUNCH_X,
@@ -722,15 +775,17 @@ local function spawn_steam_puff(cx, cy, base_size, rise_speed, life_max, start_o
   if #active >= MAX_STEAM then
     return
   end
-  local sz = base_size * (0.85 + fx_rand() * 0.30)
-  local vx = (fx_rand() - 0.5) * 0.55
-  local vy = -rise_speed * (0.85 + fx_rand() * 0.30)
+  local sz = base_size * (0.86 + fx_rand() * 0.28)
+  local w0 = sz * 0.86
+  local h0 = sz * 0.82
+  local vx = 0.14 + (fx_rand() - 0.42) * 0.48
+  local vy = -rise_speed * (0.88 + fx_rand() * 0.26)
   create({
     name = "пар",
-    position = { cx - sz / 2, cy - sz / 2 },
-    size = { sz, sz },
+    position = { cx - w0 / 2, cy - h0 / 2 },
+    size = { w0, h0 },
     image = "steam_puff",
-    opacity = start_opacity,
+    opacity = start_opacity * 0.35,
     layer = LAYER_STEAM,
     steam_puff = true,
     vx = vx,
@@ -740,6 +795,7 @@ local function spawn_steam_puff(cx, cy, base_size, rise_speed, life_max, start_o
     start_size_x = sz,
     start_size_y = sz,
     hit_flash = start_opacity,
+    anim_frame = 0,
   })
 end
 
@@ -886,22 +942,32 @@ function use_cauldron()
   c.pour_hit_done = 0
   c.stream_timer = 0
   c.image = "cauldron_empty"
+  set_cauldron_fx_visibility(0, 0, false)
   play_sound("cauldron_pour")
 
-  for _ = 1, 4 do
+  for _ = 1, 5 do
     spawn_steam_puff(
-      CAULDRON_RIM_X + (fx_rand() - 0.5) * 0.9,
-      CAULDRON_RIM_Y - 0.1,
-      0.72,
-      1.25,
-      0.75,
-      0.82
+      CAULDRON_RIM_X + (fx_rand() - 0.5) * 0.95,
+      CAULDRON_RIM_Y - 0.2 + (fx_rand() - 0.5) * 0.25,
+      0.86,
+      1.35,
+      0.92 + fx_rand() * 0.25,
+      0.92
     )
   end
 end
 
 function tick_cauldron(c)
+  local boil = find_cauldron_boil()
+  local steam = find_cauldron_steam()
+
   if c.cauldron_pouring then
+    if boil ~= nil and boil.opacity ~= 0 then
+      boil.opacity = 0
+    end
+    if steam ~= nil and steam.opacity ~= 0 then
+      steam.opacity = 0
+    end
     c.pour_time = c.pour_time + DT
 
     if c.pour_time <= 0.34 then
@@ -933,62 +999,111 @@ function tick_cauldron(c)
       c.cauldron_cd_sec = math.ceil(CAULDRON_COOLDOWN)
       c.cauldron_charge = 0
       c.steam_timer = 0.5
+      if boil ~= nil then
+        boil.image = "cauldron_fill"
+        boil.anim_frame = 0
+        boil.anim_time = 0
+        boil.opacity = 1
+      end
     end
     return
   end
 
   if c.cauldron_cooling then
+    local cd_max = c.cauldron_cd_max > 0 and c.cauldron_cd_max or CAULDRON_COOLDOWN
     c.cauldron_cd = math.max(0, c.cauldron_cd - DT)
     c.cauldron_cd_sec = math.max(1, math.ceil(c.cauldron_cd))
-    c.cauldron_charge = CAULDRON_COOLDOWN - c.cauldron_cd
-
-    if c.cauldron_cd <= 1.6 then
-      c.steam_timer = c.steam_timer - DT
-      if c.steam_timer <= 0 then
-        c.steam_timer = 0.48
-        spawn_steam_puff(
-          CAULDRON_RIM_X + (fx_rand() - 0.5) * 0.65,
-          CAULDRON_RIM_Y,
-          0.46,
-          0.95,
-          0.85,
-          0.52
-        )
-      end
-    end
+    c.cauldron_charge = cd_max - c.cauldron_cd
 
     if c.cauldron_cd <= 0 then
       c.cauldron_cooling = false
       c.cauldron_ready = true
       c.cauldron_cd_sec = 0
-      c.cauldron_charge = CAULDRON_COOLDOWN
+      c.cauldron_charge = cd_max
       c.image = "cauldron_boiling"
-      c.steam_timer = 0.22
+      if boil ~= nil then
+        boil.image = "cauldron_boil"
+        boil.opacity = 1
+        boil.anim_time = 0
+        boil.anim_frame = 0
+      end
+      if steam ~= nil then
+        steam.opacity = CAULDRON_STEAM_OPACITY
+        advance_loop_anim(steam, CAULDRON_STEAM_FRAMES, CAULDRON_STEAM_FPS)
+      end
+      c.steam_timer = 0.25
       for _ = 1, 3 do
         spawn_steam_puff(
           CAULDRON_RIM_X + (fx_rand() - 0.5) * 0.85,
-          CAULDRON_RIM_Y - 0.05,
-          0.64,
+          CAULDRON_RIM_Y - 0.25,
+          0.74,
           1.15,
-          0.95,
-          0.74
+          1.15,
+          0.86
         )
+      end
+    else
+      local progress = math.max(0, math.min(1, 1 - c.cauldron_cd / cd_max))
+      local fill_frame = math.min(CAULDRON_FILL_FRAMES - 1, math.floor(progress * CAULDRON_FILL_FRAMES))
+      if boil ~= nil then
+        boil.image = "cauldron_fill"
+        if boil.opacity ~= 1 then
+          boil.opacity = 1
+        end
+        boil.anim_frame = fill_frame
+      end
+
+      if c.cauldron_cd <= CAULDRON_WARMUP_SEC then
+        local warm = 1 - c.cauldron_cd / CAULDRON_WARMUP_SEC
+        if steam ~= nil then
+          steam.opacity = warm * 0.58
+          advance_loop_anim(steam, CAULDRON_STEAM_FRAMES, CAULDRON_STEAM_FPS * 0.75)
+        end
+
+        c.steam_timer = c.steam_timer - DT
+        if c.steam_timer <= 0 then
+          c.steam_timer = 0.56
+          spawn_steam_puff(
+            CAULDRON_PUFF_X + (fx_rand() - 0.5) * 0.65,
+            CAULDRON_PUFF_Y + 0.35,
+            0.56,
+            0.95,
+            1.05,
+            0.58
+          )
+        end
+      elseif steam ~= nil and steam.opacity ~= 0 then
+        steam.opacity = 0
       end
     end
     return
   end
 
   if c.cauldron_ready then
+    if boil ~= nil then
+      boil.image = "cauldron_boil"
+      if boil.opacity ~= 1 then
+        boil.opacity = 1
+      end
+      advance_loop_anim(boil, CAULDRON_BOIL_FRAMES, CAULDRON_BOIL_FPS)
+    end
+    if steam ~= nil then
+      if steam.opacity ~= CAULDRON_STEAM_OPACITY then
+        steam.opacity = CAULDRON_STEAM_OPACITY
+      end
+      advance_loop_anim(steam, CAULDRON_STEAM_FRAMES, CAULDRON_STEAM_FPS)
+    end
+
     c.steam_timer = c.steam_timer - DT
     if c.steam_timer <= 0 then
-      c.steam_timer = 0.34 + fx_rand() * 0.22
+      c.steam_timer = 0.44 + fx_rand() * 0.26
       spawn_steam_puff(
-        CAULDRON_RIM_X + (fx_rand() - 0.5) * 0.85,
-        CAULDRON_RIM_Y + (fx_rand() - 0.5) * 0.14,
-        0.58,
-        1.05,
-        1.05 + fx_rand() * 0.30,
-        0.72
+        CAULDRON_PUFF_X + (fx_rand() - 0.5) * 0.72,
+        CAULDRON_PUFF_Y + (fx_rand() - 0.5) * 0.24,
+        0.68,
+        0.92,
+        1.30 + fx_rand() * 0.36,
+        0.84
       )
     end
   end
@@ -1001,24 +1116,36 @@ function tick_steam_puff(p)
     return
   end
   local u = p.life / p.life_max
+  local frame = math.floor(u * STEAM_PUFF_FRAMES)
+  if frame >= STEAM_PUFF_FRAMES then
+    frame = STEAM_PUFF_FRAMES - 1
+  end
+  p.anim_frame = frame
+
   local prev_cx = p.position.x + p.size.x / 2
   local prev_cy = p.position.y + p.size.y / 2
-  local sway = math.sin(p.life * 4.5 + p.start_size_x * 10) * 0.35
-  local nx = prev_cx + (p.vx + sway) * DT
-  local ny = prev_cy + p.vy * DT
-  local scale = 0.82 + 0.72 * u
-  local nw = p.start_size_x * scale
-  local nh = p.start_size_y * scale
+  local sway = math.sin(p.life * 3.8 + p.start_size_x * 11) * 0.32
+  local breeze = 0.34 * u
+  local rise_damp = 1 - 0.36 * u
+  local nx = prev_cx + (p.vx + breeze + sway) * DT
+  local ny = prev_cy + p.vy * rise_damp * DT
+  local eased = 1 - (1 - u) * (1 - u)
+  local scale_x = 0.86 + 0.52 * eased
+  local scale_y = 0.82 + 0.58 * eased
+  local nw = p.start_size_x * scale_x
+  local nh = p.start_size_y * scale_y
   p.size.x = nw
   p.size.y = nh
   p.position.x = nx - nw / 2
   p.position.y = ny - nh / 2
 
-  local base_op = p.hit_flash > 0 and p.hit_flash or 0.72
-  if u < 0.18 then
-    p.opacity = base_op * (u / 0.18)
+  local base_op = p.hit_flash > 0 and p.hit_flash or 0.84
+  if u < 0.14 then
+    p.opacity = base_op * (0.35 + 0.65 * (u / 0.14))
+  elseif u > 0.78 then
+    p.opacity = base_op * math.max(0, 1 - (u - 0.78) / 0.22)
   else
-    p.opacity = base_op * math.max(0, 1 - (u - 0.18) / 0.82)
+    p.opacity = base_op
   end
 end
 

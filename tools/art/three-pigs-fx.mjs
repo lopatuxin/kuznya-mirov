@@ -8,6 +8,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "./node_modules/sharp/lib/index.js";
+import { generateCauldronFx } from "./three-pigs-cauldron-fx.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(HERE, "../../games/three-pigs/images");
@@ -129,32 +130,6 @@ function waterDropInner() {
 
 await renderSheet(waterDropInner, "water_drop.png");
 
-// Пухлый мультяшный клубок белого пара (над кипящим чугунком и при всплеске кипятка).
-async function renderSteamPuff() {
-  const size = 96;
-  const hi = size * SS;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${hi}" height="${hi}">
-    <defs>
-      <radialGradient id="sp_fill" cx="44%" cy="38%" r="58%">
-        <stop offset="0" stop-color="#ffffff" stop-opacity="0.96"/>
-        <stop offset="0.58" stop-color="#edf8ff" stop-opacity="0.90"/>
-        <stop offset="1" stop-color="#cbe4f5" stop-opacity="0.82"/>
-      </radialGradient>
-    </defs>
-    <g transform="translate(${hi / 2},${hi / 2}) scale(${SS})">
-      <path d="M -26,10 C -34,6 -35,-7 -25,-12 C -24,-24 -10,-30 1,-24 C 11,-32 28,-24 27,-10 C 36,-4 34,11 22,14 C 16,24 -2,25 -10,18 C -18,22 -27,18 -26,10 Z"
-        fill="url(#sp_fill)" stroke="#5b7385" stroke-width="2.8" stroke-linejoin="round" stroke-opacity="0.72"/>
-      <path d="M -17,-8 C -14,-16 -5,-19 2,-15"
-        fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-opacity="0.92"/>
-      <path d="M 9,-15 C 16,-16 20,-10 19,-4"
-        fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-opacity="0.85"/>
-    </g>
-  </svg>`;
-  const outPath = join(OUT, "steam_puff.png");
-  await sharp(Buffer.from(svg)).resize(size, size, { kernel: "lanczos3" }).png().toFile(outPath);
-  console.log("Generated", outPath, `${size}x${size}`);
-}
-
 // Широкий пенный всплеск кипятка на земле в момент удара.
 async function renderSplashRing() {
   const w = 320;
@@ -186,16 +161,12 @@ async function renderSplashRing() {
   console.log("Generated", outPath, `${w}x${h}`);
 }
 
-await renderSteamPuff();
 await renderSplashRing();
 
-// Чистые спрайты чугунка (полный с кипятком и пустой) в чётком игровом разрешении.
-await sharp(join(CAULDRON_ART, "cauldron_boiling_cutout.png"))
-  .resize(448, 375, { kernel: "lanczos3" })
-  .png()
-  .toFile(join(OUT, "cauldron_boiling.png"));
+// Пустой чугунок в игровом разрешении; кипящая база, лист кипения и пар собираются в three-pigs-cauldron-fx.mjs.
 await sharp(join(CAULDRON_ART, "cauldron_empty_cutout.png"))
   .resize(448, 375, { kernel: "lanczos3" })
   .png()
   .toFile(join(OUT, "cauldron_empty.png"));
-console.log("Updated cauldron_boiling.png and cauldron_empty.png");
+await generateCauldronFx();
+console.log("Updated cauldron_empty.png and cauldron boiling/steam FX sheets");

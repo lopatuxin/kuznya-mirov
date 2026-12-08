@@ -48,8 +48,35 @@
       "straw_hut_pole_tip": { "path": "images/straw_hut_pole_tip.png", "smooth": true },
       "cauldron": { "path": "images/cauldron.png", "smooth": true },
       "cauldron_boiling": { "path": "images/cauldron_boiling.png", "smooth": true },
+      "cauldron_boil": {
+        "path": "images/cauldron_boil.png",
+        "smooth": true,
+        "frames": 24,
+        "columns": 6,
+        "frame_by": "anim_frame"
+      },
+      "cauldron_fill": {
+        "path": "images/cauldron_fill.png",
+        "smooth": true,
+        "frames": 48,
+        "columns": 8,
+        "frame_by": "anim_frame"
+      },
+      "cauldron_steam": {
+        "path": "images/cauldron_steam.png",
+        "smooth": true,
+        "frames": 24,
+        "columns": 6,
+        "frame_by": "anim_frame"
+      },
       "cauldron_empty": { "path": "images/cauldron_empty.png", "smooth": true },
-      "steam_puff": { "path": "images/steam_puff.png", "smooth": true },
+      "steam_puff": {
+        "path": "images/steam_puff.png",
+        "smooth": true,
+        "frames": 16,
+        "columns": 4,
+        "frame_by": "anim_frame"
+      },
       "splash_ring": { "path": "images/splash_ring.png", "smooth": true },
       "water_drop": {
         "path": "images/water_drop.png",

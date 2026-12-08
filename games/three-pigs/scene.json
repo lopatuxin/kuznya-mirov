@@ -64,12 +64,34 @@
       "stream_timer": 0
     },
     {
+      "name": "кипение_чугунка",
+      "position": [15.2015, 2.8476],
+      "size": [1.4927, 1.0108],
+      "image": "cauldron_boil",
+      "opacity": 1,
+      "layer": 47,
+      "cauldron_boil": true,
+      "anim_frame": 0,
+      "anim_time": 0
+    },
+    {
       "name": "кончик_жерди",
       "position": [15.4569, 1.99],
       "size": [1.2431, 1.2317],
       "image": "straw_hut_pole_tip",
-      "layer": 47,
+      "layer": 48,
       "pole_tip": true
+    },
+    {
+      "name": "пар_чугунка",
+      "position": [15.01, 0.96],
+      "size": [2.25, 2.82],
+      "image": "cauldron_steam",
+      "opacity": 0.92,
+      "layer": 49,
+      "cauldron_steam": true,
+      "anim_frame": 0,
+      "anim_time": 0
     },
     { "name": "пенёк", "position": [33.6, 8.45], "size": [2.2, 1.67], "image": "stump", "layer": 44 },
     { "name": "опушка_справа", "position": [29.73, 4.95], "size": [14.27, 13.05], "image": "front_edge_right", "layer": 60 }

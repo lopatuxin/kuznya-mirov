@@ -151,7 +151,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 65);
+    assert_eq!(image_names.len(), 68);
 
     let cauldron_id = game
         .world
@@ -169,6 +169,24 @@ fn three_pigs_map_loads_without_errors_or_warnings() {
         cauldron_bottom < 6.0,
         "чугунок висит слишком низко и перекроет волков: низ={cauldron_bottom:.2}"
     );
+    let boil_id = game
+        .world
+        .ids()
+        .find(|&id| {
+            game.world
+                .image(id, property::IMAGE)
+                .is_some_and(|img| image_names[img] == "cauldron_boil")
+        })
+        .expect("слой анимации кипения чугунка не найден");
+    let steam_id = game
+        .world
+        .ids()
+        .find(|&id| {
+            game.world
+                .image(id, property::IMAGE)
+                .is_some_and(|img| image_names[img] == "cauldron_steam")
+        })
+        .expect("слой струй пара чугунка не найден");
     let pole_tip_id = game
         .world
         .ids()
@@ -178,10 +196,13 @@ fn three_pigs_map_loads_without_errors_or_warnings() {
                 .is_some_and(|img| image_names[img] == "straw_hut_pole_tip")
         })
         .expect("передний слой кончика ветки не найден");
+    let cauldron_layer = game.world.layer(cauldron_id, property::LAYER).unwrap();
+    let boil_layer = game.world.layer(boil_id, property::LAYER).unwrap();
+    let pole_tip_layer = game.world.layer(pole_tip_id, property::LAYER).unwrap();
+    let steam_layer = game.world.layer(steam_id, property::LAYER).unwrap();
     assert!(
-        game.world.layer(pole_tip_id, property::LAYER).unwrap()
-            > game.world.layer(cauldron_id, property::LAYER).unwrap(),
-        "кончик ветки должен лежать поверх дужки чугунка"
+        cauldron_layer < boil_layer && boil_layer < pole_tip_layer && pole_tip_layer < steam_layer,
+        "нарушен порядок слоёв чугунка: cauldron={cauldron_layer}, boil={boil_layer}, pole_tip={pole_tip_layer}, steam={steam_layer}"
     );
 }
 
@@ -1988,9 +2009,18 @@ fn title_menu_and_settings_screens_work_end_to_end() {
     let menu_id = screen_id_by_name(&screens, "menu");
     let settings_id = screen_id_by_name(&screens, "settings");
     let game_id = screen_id_by_name(&screens, "game");
-    assert_eq!(screens.start_screen, menu_id, "стартовый экран должен быть menu");
-    assert!(!screens.screens[menu_id].world_runs, "мир не должен идти в меню");
-    assert!(!screens.screens[settings_id].world_runs, "мир не должен идти в настройках");
+    assert_eq!(
+        screens.start_screen, menu_id,
+        "стартовый экран должен быть menu"
+    );
+    assert!(
+        !screens.screens[menu_id].world_runs,
+        "мир не должен идти в меню"
+    );
+    assert!(
+        !screens.screens[settings_id].world_runs,
+        "мир не должен идти в настройках"
+    );
 
     let viewport = [1920.0_f32, 1080.0];
     let mut state = ScreenState::from_config(&screens);
@@ -2009,10 +2039,11 @@ fn title_menu_and_settings_screens_work_end_to_end() {
         screens::process_ui_queue(queue, mouse, game, &screens, state, viewport);
     };
 
-    let find_image_rect = |img: &str, game: &Game, state: &ScreenState| -> Option<[f32; 4]> {
-        let sid = state.active();
-        let parts = screen_layout(&screens.screens[sid], sid, &game.world, state, viewport);
-        parts.into_iter().find_map(|p| {
+    let find_image_rect =
+        |img: &str, game: &Game, state: &ScreenState| -> Option<[f32; 4]> {
+            let sid = state.active();
+            let parts = screen_layout(&screens.screens[sid], sid, &game.world, state, viewport);
+            parts.into_iter().find_map(|p| {
             let Part::Element(placed) = p else {
                 return None;
             };
@@ -2038,13 +2069,16 @@ fn title_menu_and_settings_screens_work_end_to_end() {
             };
             matched.then_some(placed.rect)
         })
-    };
+        };
 
     assert!(find_image_rect("title_bg", &game, &state).is_some());
     assert!(find_image_rect("title_emblem", &game, &state).is_some());
-    let play_rect = find_image_rect("menu_play_btn", &game, &state).expect("кнопка ИГРАТЬ не найдена");
-    let sound_rect = find_image_rect("sound_on_btn", &game, &state).expect("кнопка звука не найдена");
-    let settings_rect = find_image_rect("settings_btn", &game, &state).expect("кнопка настроек не найдена");
+    let play_rect =
+        find_image_rect("menu_play_btn", &game, &state).expect("кнопка ИГРАТЬ не найдена");
+    let sound_rect =
+        find_image_rect("sound_on_btn", &game, &state).expect("кнопка звука не найдена");
+    let settings_rect =
+        find_image_rect("settings_btn", &game, &state).expect("кнопка настроек не найдена");
 
     // Переключение звука в меню: вкл -> выкл -> вкл
     assert!(state.sound_enabled());
@@ -2056,7 +2090,10 @@ fn title_menu_and_settings_screens_work_end_to_end() {
         &mut game,
         &mut state,
     );
-    assert!(!state.sound_enabled(), "клик по звуку должен выключить звук");
+    assert!(
+        !state.sound_enabled(),
+        "клик по звуку должен выключить звук"
+    );
     assert!(find_image_rect("sound_off_btn", &game, &state).is_some());
     click_at(
         sound_rect[0] + sound_rect[2] * 0.5,
@@ -2078,8 +2115,13 @@ fn title_menu_and_settings_screens_work_end_to_end() {
         &mut game,
         &mut state,
     );
-    assert_eq!(state.active(), settings_id, "должен открыться экран настроек");
-    let slider_rect = find_image_rect("settings_slider_back", &game, &state).expect("ползунок не найден");
+    assert_eq!(
+        state.active(),
+        settings_id,
+        "должен открыться экран настроек"
+    );
+    let slider_rect =
+        find_image_rect("settings_slider_back", &game, &state).expect("ползунок не найден");
     click_at(
         slider_rect[0] + slider_rect[2] * 0.5,
         slider_rect[1] + slider_rect[3] * 0.5,
@@ -2093,7 +2135,8 @@ fn title_menu_and_settings_screens_work_end_to_end() {
         50,
         "клик по середине ползунка должен выставить громкость 50"
     );
-    let back_rect = find_image_rect("menu_back_btn", &game, &state).expect("кнопка НАЗАД не найдена");
+    let back_rect =
+        find_image_rect("menu_back_btn", &game, &state).expect("кнопка НАЗАД не найдена");
     click_at(
         back_rect[0] + back_rect[2] * 0.5,
         back_rect[1] + back_rect[3] * 0.5,
@@ -2102,7 +2145,11 @@ fn title_menu_and_settings_screens_work_end_to_end() {
         &mut game,
         &mut state,
     );
-    assert_eq!(state.active(), menu_id, "кнопка НАЗАД должна вернуть в меню");
+    assert_eq!(
+        state.active(),
+        menu_id,
+        "кнопка НАЗАД должна вернуть в меню"
+    );
 
     // Возврат из настроек по Escape
     click_at(
@@ -2116,8 +2163,14 @@ fn title_menu_and_settings_screens_work_end_to_end() {
     assert_eq!(state.active(), settings_id);
     queue.push_key_down("Escape");
     queue.push_key_up("Escape");
-    screens::process_ui_queue(&mut queue, &mut mouse, &mut game, &screens, &mut state, viewport);
-    assert_eq!(state.active(), menu_id, "Escape в настройках должен вернуть в меню");
+    screens::process_ui_queue(
+        &mut queue, &mut mouse, &mut game, &screens, &mut state, viewport,
+    );
+    assert_eq!(
+        state.active(),
+        menu_id,
+        "Escape в настройках должен вернуть в меню"
+    );
 
     // Клик по ИГРАТЬ запускает новую игру на экране game
     click_at(
@@ -2128,7 +2181,11 @@ fn title_menu_and_settings_screens_work_end_to_end() {
         &mut game,
         &mut state,
     );
-    assert_eq!(state.active(), game_id, "клик по ИГРАТЬ должен открыть экран game");
+    assert_eq!(
+        state.active(),
+        game_id,
+        "клик по ИГРАТЬ должен открыть экран game"
+    );
     assert!(state.is_live(&screens));
     let p_hut = prop(&game, "hut");
     let p_hp = prop(&game, "hp");
@@ -2146,6 +2203,448 @@ fn title_menu_and_settings_screens_work_end_to_end() {
     let mut mouse2 = MouseState::default();
     queue2.push_key_down("Enter");
     queue2.push_key_up("Enter");
-    screens::process_ui_queue(&mut queue2, &mut mouse2, &mut game2, &screens2, &mut state2, viewport);
-    assert_eq!(state2.active(), game_id, "Enter в меню должен запустить игру");
+    screens::process_ui_queue(
+        &mut queue2,
+        &mut mouse2,
+        &mut game2,
+        &screens2,
+        &mut state2,
+        viewport,
+    );
+    assert_eq!(
+        state2.active(),
+        game_id,
+        "Enter в меню должен запустить игру"
+    );
+}
+
+#[test]
+fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
+    let (mut game, screens, warnings, image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_hp = prop(&game, "hp");
+    let p_paused = prop(&game, "paused");
+    let p_cauldron = prop(&game, "cauldron");
+    let p_boil = prop(&game, "cauldron_boil");
+    let p_wisp = prop(&game, "cauldron_steam");
+    let p_ready = prop(&game, "cauldron_ready");
+    let p_pouring = prop(&game, "cauldron_pouring");
+    let p_cooling = prop(&game, "cauldron_cooling");
+    let p_cd = prop(&game, "cauldron_cd");
+    let p_puff = prop(&game, "steam_puff");
+    let p_anim_frame = prop(&game, "anim_frame");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+    let cauldron_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_cauldron))
+        .expect("чугунок не найден");
+    let boil_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_boil))
+        .expect("кипение чугунка не найдено");
+    let wisp_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_wisp))
+        .expect("струи пара чугунка не найдены");
+
+    // 1. В состоянии готовности оба 24-кадровых цикла проходят строго 0..=23, а клубы пара 0..16
+    let mut boil_frames = BTreeSet::new();
+    let mut wisp_frames = BTreeSet::new();
+    let mut puff_frames = BTreeSet::new();
+    for _ in 0..150 {
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua в цикле кипения: {}", error.message);
+        }
+        assert_eq!(
+            game.world.number_like(boil_id, property::OPACITY),
+            Some(1.0)
+        );
+        assert!(
+            game.world
+                .number_like(wisp_id, property::OPACITY)
+                .is_some_and(|op| op >= 0.85)
+        );
+        if let Some(bf) = game.world.number_like(boil_id, p_anim_frame) {
+            let f = bf.round() as i64;
+            assert!((0..24).contains(&f), "выход кадра кипения за 0..24: {f}");
+            boil_frames.insert(f);
+        }
+        if let Some(sf) = game.world.number_like(wisp_id, p_anim_frame) {
+            let f = sf.round() as i64;
+            assert!((0..24).contains(&f), "выход кадра струй пара за 0..24: {f}");
+            wisp_frames.insert(f);
+        }
+        let puffs: Vec<_> = game
+            .world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_puff))
+            .collect();
+        assert!(
+            puffs.len() <= 24,
+            "слишком много клубов пара: {}",
+            puffs.len()
+        );
+        for pid in puffs {
+            if let Some(pf) = game.world.number_like(pid, p_anim_frame) {
+                let f = pf.round() as i64;
+                assert!((0..16).contains(&f), "выход кадра клуба пара за 0..16: {f}");
+                puff_frames.insert(f);
+            }
+        }
+    }
+    assert_eq!(
+        boil_frames.len(),
+        24,
+        "кипение не обошло все 24 кадра: {boil_frames:?}"
+    );
+    assert_eq!(
+        wisp_frames.len(),
+        24,
+        "струи пара не обошли все 24 кадра: {wisp_frames:?}"
+    );
+    assert!(
+        puff_frames.len() >= 12,
+        "клубы пара не проиграли свои кадры: {puff_frames:?}"
+    );
+
+    // 2. На паузе кадры кипения и струй пара замирают
+    let mut runner = Runner::new();
+    let mut screen_state = ScreenState::new(screen_id_by_name(&screens, "game"));
+    let mut queue = UiQueue::new();
+    let mut mouse = MouseState::default();
+    let viewport = [1920.0_f32, 1080.0];
+    let press_key = |key: &str,
+                     queue: &mut UiQueue,
+                     mouse: &mut MouseState,
+                     game: &mut Game,
+                     state: &mut ScreenState| {
+        queue.push_key_down(key);
+        queue.push_key_up(key);
+        screens::process_ui_queue(queue, mouse, game, &screens, state, viewport);
+    };
+
+    press_key(
+        "Escape",
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut screen_state,
+    );
+    assert!(game.world.flag(hut_id, p_paused));
+    let frozen_boil = game.world.number_like(boil_id, p_anim_frame);
+    let frozen_wisp = game.world.number_like(wisp_id, p_anim_frame);
+    for _ in 0..45 {
+        runner.advance_or_reset(&mut game, 1.0 / 60.0, screen_state.is_live(&screens));
+        assert_eq!(
+            game.world.number_like(boil_id, p_anim_frame),
+            frozen_boil,
+            "кипение сдвинулось на паузе"
+        );
+        assert_eq!(
+            game.world.number_like(wisp_id, p_anim_frame),
+            frozen_wisp,
+            "струи пара сдвинулись на паузе"
+        );
+    }
+    press_key(
+        "Escape",
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut screen_state,
+    );
+    assert!(!game.world.flag(hut_id, p_paused));
+
+    // 3. При выливании кипение и струи скрыты на всех тиках выливания, на перезарядке вода
+    //    плавно набирается от 0 до 47 кадра (вначале без струй пара), перед готовностью струи
+    //    мягко прогреваются, а переход прогрев -> готовность идёт без скачка кадра
+    press_key(
+        "Space",
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut screen_state,
+    );
+    assert_eq!(
+        game.world.number_like(boil_id, property::OPACITY),
+        Some(0.0),
+        "кипение осталось видно при выливании"
+    );
+    assert_eq!(
+        game.world.number_like(wisp_id, property::OPACITY),
+        Some(0.0),
+        "струи пара остались видны при выливании"
+    );
+
+    let mut saw_pouring_hidden = false;
+    let mut saw_early_cool_hidden = false;
+    let mut saw_warmup_steam = false;
+    let mut warmup_frames = BTreeSet::new();
+    let mut fill_frames = BTreeSet::new();
+    let mut prev_fill_frame: Option<i64> = None;
+    let mut checked_mid_cooldown_pause = false;
+    let mut prev_wisp_frame = game
+        .world
+        .number_like(wisp_id, p_anim_frame)
+        .unwrap()
+        .round() as i64;
+    let mut was_cooling = false;
+    let mut checked_warmup_to_ready = false;
+
+    for _ in 0..560 {
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua во время перезарядки котла: {}", error.message);
+        }
+        let boil_op = game
+            .world
+            .number_like(boil_id, property::OPACITY)
+            .unwrap_or(-1.0);
+        let boil_img = game
+            .world
+            .image(boil_id, property::IMAGE)
+            .map(|i| image_names[i].as_str());
+        let wisp_op = game
+            .world
+            .number_like(wisp_id, property::OPACITY)
+            .unwrap_or(-1.0);
+        let curr_wisp_frame = game
+            .world
+            .number_like(wisp_id, p_anim_frame)
+            .unwrap()
+            .round() as i64;
+
+        if game.world.flag(cauldron_id, p_pouring) {
+            assert_eq!(boil_op, 0.0, "кипение проявилось во время выливания");
+            assert_eq!(wisp_op, 0.0, "струи пара проявились во время выливания");
+            saw_pouring_hidden = true;
+        } else if game.world.flag(cauldron_id, p_cooling) {
+            let cd = game.world.number_like(cauldron_id, p_cd).unwrap_or(0.0);
+            let fill_frame = game
+                .world
+                .number_like(boil_id, p_anim_frame)
+                .unwrap()
+                .round() as i64;
+            assert_eq!(
+                boil_img,
+                Some("cauldron_fill"),
+                "во время перезарядки должен показываться набор воды (cd={cd:.2})"
+            );
+            assert_eq!(
+                boil_op, 1.0,
+                "набор воды должен быть виден во время перезарядки (cd={cd:.2})"
+            );
+            assert!(
+                (0..48).contains(&fill_frame),
+                "выход кадра набора воды за 0..48: {fill_frame}"
+            );
+            if let Some(prev) = prev_fill_frame {
+                assert!(
+                    fill_frame >= prev && fill_frame - prev <= 1,
+                    "уровень воды дёрнулся при наборе: {prev} -> {fill_frame} (cd={cd:.2})"
+                );
+            }
+            prev_fill_frame = Some(fill_frame);
+            fill_frames.insert(fill_frame);
+
+            if !checked_mid_cooldown_pause && cd < 4.5 && cd > 3.5 {
+                press_key(
+                    "Escape",
+                    &mut queue,
+                    &mut mouse,
+                    &mut game,
+                    &mut screen_state,
+                );
+                assert!(game.world.flag(hut_id, p_paused));
+                for _ in 0..30 {
+                    runner.advance_or_reset(&mut game, 1.0 / 60.0, screen_state.is_live(&screens));
+                    assert_eq!(
+                        game.world.number_like(boil_id, p_anim_frame),
+                        Some(fill_frame as f64),
+                        "набор воды не замер на паузе"
+                    );
+                }
+                press_key(
+                    "Escape",
+                    &mut queue,
+                    &mut mouse,
+                    &mut game,
+                    &mut screen_state,
+                );
+                assert!(!game.world.flag(hut_id, p_paused));
+                checked_mid_cooldown_pause = true;
+            }
+
+            if cd > 2.5 {
+                assert_eq!(
+                    wisp_op, 0.0,
+                    "струи пара появились слишком рано (cd={cd:.2})"
+                );
+                saw_early_cool_hidden = true;
+            } else if cd > 0.2 && cd < 1.8 {
+                if wisp_op > 0.05 && wisp_op < 0.75 {
+                    saw_warmup_steam = true;
+                }
+                warmup_frames.insert(curr_wisp_frame);
+            }
+            was_cooling = true;
+        } else if was_cooling && !checked_warmup_to_ready {
+            assert_eq!(
+                boil_img,
+                Some("cauldron_boil"),
+                "по готовности котёл должен переключиться с набора воды обратно на кипение"
+            );
+            let delta = (curr_wisp_frame - prev_wisp_frame).rem_euclid(24);
+            assert!(
+                delta <= 1,
+                "скачок кадра струй пара на переходе прогрев -> готовность: {prev_wisp_frame} -> {curr_wisp_frame}"
+            );
+            checked_warmup_to_ready = true;
+        }
+        prev_wisp_frame = curr_wisp_frame;
+    }
+    assert!(saw_pouring_hidden, "не проверили тики выливания");
+    assert_eq!(
+        fill_frames.len(),
+        48,
+        "набор воды не прошёл все 48 кадров 0..=47: {}",
+        fill_frames.len()
+    );
+    assert!(
+        checked_mid_cooldown_pause,
+        "не проверили паузу посреди набора воды"
+    );
+    assert!(
+        saw_early_cool_hidden,
+        "не проверили отсутствие струй пара в начале перезарядки"
+    );
+    assert!(
+        saw_warmup_steam,
+        "струи пара не проявились при прогреве перед готовностью"
+    );
+    assert!(
+        warmup_frames.len() >= 6,
+        "струи пара не двигались во время прогрева: {warmup_frames:?}"
+    );
+    assert!(
+        checked_warmup_to_ready,
+        "не проверили плавность перехода прогрев -> готовность"
+    );
+    assert!(game.world.flag(cauldron_id, p_ready));
+    assert_eq!(
+        game.world
+            .image(cauldron_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("cauldron_boiling")
+    );
+    assert_eq!(
+        game.world
+            .image(boil_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("cauldron_boil")
+    );
+    assert_eq!(
+        game.world.number_like(boil_id, property::OPACITY),
+        Some(1.0)
+    );
+    assert!(
+        game.world
+            .number_like(wisp_id, property::OPACITY)
+            .is_some_and(|op| op >= 0.85)
+    );
+
+    // 4. Сброс после разрушения дома посреди набора воды чисто возвращает кипение/пар и удаляет клубы
+    press_key(
+        "Space",
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut screen_state,
+    );
+    for _ in 0..60 {
+        game.step(StepInput::empty());
+    }
+    assert!(game.world.flag(cauldron_id, p_cooling));
+    assert_eq!(
+        game.world
+            .image(cauldron_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("cauldron_empty")
+    );
+    assert_eq!(
+        game.world
+            .image(boil_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("cauldron_fill")
+    );
+    assert!(
+        game.world
+            .number_like(boil_id, p_anim_frame)
+            .is_some_and(|f| f >= 1.0),
+        "перед сбросом кадр набора воды должен уже продвинуться дальше 0"
+    );
+    assert!(
+        game.world.ids().any(|id| game.world.flag(id, p_puff)),
+        "перед сбросом должны существовать клубы пара от выливания"
+    );
+    game.world.set_number(hut_id, p_hp, 0.0);
+    game.step(StepInput::empty());
+    assert!(
+        game.world.flag(cauldron_id, p_ready),
+        "сброс дома не вернул готовность котла"
+    );
+    assert_eq!(
+        game.world
+            .image(cauldron_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("cauldron_boiling"),
+        "сброс дома посреди перезарядки не вернул кипящую базу чугунка"
+    );
+    assert_eq!(
+        game.world
+            .image(boil_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("cauldron_boil"),
+        "сброс дома посреди перезарядки оставил картинку набора воды вместо кипения"
+    );
+    assert_eq!(
+        game.world.number_like(boil_id, property::OPACITY),
+        Some(1.0),
+        "сброс дома не вернул видимость кипения"
+    );
+    assert!(
+        game.world
+            .number_like(wisp_id, property::OPACITY)
+            .is_some_and(|op| op >= 0.85),
+        "сброс дома не вернул видимость струй пара"
+    );
+    assert_eq!(
+        game.world.number_like(boil_id, p_anim_frame),
+        Some(0.0),
+        "сброс дома не обнулил кадр кипения"
+    );
+    assert_eq!(
+        game.world.number_like(wisp_id, p_anim_frame),
+        Some(0.0),
+        "сброс дома не обнулил кадр струй пара"
+    );
+    assert_eq!(
+        game.world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_puff))
+            .count(),
+        0,
+        "сброс дома не удалил старые клубы пара"
+    );
 }

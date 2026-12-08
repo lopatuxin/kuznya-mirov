@@ -11,6 +11,8 @@
     "stone": "flag",
     "splinter": "flag",
     "cauldron": "flag",
+    "cauldron_boil": "flag",
+    "cauldron_steam": "flag",
     "cauldron_ready": "flag",
     "cauldron_pouring": "flag",
     "cauldron_cooling": "flag",

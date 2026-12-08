@@ -228,6 +228,115 @@ async function buildRoundButtonVariant(kind, { brightness = 1, topColor = "#fff3
     .toFile(outPath);
 }
 
+// Чеканная золотая эмблема поросёнка поверх чистой золотой монеты плашки (в системе координат
+// исходника 1216×487: центр поля монеты (257.3, 238.1), сдвиг вниз до y=250 оптически выравнивает
+// высокие ушки, наклон +14° совпадает с внутренним ободком, сжатие по X 0.84 задаёт перспективу).
+function coinPigEmblemSvg(w, h) {
+  // Рисуем в координатах -100..100 с тем же верхне-левым светом и тёплой бронзой, что у ободка
+  // монеты (kit/coin_plaque.png): обводка штампа #7c3806, тень #8d4409, золото #ffd84d -> #f5b324,
+  // верхний блик #fff6b3 / #fff29a.
+  const headPath = `
+    M 0,-52
+    C 28,-52 51,-38 56,-12
+    C 61,14 52,44 25,53
+    C 11,58 -11,58 -25,53
+    C -52,44 -61,14 -56,-12
+    C -51,-38 -28,-52 0,-52 Z
+  `;
+  // Характерные широкие треугольно-заострённые поросячьи ушки с лёгким загибом кончика (как в pig_cutout.png)
+  const earLeft = `
+    M -44,-22
+    C -62,-32 -74,-52 -66,-68
+    C -52,-72 -28,-62 -16,-45
+    C -28,-40 -37,-32 -44,-22 Z
+  `;
+  const earRight = `
+    M 44,-22
+    C 62,-32 74,-52 66,-68
+    C 52,-72 28,-62 16,-45
+    C 28,-40 37,-32 44,-22 Z
+  `;
+  const earLeftInner = `M -43,-32 C -54,-39 -60,-52 -55,-60 C -45,-61 -31,-54 -24,-43 Z`;
+  const earRightInner = `M 43,-32 C 54,-39 60,-52 55,-60 C 45,-61 31,-54 24,-43 Z`;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 1216 487">
+    <defs>
+      <linearGradient id="pig_gold" x1="0.15" y1="0.05" x2="0.85" y2="0.95">
+        <stop offset="0" stop-color="#fff29a"/>
+        <stop offset="0.32" stop-color="#ffd84d"/>
+        <stop offset="0.78" stop-color="#f5b324"/>
+        <stop offset="1" stop-color="#dd9014"/>
+      </linearGradient>
+      <linearGradient id="snout_gold" x1="0.2" y1="0" x2="0.8" y2="1">
+        <stop offset="0" stop-color="#fff7b8"/>
+        <stop offset="0.45" stop-color="#ffde59"/>
+        <stop offset="1" stop-color="#e9a11b"/>
+      </linearGradient>
+    </defs>
+    <g transform="translate(256.5,250) rotate(14) scale(0.84,1) scale(0.91)">
+      <!-- Отброшенная чеканная тень вниз-вправо (создаёт живой барельеф в золоте) -->
+      <g transform="translate(5.5,6.5)" fill="#8d4409" fill-opacity="0.78">
+        <path d="${earLeft}"/>
+        <path d="${earRight}"/>
+        <path d="${headPath}"/>
+      </g>
+
+      <!-- Верхне-левый светлый блик кромки рельефа -->
+      <g transform="translate(-3.5,-3.5)" fill="#fff6b3" fill-opacity="0.86">
+        <path d="${earLeft}"/>
+        <path d="${earRight}"/>
+        <path d="${headPath}"/>
+      </g>
+
+      <!-- Уши и голова с чёткой тёплой бронзовой обводкой штампа -->
+      <path d="${earLeft}" fill="url(#pig_gold)" stroke="#7c3806" stroke-width="6.5" stroke-linejoin="round"/>
+      <path d="${earRight}" fill="url(#pig_gold)" stroke="#7c3806" stroke-width="6.5" stroke-linejoin="round"/>
+      <path d="${earLeftInner}" fill="#c67213" fill-opacity="0.72"/>
+      <path d="${earRightInner}" fill="#c67213" fill-opacity="0.72"/>
+
+      <path d="${headPath}" fill="url(#pig_gold)" stroke="#7c3806" stroke-width="6.8" stroke-linejoin="round"/>
+
+      <!-- Верхний золотой блик на лбу -->
+      <path d="M -25,-37 C -9,-45 11,-45 25,-35"
+        fill="none" stroke="#fff8c4" stroke-width="6.2" stroke-linecap="round" stroke-opacity="0.88"/>
+
+      <!-- Выразительные глазки с чистым зазором над пятачком -->
+      <ellipse cx="-23.5" cy="-19" rx="7.2" ry="8.4" fill="#6f2f04"/>
+      <ellipse cx="23.5" cy="-19" rx="7.2" ry="8.4" fill="#6f2f04"/>
+      <circle cx="-25.7" cy="-21.8" r="2.5" fill="#fff4aa" fill-opacity="0.85"/>
+      <circle cx="21.3" cy="-21.8" r="2.5" fill="#fff4aa" fill-opacity="0.85"/>
+
+      <!-- Выпуклый пятачок (главный узнаваемый акцент монетки!) -->
+      <ellipse cx="3.5" cy="20.5" rx="31" ry="22" fill="#8b4208" fill-opacity="0.72"/>
+      <ellipse cx="0" cy="17" rx="30" ry="21" fill="url(#snout_gold)" stroke="#7c3806" stroke-width="6.2"/>
+      <path d="M -16,4 C -6,-2 6,-2 16,4"
+        fill="none" stroke="#fffad0" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.90"/>
+
+      <!-- Две чёткие вертикальные ноздри -->
+      <ellipse cx="-10.5" cy="17.5" rx="5.2" ry="8.8" fill="#682b03"/>
+      <ellipse cx="10.5" cy="17.5" rx="5.2" ry="8.8" fill="#682b03"/>
+    </g>
+  </svg>`;
+}
+
+async function buildCoinPlaque(outPath) {
+  const srcPath = join(KIT, "coin_plaque.png");
+  const meta = await sharp(srcPath).metadata();
+  const emblemBuf = await sharp(Buffer.from(coinPigEmblemSvg(meta.width, meta.height)))
+    .png()
+    .toBuffer();
+
+  const fullBuf = await sharp(srcPath)
+    .composite([{ input: emblemBuf, left: 0, top: 0 }])
+    .png()
+    .toBuffer();
+
+  await sharp(fullBuf)
+    .resize(COIN_PLAQUE_W, COIN_PLAQUE_H, { kernel: "lanczos3" })
+    .png()
+    .toFile(outPath);
+}
+
 await mkdir(OUT, { recursive: true });
 
 // 1. Рамка дома со щитом
@@ -242,11 +351,8 @@ await sharp(join(KIT, "wave_plaque.png"))
   .png()
   .toFile(join(OUT, "wave_plaque.png"));
 
-// 1в. Верхняя плашка монет
-await sharp(join(KIT, "coin_plaque.png"))
-  .resize(COIN_PLAQUE_W, COIN_PLAQUE_H, { kernel: "lanczos3" })
-  .png()
-  .toFile(join(OUT, "coin_plaque.png"));
+// 1в. Верхняя плашка монет (с чеканной эмблемой поросёнка на золотой монете)
+await buildCoinPlaque(join(OUT, "coin_plaque.png"));
 
 // 1г. Круглые кнопки паузы и продолжения (обычная / наведение / нажатие)
 await buildRoundButtonVariant("pause", {}, join(OUT, "pause_btn.png"));

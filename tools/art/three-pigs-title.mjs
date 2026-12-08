@@ -25,11 +25,16 @@ function dataUri(relPath, mime) {
   return `data:${mime};base64,${buf.toString("base64")}`;
 }
 
+const steamFrameBuf = await sharp(resolve(ROOT, "games/three-pigs/images/steam_puff.png"))
+  .extract({ left: 0, top: 128, width: 128, height: 128 })
+  .png()
+  .toBuffer();
+
 const assets = {
   font: dataUri("games/three-pigs/fonts/Rubik.ttf", "font/ttf"),
   clearing: dataUri("games/three-pigs/images/clearing_bg.png", "image/png"),
-  cauldron: dataUri("games/three-pigs/images/cauldron_boiling.png", "image/png"),
-  steam: dataUri("games/three-pigs/images/steam_puff.png", "image/png"),
+  cauldron: dataUri("art/three-pigs/cauldron/cauldron_boiling_cutout.png", "image/png"),
+  steam: `data:image/png;base64,${steamFrameBuf.toString("base64")}`,
   pigShoot: dataUri("art/three-pigs/pig/pig_cutout.png", "image/png"),
   wolf: dataUri("art/three-pigs/wolf/wolf_cutout.png", "image/png"),
 };
