@@ -20,7 +20,8 @@ const ffmpegPath = resolveFfmpegPath();
 
 // Звуки «Трёх поросят»: натяжение и выстрел — из `pig_shoot_v4.mp4`, глухой удар по волку —
 // из сухого импульса `wolf_run.mp4`, удар волка по хижине — тяжёлый деревянный толчок с сухим
-// хрустом щепок и соломы, кипение и опрокидывание котла — из `cauldron_pour_v2.mp4`.
+// хрустом щепок и соломы, кипение и опрокидывание котла — из `cauldron_pour_v2.mp4`,
+// обрушение соломенной хижины — из `hut_collapse_v1.mp4`.
 // Запуск: `node art/three-pigs/sounds.mjs` из корня репозитория.
 
 const RATE = 44100;
@@ -28,6 +29,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const pigVideo = resolve(here, "pig/raw/pig_shoot_v4.mp4");
 const wolfRunVideo = resolve(here, "wolf/raw/wolf_run.mp4");
 const cauldronPourVideo = resolve(here, "cauldron/raw/cauldron_pour_v2.mp4");
+const hutCollapseVideo = resolve(here, "straw-hut/raw/hut_collapse_v1.mp4");
 const outDir = resolve(here, "../../games/three-pigs/sounds");
 
 function makeRng(seed) {
@@ -291,6 +293,17 @@ function makeCauldronPour(videoPath) {
   return shapeAndNormalize(raw, { peak: 0.85, fadeInSec: 0.015, fadeOutSec: 0.14 });
 }
 
+function makeHutCollapse(videoPath) {
+  // Живой звук обрушения соломенной хижины из `hut_collapse_v1.mp4` (кадры 22..75:
+  // треск стропил -> испуганный визг поросёнка -> обвал соломы и досок + глухой удар чугунка -> шорох оседания)
+  // ровно в темпе 2.25-секундной анимации с мягким хвостом оседания.
+  const raw = extractMonoFloat(videoPath, [
+    "-af",
+    "atrim=start=0.875:end=3.25,asetpts=PTS-STARTPTS,highpass=f=40",
+  ]);
+  return shapeAndNormalize(raw, { peak: 0.88, fadeInSec: 0.015, fadeOutSec: 0.18 });
+}
+
 function encodeWav(samples) {
   const data = Buffer.alloc(samples.length * 2);
   for (let i = 0; i < samples.length; i++) {
@@ -324,6 +337,7 @@ const files = {
   "hut_hit.wav": makeHutHit(runTrack),
   "cauldron_boil.wav": makeCauldronBoil(cauldronPourVideo),
   "cauldron_pour.wav": makeCauldronPour(cauldronPourVideo),
+  "hut_collapse.wav": makeHutCollapse(hutCollapseVideo),
 };
 
 mkdirSync(outDir, { recursive: true });

@@ -24,7 +24,8 @@
       "wolf_hit": "sounds/wolf_hit.wav",
       "hut_hit": "sounds/hut_hit.wav",
       "cauldron_boil": "sounds/cauldron_boil.wav",
-      "cauldron_pour": "sounds/cauldron_pour.wav"
+      "cauldron_pour": "sounds/cauldron_pour.wav",
+      "hut_collapse": "sounds/hut_collapse.wav"
     },
     "fonts": {
       "ui": {
@@ -44,6 +45,16 @@
         "size": [10.0, 8.05],
         "anchor": "bottom",
         "offset": [0.1, 0]
+      },
+      "straw_hut_collapse": {
+        "path": "images/straw_hut_collapse.png",
+        "smooth": true,
+        "frames": 42,
+        "columns": 7,
+        "frame_by": "anim_frame",
+        "size": [13.9479, 9.5],
+        "anchor": "top_left",
+        "offset": [-1.6688, -0.9775]
       },
       "straw_hut_sill": { "path": "images/straw_hut_sill.png", "smooth": true },
       "straw_hut_pole_tip": { "path": "images/straw_hut_pole_tip.png", "smooth": true },

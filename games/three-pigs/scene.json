@@ -3,7 +3,7 @@
     { "name": "поляна", "position": [0, 0], "size": [44, 18], "image": "clearing_bg", "layer": 10 },
     { "name": "пятачок", "position": [12.0, 8.73], "size": [3.53, 1.67], "image": "doorstep", "layer": 15 },
     { "name": "тень_хижины", "position": [6.55, 8.18], "size": [7.6, 2.2], "image": "hut_shadow", "layer": 20 },
-    { "name": "тень_чугунка", "position": [14.8, 8.99], "size": [2.0, 0.86], "image": "cauldron_shadow", "opacity": 0.55, "layer": 20 },
+    { "name": "тень_чугунка", "position": [14.8, 8.99], "size": [2.0, 0.86], "image": "cauldron_shadow", "opacity": 0.55, "layer": 20, "cauldron_shadow": true },
     {
       "name": "соломенная_хижина",
       "position": [6.7, 2.24],
@@ -11,6 +11,8 @@
       "image": "straw_hut",
       "layer": 40,
       "hut": true,
+      "anim_frame": 0,
+      "collapse_time": 0,
       "time_scale": 1,
       "hp": 100,
       "max_hp": 100,

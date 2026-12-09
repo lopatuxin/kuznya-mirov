@@ -16,6 +16,11 @@ local WAVES_PER_LEVEL = 5
 local WAVE_PAUSE_SEC = 2.0
 local LEVEL_PAUSE_SEC = 2.6
 
+local HUT_COLLAPSE_FRAMES = 42
+local HUT_COLLAPSE_DUR = 2.25
+local HUT_COLLAPSE_FPS = HUT_COLLAPSE_FRAMES / HUT_COLLAPSE_DUR
+local HUT_RUINS_HOLD_SEC = 1.5
+
 local LAYER_CORPSE = 43
 local LAYER_WOLF = 44
 local LAYER_SPLINTER = 45
@@ -82,6 +87,26 @@ local function find_hut()
   return list[1]
 end
 
+local function find_pig()
+  local list = find({ has = { "pig" } })
+  return list[1]
+end
+
+local function find_sill()
+  local list = find({ has = { "sill" } })
+  return list[1]
+end
+
+local function find_pole_tip()
+  local list = find({ has = { "pole_tip" } })
+  return list[1]
+end
+
+local function find_cauldron_shadow()
+  local list = find({ has = { "cauldron_shadow" } })
+  return list[1]
+end
+
 local function find_cauldron()
   local list = find({ has = { "cauldron" } })
   return list[1]
@@ -129,6 +154,7 @@ local function reset_cauldron()
   if c == nil then
     return
   end
+  c.opacity = 1
   c.cauldron_ready = true
   c.cauldron_pouring = false
   c.cauldron_cooling = false
@@ -154,6 +180,70 @@ local function sync_hut_hp_band(hut)
   hut.hp_high = ratio > 0.55
   hut.hp_mid = ratio > 0.25 and ratio <= 0.55
   hut.hp_low = ratio <= 0.25
+end
+
+local function set_hut_parts_visible(visible)
+  local pig = find_pig()
+  if pig ~= nil then
+    pig.opacity = visible and 1 or 0
+    pig.anim_time = -1
+    pig.anim_frame = 0
+    pig.stretch_played = 0
+    pig.shot_fired = 0
+    pig.target_wolf_id = 0
+    if visible then
+      pig.shoot_cooldown = 0.35
+    end
+  end
+
+  local sill = find_sill()
+  if sill ~= nil then
+    sill.opacity = visible and 1 or 0
+  end
+
+  local pole_tip = find_pole_tip()
+  if pole_tip ~= nil then
+    pole_tip.opacity = visible and 1 or 0
+  end
+
+  local c_shadow = find_cauldron_shadow()
+  if c_shadow ~= nil then
+    c_shadow.opacity = visible and 0.55 or 0
+  end
+
+  local c = find_cauldron()
+  if c ~= nil then
+    c.opacity = visible and 1 or 0
+    if not visible then
+      c.cauldron_ready = false
+      c.cauldron_pouring = false
+      c.cauldron_cooling = false
+      c.cauldron_cd = 0
+      c.cauldron_cd_sec = 0
+      c.cauldron_charge = 0
+      c.pour_time = 0
+      c.pour_hit_done = 0
+      c.anim_frame = 0
+    end
+  end
+
+  if not visible then
+    set_cauldron_fx_visibility(0, 0, false)
+  end
+end
+
+local function start_hut_collapse(hut)
+  if hut == nil or hut.hut_collapsing then
+    return
+  end
+  hut.hut_collapsing = true
+  hut.collapse_time = 0
+  hut.anim_frame = 0
+  hut.image = "straw_hut_collapse"
+  hut.hp = 0
+  sync_hut_hp_band(hut)
+  set_hut_parts_visible(false)
+  play_sound("hut_collapse")
 end
 
 local function find_wolf_by_id(id)
@@ -488,12 +578,31 @@ function tick_hut(hut)
     start_wave(hut, 1, 1)
   end
 
+  if hut.hut_collapsing then
+    hut.collapse_time = hut.collapse_time + DT
+    local frame = math.floor(hut.collapse_time * HUT_COLLAPSE_FPS)
+    if frame >= HUT_COLLAPSE_FRAMES then
+      frame = HUT_COLLAPSE_FRAMES - 1
+    end
+    hut.anim_frame = frame
+
+    if hut.collapse_time >= HUT_COLLAPSE_DUR + HUT_RUINS_HOLD_SEC then
+      clear_battlefield()
+      hut.hut_collapsing = false
+      hut.collapse_time = 0
+      hut.anim_frame = 0
+      hut.image = "straw_hut"
+      hut.hp = hut.max_hp
+      sync_hut_hp_band(hut)
+      set_hut_parts_visible(true)
+      reset_cauldron()
+      start_wave(hut, hut.level, 1)
+    end
+    return
+  end
+
   if hut.hp <= 0 then
-    clear_battlefield()
-    reset_cauldron()
-    hut.hp = hut.max_hp
-    sync_hut_hp_band(hut)
-    start_wave(hut, hut.level, 1)
+    start_hut_collapse(hut)
     return
   end
   sync_hut_hp_band(hut)
@@ -542,6 +651,36 @@ end
 function tick_wolf(wolf)
   if wolf.hp <= 0 then
     kill_wolf(wolf)
+    return
+  end
+
+  local hut = find_hut()
+  if hut ~= nil and hut.hut_collapsing then
+    if wolf.hit_flash > 0 then
+      wolf.hit_flash = 0
+      wolf.opacity = 1
+    end
+    wolf.show_bar = false
+    if wolf.attacking then
+      if wolf.position.x > wolf.target_x then
+        wolf.position.x = math.max(wolf.target_x, wolf.position.x - WOLF_RECOIL_RECOVER_SPEED * DT)
+      end
+      if wolf.anim_frame > 0 then
+        local cycle = WOLF_ATTACK_FRAMES / WOLF_ATTACK_FPS
+        local next_t = wolf.anim_time + DT
+        if next_t >= cycle then
+          wolf.anim_time = 0
+          wolf.anim_frame = 0
+        else
+          wolf.anim_time = next_t
+          wolf.anim_frame = math.floor(wolf.anim_time * WOLF_ATTACK_FPS) % WOLF_ATTACK_FRAMES
+        end
+      end
+    else
+      wolf.image = "wolf_attack"
+      wolf.anim_time = 0
+      wolf.anim_frame = 0
+    end
     return
   end
 
@@ -594,12 +733,14 @@ function tick_wolf(wolf)
 
     if frame >= WOLF_STRIKE_FRAME and wolf.strike_done == 0 then
       wolf.strike_done = 1
-      local hut = find_hut()
-      if hut ~= nil then
+      if hut ~= nil and not hut.hut_collapsing then
         hut.hp = math.max(0, hut.hp - WOLF_DAMAGE)
         spawn_splinters(wolf)
         sync_hut_hp_band(hut)
         play_sound("hut_hit")
+        if hut.hp <= 0 then
+          start_hut_collapse(hut)
+        end
       end
     end
   end
@@ -684,6 +825,11 @@ local function launch_stone(target_wolf)
 end
 
 function tick_pig(pig)
+  local hut = find_hut()
+  if hut ~= nil and hut.hut_collapsing then
+    return
+  end
+
   if pig.anim_time < 0 then
     pig.anim_frame = 0
     if pig.shoot_cooldown > 0 then
@@ -744,7 +890,9 @@ function tick_stone(st)
   st.flight_t = st.flight_t + DT
   local u = st.flight_t / st.flight_dur
   if u >= 1 then
-    if target ~= nil and target.hp > 0 then
+    local hut = find_hut()
+    local collapsing = hut ~= nil and hut.hut_collapsing
+    if not collapsing and target ~= nil and target.hp > 0 then
       target.hp = target.hp - STONE_DAMAGE
       target.show_bar = true
       target.hit_flash = 0.12
@@ -908,7 +1056,7 @@ end
 
 function use_cauldron()
   local hut = find_hut()
-  if hut ~= nil and (hut.paused or hut.time_scale <= 0) then
+  if hut ~= nil and (hut.paused or hut.time_scale <= 0 or hut.hut_collapsing) then
     return
   end
   local c = find_cauldron()
@@ -926,6 +1074,11 @@ function use_cauldron()
 end
 
 function tick_cauldron(c)
+  local hut = find_hut()
+  if hut ~= nil and hut.hut_collapsing then
+    return
+  end
+
   local boil = find_cauldron_boil()
   local steam = find_cauldron_steam()
 

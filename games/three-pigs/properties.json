@@ -1,6 +1,7 @@
 {
   "properties": {
     "hut": "flag",
+    "hut_collapsing": "flag",
     "pig": "flag",
     "sill": "flag",
     "wolf": "flag",
@@ -16,6 +17,7 @@
     "cauldron_ready": "flag",
     "cauldron_pouring": "flag",
     "cauldron_cooling": "flag",
+    "cauldron_shadow": "flag",
     "pole_tip": "flag",
     "steam_puff": "flag",
     "water_drop": "flag",
@@ -28,6 +30,7 @@
     "paused": "flag",
     "anim_frame": "number",
     "anim_time": "number",
+    "collapse_time": "number",
     "hp": "number",
     "max_hp": "number",
     "coins": "number",

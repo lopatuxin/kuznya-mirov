@@ -1,0 +1,41 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "view": {
+    "x": 2,
+    "y": 0.7,
+    "w": 20,
+    "h": 11.25
+  },
+  "ppu": 96,
+  "hutRect": {
+    "left": 451,
+    "top": 124,
+    "width": 960,
+    "height": 773
+  },
+  "pigRect": {
+    "left": 886,
+    "top": 419,
+    "width": 209,
+    "height": 186
+  },
+  "sillRect": {
+    "left": 821,
+    "top": 370,
+    "width": 322,
+    "height": 306
+  },
+  "cauldronRect": {
+    "left": 1066,
+    "top": 176,
+    "width": 358,
+    "height": 302
+  },
+  "poleRect": {
+    "left": 1292,
+    "top": 124,
+    "width": 119,
+    "height": 118
+  }
+}

@@ -151,7 +151,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 68);
+    assert_eq!(image_names.len(), 69);
 
     let cauldron_id = game
         .world
@@ -1093,12 +1093,14 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
         "после зачистки последней волны уровень не увеличился до 2"
     );
 
-    // 4. Hut destruction on Level 2 Wave 3 resets to Level 2 Wave 1 with full HP and clean field
+    // 4. Hut destruction on Level 2 Wave 3 plays collapse + ruins hold, then resets to Level 2 Wave 1 with full HP and clean field
     game.world.set_number(hut_id, p_wave, 3.0);
     game.world.set_number(hut_id, p_hp, 0.0);
-    game.step(StepInput::empty());
-    if let Some(error) = game.code_error() {
-        panic!("ошибка Lua при сбросе уровня: {}", error.message);
+    for _ in 0..230 {
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua при сбросе уровня: {}", error.message);
+        }
     }
     assert_eq!(game.world.number_like(hut_id, p_level), Some(2.0));
     assert_eq!(game.world.number_like(hut_id, p_wave), Some(1.0));
@@ -1279,7 +1281,9 @@ fn coins_awarded_per_killed_wolf_and_displayed_on_plaque_across_levels_and_reset
     );
     let coins_before_loss = game.world.number_like(hut_id, p_coins).unwrap();
     game.world.set_number(hut_id, p_hp, 0.0);
-    game.step(StepInput::empty());
+    for _ in 0..230 {
+        game.step(StepInput::empty());
+    }
     assert_eq!(
         game.world.number_like(hut_id, p_coins),
         Some(coins_before_loss),
@@ -2747,8 +2751,30 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
         game.world.ids().any(|id| game.world.flag(id, p_puff)),
         "перед сбросом должны существовать клубы пара от удара кипятка"
     );
+    let p_hut_collapsing = prop(&game, "hut_collapsing");
     game.world.set_number(hut_id, p_hp, 0.0);
     game.step(StepInput::empty());
+    assert!(
+        game.world.flag(hut_id, p_hut_collapsing),
+        "обнуление прочности посреди выливания должно запустить обрушение"
+    );
+    assert!(!game.world.flag(cauldron_id, p_pouring));
+    assert_eq!(
+        game.world.number_like(cauldron_id, property::OPACITY),
+        Some(0.0)
+    );
+    let mut reset_completed = false;
+    for _ in 0..240 {
+        game.step(StepInput::empty());
+        if !game.world.flag(hut_id, p_hut_collapsing) {
+            reset_completed = true;
+            break;
+        }
+    }
+    assert!(
+        reset_completed,
+        "сброс дома посреди выливания не завершился после обрушения"
+    );
     assert!(
         game.world.flag(cauldron_id, p_ready),
         "сброс дома посреди выливания не вернул готовность котла"
@@ -2844,6 +2870,20 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
     );
     game.world.set_number(hut_id, p_hp, 0.0);
     game.step(StepInput::empty());
+    assert!(game.world.flag(hut_id, p_hut_collapsing));
+    assert!(!game.world.flag(cauldron_id, p_cooling));
+    let mut cooling_reset_done = false;
+    for _ in 0..240 {
+        game.step(StepInput::empty());
+        if !game.world.flag(hut_id, p_hut_collapsing) {
+            cooling_reset_done = true;
+            break;
+        }
+    }
+    assert!(
+        cooling_reset_done,
+        "сброс дома посреди перезарядки не завершился после обрушения"
+    );
     assert!(
         game.world.flag(cauldron_id, p_ready),
         "сброс дома не вернул готовность котла"
@@ -3135,7 +3175,7 @@ fn cauldron_boil_and_pour_sounds_survive_real_engine_calls_across_states() {
     assert!(game.sound_window().mark(s_pour));
     game.world.set_number(hut_id, p_hp, 0.0);
     let mut boil_after_reset = false;
-    for _ in 0..20 {
+    for _ in 0..260 {
         screens::engine_call(
             &mut queue,
             &mut mouse,
@@ -3171,4 +3211,402 @@ fn cauldron_boil_and_pour_sounds_survive_real_engine_calls_across_states() {
         game.sound_window().mark(s_pour),
         "после сброса дома следующий запуск котла не проиграл cauldron_pour"
     );
+}
+
+#[test]
+fn straw_hut_collapse_animation_sound_wolf_stand_pause_and_reset() {
+    let (mut game, screens, warnings, image_names, sound_names) = load_three_pigs_raw();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let s_collapse = sound_names
+        .iter()
+        .position(|n| n == "hut_collapse")
+        .expect("звук hut_collapse не объявлен в game.json");
+    let s_pour = sound_names
+        .iter()
+        .position(|n| n == "cauldron_pour")
+        .expect("звук cauldron_pour не объявлен в game.json");
+    let s_hut_hit = sound_names
+        .iter()
+        .position(|n| n == "hut_hit")
+        .expect("звук hut_hit не объявлен в game.json");
+
+    let game_screen_id = screen_id_by_name(&screens, "game");
+    let mut state = ScreenState::new(game_screen_id);
+    let mut queue = UiQueue::default();
+    let mut mouse = MouseState::default();
+    let mut runner = Runner::new();
+    let viewport = [1920.0_f32, 1080.0];
+    game.new_game();
+
+    let p_hut = prop(&game, "hut");
+    let p_hut_collapsing = prop(&game, "hut_collapsing");
+    let p_collapse_time = prop(&game, "collapse_time");
+    let p_hp = prop(&game, "hp");
+    let p_anim_frame = prop(&game, "anim_frame");
+    let p_pig = prop(&game, "pig");
+    let p_sill = prop(&game, "sill");
+    let p_pole_tip = prop(&game, "pole_tip");
+    let p_cauldron = prop(&game, "cauldron");
+    let p_cauldron_boil = prop(&game, "cauldron_boil");
+    let p_cauldron_steam = prop(&game, "cauldron_steam");
+    let p_cauldron_shadow = prop(&game, "cauldron_shadow");
+    let p_cauldron_ready = prop(&game, "cauldron_ready");
+    let p_cauldron_pouring = prop(&game, "cauldron_pouring");
+    let p_wolf = prop(&game, "wolf");
+    let p_attacking = prop(&game, "attacking");
+    let p_stone = prop(&game, "stone");
+    let p_level = prop(&game, "level");
+    let p_wave = prop(&game, "wave");
+    let p_coins = prop(&game, "coins");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+    let pig_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_pig))
+        .expect("поросёнок не найден");
+    let sill_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_sill))
+        .expect("подоконник не найден");
+    let pole_tip_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_pole_tip))
+        .expect("кончик жерди не найден");
+    let cauldron_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_cauldron))
+        .expect("чугунок не найден");
+    let boil_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_cauldron_boil))
+        .expect("слой кипения не найден");
+    let steam_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_cauldron_steam))
+        .expect("слой пара не найден");
+    let c_shadow_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_cauldron_shadow))
+        .expect("тень чугунка не найдена");
+
+    let mut reached_attack = false;
+    for _ in 0..1500 {
+        screens::engine_call(
+            &mut queue,
+            &mut mouse,
+            &mut runner,
+            &mut game,
+            &screens,
+            &mut state,
+            viewport,
+            1.0 / 60.0,
+        );
+        if game
+            .world
+            .ids()
+            .any(|id| game.world.flag(id, p_wolf) && game.world.flag(id, p_attacking))
+        {
+            reached_attack = true;
+            break;
+        }
+    }
+    assert!(reached_attack, "волк не дошёл до атаки по хижине");
+
+    game.world.set_number(hut_id, p_hp, 5.0);
+    let coins_before = game.world.number_like(hut_id, p_coins).unwrap();
+
+    let mut collapse_started = false;
+    let mut collapse_sound_count = 0usize;
+    for _ in 0..120 {
+        screens::engine_call(
+            &mut queue,
+            &mut mouse,
+            &mut runner,
+            &mut game,
+            &screens,
+            &mut state,
+            viewport,
+            1.0 / 60.0,
+        );
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua: {}", error.message);
+        }
+        if game.sound_window().mark(s_collapse) {
+            collapse_sound_count += 1;
+        }
+        if game.world.flag(hut_id, p_hut_collapsing) {
+            collapse_started = true;
+            assert!(
+                game.sound_window().mark(s_hut_hit),
+                "последний удар волка не проиграл hut_hit"
+            );
+            break;
+        }
+    }
+    assert!(
+        collapse_started,
+        "после смертельного удара хижина не начала рушиться"
+    );
+    assert_eq!(
+        collapse_sound_count, 1,
+        "звук hut_collapse должен проиграться один раз на старте"
+    );
+    assert_eq!(
+        game.world
+            .image(hut_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("straw_hut_collapse")
+    );
+    for (name, id) in [
+        ("pig", pig_id),
+        ("sill", sill_id),
+        ("pole_tip", pole_tip_id),
+        ("cauldron", cauldron_id),
+        ("boil", boil_id),
+        ("steam", steam_id),
+        ("cauldron_shadow", c_shadow_id),
+    ] {
+        assert_eq!(
+            game.world.number_like(id, property::OPACITY),
+            Some(0.0),
+            "слой {name} не скрылся при обрушении"
+        );
+    }
+
+    let layers = LayerView::default();
+    let (bars, labels, images) = compute_world_draws(
+        &game.world,
+        &game.scene,
+        &game.properties,
+        &screens.world_elements,
+        &layers,
+    );
+    assert!(
+        bars.iter().all(|b| b.object != hut_id) && images.is_empty() && labels.is_empty(),
+        "полоска здоровья хижины должна скрываться на время обрушения"
+    );
+
+    let live_wolves_at_collapse: Vec<u32> = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf))
+        .collect();
+    assert!(
+        !live_wolves_at_collapse.is_empty(),
+        "у разрушенной хижины должны остаться живые волки"
+    );
+
+    // Попытка вылить котёл во время обрушения игнорируется
+    queue.push_key_down("Space");
+    queue.push_key_up("Space");
+    screens::engine_call(
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &screens,
+        &mut state,
+        viewport,
+        1.0 / 60.0,
+    );
+    assert!(!game.world.flag(cauldron_id, p_cauldron_pouring));
+    assert!(!game.sound_window().mark(s_pour));
+
+    // Пауза посреди обрушения замораживает кадр и время
+    for _ in 0..45 {
+        screens::engine_call(
+            &mut queue,
+            &mut mouse,
+            &mut runner,
+            &mut game,
+            &screens,
+            &mut state,
+            viewport,
+            1.0 / 60.0,
+        );
+    }
+    let paused_time = game.world.number_like(hut_id, p_collapse_time).unwrap();
+    let paused_frame = game.world.number_like(hut_id, p_anim_frame).unwrap();
+    assert!((10.0..41.0).contains(&paused_frame));
+    queue.push_key_down("Escape");
+    queue.push_key_up("Escape");
+    for _ in 0..15 {
+        screens::engine_call(
+            &mut queue,
+            &mut mouse,
+            &mut runner,
+            &mut game,
+            &screens,
+            &mut state,
+            viewport,
+            1.0 / 60.0,
+        );
+    }
+    assert_eq!(
+        game.world.number_like(hut_id, p_collapse_time),
+        Some(paused_time),
+        "пауза не заморозила время обрушения"
+    );
+    assert_eq!(
+        game.world.number_like(hut_id, p_anim_frame),
+        Some(paused_frame),
+        "пауза не заморозила кадр обрушения"
+    );
+    queue.push_key_down("Escape");
+    queue.push_key_up("Escape");
+    screens::engine_call(
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &screens,
+        &mut state,
+        viewport,
+        1.0 / 60.0,
+    );
+
+    // Доводим анимацию до 41-го кадра, проверяем паузу на развалинах, стоящих волков и сброс
+    let mut frames_seen = BTreeSet::new();
+    let mut hold_ticks = 0usize;
+    let mut reset_done = false;
+    let mut prev_wolf_positions: Option<Vec<(u32, [f64; 2])>> = None;
+    for _ in 0..240 {
+        screens::engine_call(
+            &mut queue,
+            &mut mouse,
+            &mut runner,
+            &mut game,
+            &screens,
+            &mut state,
+            viewport,
+            1.0 / 60.0,
+        );
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua во время обрушения: {}", error.message);
+        }
+        assert!(
+            !game.sound_window().mark(s_collapse),
+            "звук hut_collapse не должен повторяться"
+        );
+        if !game.world.flag(hut_id, p_hut_collapsing) {
+            reset_done = true;
+            break;
+        }
+        assert!(
+            !game.sound_window().mark(s_hut_hit),
+            "волки не должны бить разрушенную хижину"
+        );
+        assert_eq!(
+            game.world
+                .ids()
+                .filter(|&id| game.world.flag(id, p_stone))
+                .count(),
+            0,
+            "поросёнок не должен стрелять из рушащейся хижины"
+        );
+        let frame = game
+            .world
+            .number_like(hut_id, p_anim_frame)
+            .unwrap()
+            .round() as i64;
+        frames_seen.insert(frame);
+        if frame == 41 {
+            hold_ticks += 1;
+            let positions: Vec<(u32, [f64; 2])> = game
+                .world
+                .ids()
+                .filter(|&id| game.world.flag(id, p_wolf))
+                .map(|id| {
+                    assert_eq!(
+                        game.world
+                            .image(id, property::IMAGE)
+                            .map(|i| image_names[i].as_str()),
+                        Some("wolf_attack")
+                    );
+                    assert_eq!(
+                        game.world.number_like(id, p_anim_frame),
+                        Some(0.0),
+                        "волки на развалинах должны стоять спокойно в кадре 0"
+                    );
+                    (id, game.world.vec2(id, property::POSITION).unwrap())
+                })
+                .collect();
+            assert!(!positions.is_empty(), "волки исчезли до перезапуска раунда");
+            if let Some(ref prev) = prev_wolf_positions {
+                assert_eq!(
+                    &positions, prev,
+                    "волки сдвинулись во время паузы на развалинах"
+                );
+            }
+            prev_wolf_positions = Some(positions);
+        }
+    }
+
+    assert!(
+        reset_done,
+        "после паузы на развалинах раунд не перезапустился"
+    );
+    assert!(
+        frames_seen.contains(&41) && frames_seen.len() >= 20,
+        "анимация обрушения не прошла по кадрам: {frames_seen:?}"
+    );
+    assert!(
+        (80..=100).contains(&hold_ticks),
+        "пауза на развалинах должна длиться около 1.5 с (90 тиков), вышло {hold_ticks}"
+    );
+
+    assert_eq!(
+        game.world
+            .image(hut_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("straw_hut")
+    );
+    assert_eq!(game.world.number_like(hut_id, p_hp), Some(100.0));
+    assert_eq!(game.world.number_like(hut_id, p_level), Some(1.0));
+    assert_eq!(game.world.number_like(hut_id, p_wave), Some(1.0));
+    assert_eq!(game.world.number_like(hut_id, p_coins), Some(coins_before));
+    assert_eq!(game.world.number_like(pig_id, property::OPACITY), Some(1.0));
+    assert_eq!(
+        game.world.number_like(sill_id, property::OPACITY),
+        Some(1.0)
+    );
+    assert_eq!(
+        game.world.number_like(pole_tip_id, property::OPACITY),
+        Some(1.0)
+    );
+    assert_eq!(
+        game.world.number_like(cauldron_id, property::OPACITY),
+        Some(1.0)
+    );
+    assert_eq!(
+        game.world.number_like(boil_id, property::OPACITY),
+        Some(1.0)
+    );
+    assert_eq!(
+        game.world.number_like(c_shadow_id, property::OPACITY),
+        Some(0.55)
+    );
+    assert!(game.world.flag(cauldron_id, p_cauldron_ready));
+    let (bars_after, labels_after, images_after) = compute_world_draws(
+        &game.world,
+        &game.scene,
+        &game.properties,
+        &screens.world_elements,
+        &layers,
+    );
+    assert_eq!(bars_after.iter().filter(|b| b.object == hut_id).count(), 1);
+    assert_eq!(images_after.len(), 1);
+    assert_eq!(labels_after.len(), 6);
 }
