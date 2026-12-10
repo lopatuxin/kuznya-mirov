@@ -20,6 +20,7 @@ local HUT_COLLAPSE_FRAMES = 42
 local HUT_COLLAPSE_DUR = 2.25
 local HUT_COLLAPSE_FPS = HUT_COLLAPSE_FRAMES / HUT_COLLAPSE_DUR
 local HUT_RUINS_HOLD_SEC = 1.5
+local DEFEAT_COUNTUP_DUR = 0.55
 
 local LAYER_CORPSE = 43
 local LAYER_WOLF = 44
@@ -214,6 +215,7 @@ local function set_hut_parts_visible(visible)
   local c = find_cauldron()
   if c ~= nil then
     c.opacity = visible and 1 or 0
+    c.cauldron_hidden = not visible
     if not visible then
       c.cauldron_ready = false
       c.cauldron_pouring = false
@@ -294,7 +296,9 @@ local function kill_wolf(wolf)
     local reward = wolf.reward or WOLF_BASE_REWARD
     if reward > 0 then
       hut.coins = hut.coins + reward
+      hut.run_coins = hut.run_coins + reward
     end
+    hut.run_wolves = hut.run_wolves + 1
   end
   wolf.wolf = false
   wolf.attacking = false
@@ -561,7 +565,7 @@ end
 
 function toggle_pause()
   local hut = find_hut()
-  if hut == nil then
+  if hut == nil or hut.run_over then
     return
   end
   if hut.time_scale > 0 then
@@ -573,9 +577,83 @@ function toggle_pause()
   end
 end
 
+local function finish_run(hut)
+  local run_score = math.floor(hut.level + 0.5) * 100 + math.floor(hut.wave + 0.5)
+  local prev_best = math.floor(hut.best_score + 0.5)
+  local finished = math.floor(hut.runs_finished + 0.5)
+  local is_record = finished > 0 and run_score > prev_best
+  if run_score > prev_best then
+    hut.best_score = run_score
+  end
+  hut.runs_finished = finished + 1
+  hut.new_record = is_record
+  hut.run_over = true
+  hut.defeat_anim_time = 0
+  hut.display_run_coins = 0
+  hut.display_run_wolves = 0
+end
+
+local function tick_defeat_countup(hut)
+  local target_coins = math.floor(hut.run_coins + 0.5)
+  local target_wolves = math.floor(hut.run_wolves + 0.5)
+  if hut.defeat_anim_time >= DEFEAT_COUNTUP_DUR then
+    hut.display_run_coins = target_coins
+    hut.display_run_wolves = target_wolves
+    return
+  end
+  hut.defeat_anim_time = math.min(DEFEAT_COUNTUP_DUR, hut.defeat_anim_time + DT)
+  local u = hut.defeat_anim_time / DEFEAT_COUNTUP_DUR
+  if u >= 1 then
+    hut.display_run_coins = target_coins
+    hut.display_run_wolves = target_wolves
+  else
+    local eased = 1 - (1 - u) * (1 - u)
+    hut.display_run_coins = math.floor(target_coins * eased + 0.5)
+    hut.display_run_wolves = math.floor(target_wolves * eased + 0.5)
+  end
+end
+
+function restart_run()
+  local hut = find_hut()
+  if hut == nil then
+    return
+  end
+  clear_battlefield()
+  hut.hut_collapsing = false
+  hut.run_over = false
+  hut.new_record = false
+  hut.paused = false
+  hut.time_scale = 1
+  hut.collapse_time = 0
+  hut.defeat_anim_time = 0
+  hut.run_coins = 0
+  hut.run_wolves = 0
+  hut.display_run_coins = 0
+  hut.display_run_wolves = 0
+  hut.anim_frame = 0
+  hut.image = "straw_hut"
+  hut.hp = hut.max_hp
+  sync_hut_hp_band(hut)
+  set_hut_parts_visible(true)
+  reset_cauldron()
+  start_wave(hut, hut.level, 1)
+end
+
+function on_enter_game()
+  local hut = find_hut()
+  if hut ~= nil and hut.run_over then
+    restart_run()
+  end
+end
+
 function tick_hut(hut)
   if hut.level < 1 then
     start_wave(hut, 1, 1)
+  end
+
+  if hut.run_over then
+    tick_defeat_countup(hut)
+    return
   end
 
   if hut.hut_collapsing then
@@ -587,16 +665,7 @@ function tick_hut(hut)
     hut.anim_frame = frame
 
     if hut.collapse_time >= HUT_COLLAPSE_DUR + HUT_RUINS_HOLD_SEC then
-      clear_battlefield()
-      hut.hut_collapsing = false
-      hut.collapse_time = 0
-      hut.anim_frame = 0
-      hut.image = "straw_hut"
-      hut.hp = hut.max_hp
-      sync_hut_hp_band(hut)
-      set_hut_parts_visible(true)
-      reset_cauldron()
-      start_wave(hut, hut.level, 1)
+      finish_run(hut)
     end
     return
   end
@@ -1032,6 +1101,7 @@ local function apply_cauldron_hit()
     local extra_coins = math.floor(base_sum * 0.5 * (hit_count - 1) + 0.5)
     if extra_coins > 0 then
       hut.coins = hut.coins + extra_coins
+      hut.run_coins = hut.run_coins + extra_coins
       spawn_bonus_popup(sum_x / hit_count, sum_y / hit_count - 0.5, extra_coins)
     end
   end
@@ -1056,7 +1126,7 @@ end
 
 function use_cauldron()
   local hut = find_hut()
-  if hut ~= nil and (hut.paused or hut.time_scale <= 0 or hut.hut_collapsing) then
+  if hut ~= nil and (hut.paused or hut.time_scale <= 0 or hut.hut_collapsing or hut.run_over) then
     return
   end
   local c = find_cauldron()

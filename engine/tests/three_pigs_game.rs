@@ -151,7 +151,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 69);
+    assert_eq!(image_names.len(), 82);
 
     let cauldron_id = game
         .world
@@ -1093,7 +1093,8 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
         "после зачистки последней волны уровень не увеличился до 2"
     );
 
-    // 4. Hut destruction on Level 2 Wave 3 plays collapse + ruins hold, then resets to Level 2 Wave 1 with full HP and clean field
+    // 4. Hut destruction on Level 2 Wave 3 plays collapse + ruins hold, shows defeat overlay, then clicking Retry resets to Level 2 Wave 1 with full HP and clean field
+    let p_run_over = prop(&game, "run_over");
     game.world.set_number(hut_id, p_wave, 3.0);
     game.world.set_number(hut_id, p_hp, 0.0);
     for _ in 0..230 {
@@ -1101,6 +1102,14 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
         if let Some(error) = game.code_error() {
             panic!("ошибка Lua при сбросе уровня: {}", error.message);
         }
+    }
+    assert!(
+        game.world.flag(hut_id, p_run_over),
+        "после обрушения и паузы на развалинах должен появиться экран поражения"
+    );
+    game.run_screen_function("restart_run", None, "test");
+    if let Some(error) = game.code_error() {
+        panic!("ошибка Lua в restart_run: {}", error.message);
     }
     assert_eq!(game.world.number_like(hut_id, p_level), Some(2.0));
     assert_eq!(game.world.number_like(hut_id, p_wave), Some(1.0));
@@ -2752,6 +2761,7 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
         "перед сбросом должны существовать клубы пара от удара кипятка"
     );
     let p_hut_collapsing = prop(&game, "hut_collapsing");
+    let p_run_over = prop(&game, "run_over");
     game.world.set_number(hut_id, p_hp, 0.0);
     game.step(StepInput::empty());
     assert!(
@@ -2763,17 +2773,22 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
         game.world.number_like(cauldron_id, property::OPACITY),
         Some(0.0)
     );
-    let mut reset_completed = false;
+    let mut reached_defeat = false;
     for _ in 0..240 {
         game.step(StepInput::empty());
-        if !game.world.flag(hut_id, p_hut_collapsing) {
-            reset_completed = true;
+        if game.world.flag(hut_id, p_run_over) {
+            reached_defeat = true;
             break;
         }
     }
     assert!(
-        reset_completed,
-        "сброс дома посреди выливания не завершился после обрушения"
+        reached_defeat,
+        "после обрушения посреди выливания не открылся экран поражения"
+    );
+    game.run_screen_function("restart_run", None, "test");
+    assert!(
+        !game.world.flag(hut_id, p_hut_collapsing),
+        "сброс дома посреди выливания не завершился после кнопки повтора"
     );
     assert!(
         game.world.flag(cauldron_id, p_ready),
@@ -2872,17 +2887,22 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
     game.step(StepInput::empty());
     assert!(game.world.flag(hut_id, p_hut_collapsing));
     assert!(!game.world.flag(cauldron_id, p_cooling));
-    let mut cooling_reset_done = false;
+    let mut cooling_defeat_shown = false;
     for _ in 0..240 {
         game.step(StepInput::empty());
-        if !game.world.flag(hut_id, p_hut_collapsing) {
-            cooling_reset_done = true;
+        if game.world.flag(hut_id, p_run_over) {
+            cooling_defeat_shown = true;
             break;
         }
     }
     assert!(
-        cooling_reset_done,
-        "сброс дома посреди перезарядки не завершился после обрушения"
+        cooling_defeat_shown,
+        "после обрушения посреди перезарядки не открылся экран поражения"
+    );
+    game.run_screen_function("restart_run", None, "test");
+    assert!(
+        !game.world.flag(hut_id, p_hut_collapsing),
+        "сброс дома посреди перезарядки не завершился после кнопки повтора"
     );
     assert!(
         game.world.flag(cauldron_id, p_ready),
@@ -3173,9 +3193,32 @@ fn cauldron_boil_and_pour_sounds_survive_real_engine_calls_across_states() {
         1.0 / 60.0,
     );
     assert!(game.sound_window().mark(s_pour));
+    let p_run_over = prop(&game, "run_over");
     game.world.set_number(hut_id, p_hp, 0.0);
-    let mut boil_after_reset = false;
+    let mut defeat_opened = false;
     for _ in 0..260 {
+        screens::engine_call(
+            &mut queue,
+            &mut mouse,
+            &mut runner,
+            &mut game,
+            &screens,
+            &mut state,
+            viewport,
+            1.0 / 60.0,
+        );
+        if game.world.flag(hut_id, p_run_over) {
+            defeat_opened = true;
+            break;
+        }
+    }
+    assert!(
+        defeat_opened,
+        "после обрушения дома посреди выливания не появился экран поражения"
+    );
+    game.run_screen_function("restart_run", None, "test");
+    let mut boil_after_reset = false;
+    for _ in 0..30 {
         screens::engine_call(
             &mut queue,
             &mut mouse,
@@ -3477,10 +3520,11 @@ fn straw_hut_collapse_animation_sound_wolf_stand_pause_and_reset() {
         1.0 / 60.0,
     );
 
-    // Доводим анимацию до 41-го кадра, проверяем паузу на развалинах, стоящих волков и сброс
+    // Доводим анимацию до 41-го кадра, проверяем паузу на развалинах, стоящих волков, появление экрана поражения и сброс по кнопке «Ещё раз»
+    let p_run_over = prop(&game, "run_over");
     let mut frames_seen = BTreeSet::new();
     let mut hold_ticks = 0usize;
-    let mut reset_done = false;
+    let mut defeat_shown = false;
     let mut prev_wolf_positions: Option<Vec<(u32, [f64; 2])>> = None;
     for _ in 0..240 {
         screens::engine_call(
@@ -3500,8 +3544,8 @@ fn straw_hut_collapse_animation_sound_wolf_stand_pause_and_reset() {
             !game.sound_window().mark(s_collapse),
             "звук hut_collapse не должен повторяться"
         );
-        if !game.world.flag(hut_id, p_hut_collapsing) {
-            reset_done = true;
+        if game.world.flag(hut_id, p_run_over) {
+            defeat_shown = true;
             break;
         }
         assert!(
@@ -3555,8 +3599,8 @@ fn straw_hut_collapse_animation_sound_wolf_stand_pause_and_reset() {
     }
 
     assert!(
-        reset_done,
-        "после паузы на развалинах раунд не перезапустился"
+        defeat_shown,
+        "после паузы на развалинах не появился экран поражения"
     );
     assert!(
         frames_seen.contains(&41) && frames_seen.len() >= 20,
@@ -3565,6 +3609,45 @@ fn straw_hut_collapse_animation_sound_wolf_stand_pause_and_reset() {
     assert!(
         (80..=100).contains(&hold_ticks),
         "пауза на развалинах должна длиться около 1.5 с (90 тиков), вышло {hold_ticks}"
+    );
+
+    let retry_rect = screen_layout(
+        &screens.screens[game_screen_id],
+        game_screen_id,
+        &game.world,
+        &state,
+        viewport,
+    )
+    .into_iter()
+    .find_map(|part| match part {
+        Part::Element(placed) => match placed.element {
+            Element::Button {
+                fill: Fill::Image { image, .. },
+                ..
+            } if image_names[*image] == "defeat_retry_btn" => Some(placed.rect),
+            _ => None,
+        },
+        _ => None,
+    })
+    .expect("кнопка «Ещё раз» не появилась на экране поражения");
+    let rx = retry_rect[0] + retry_rect[2] / 2.0;
+    let ry = retry_rect[1] + retry_rect[3] / 2.0;
+    queue.push_mouse_move(rx, ry);
+    queue.push_mouse_down();
+    queue.push_mouse_up();
+    screens::engine_call(
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &screens,
+        &mut state,
+        viewport,
+        1.0 / 60.0,
+    );
+    assert!(
+        !game.world.flag(hut_id, p_hut_collapsing) && !game.world.flag(hut_id, p_run_over),
+        "кнопка «Ещё раз» не перезапустила раунд"
     );
 
     assert_eq!(
@@ -3609,4 +3692,352 @@ fn straw_hut_collapse_animation_sound_wolf_stand_pause_and_reset() {
     assert_eq!(bars_after.iter().filter(|b| b.object == hut_id).count(), 1);
     assert_eq!(images_after.len(), 1);
     assert_eq!(labels_after.len(), 6);
+}
+
+#[test]
+fn defeat_screen_stats_countup_record_retry_and_upgrades_stub_flow() {
+    let (mut game, screens, warnings, image_names, sound_names) = load_three_pigs_raw();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let game_screen_id = screen_id_by_name(&screens, "game");
+    let upgrades_screen_id = screen_id_by_name(&screens, "upgrades");
+    assert!(
+        !screens.screens[upgrades_screen_id].world_runs,
+        "экран улучшений должен ставить мир на паузу, не уничтожая его"
+    );
+
+    let s_pour = sound_names
+        .iter()
+        .position(|n| n == "cauldron_pour")
+        .expect("звук cauldron_pour не найден");
+
+    let mut state = ScreenState::new(game_screen_id);
+    let mut queue = UiQueue::default();
+    let mut mouse = MouseState::default();
+    let mut runner = Runner::new();
+    let viewport = [1920.0_f32, 1080.0];
+    game.new_game();
+
+    let p_hut = prop(&game, "hut");
+    let p_hp = prop(&game, "hp");
+    let p_coins = prop(&game, "coins");
+    let p_run_coins = prop(&game, "run_coins");
+    let p_run_wolves = prop(&game, "run_wolves");
+    let p_display_coins = prop(&game, "display_run_coins");
+    let p_display_wolves = prop(&game, "display_run_wolves");
+    let p_level = prop(&game, "level");
+    let p_wave = prop(&game, "wave");
+    let p_run_over = prop(&game, "run_over");
+    let p_new_record = prop(&game, "new_record");
+    let p_paused = prop(&game, "paused");
+    let p_cauldron = prop(&game, "cauldron");
+    let p_cauldron_pouring = prop(&game, "cauldron_pouring");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+    let cauldron_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_cauldron))
+        .expect("чугунок не найден");
+
+    let step_frame = |q: &mut UiQueue,
+                      m: &mut MouseState,
+                      r: &mut Runner,
+                      g: &mut Game,
+                      st: &mut ScreenState| {
+        screens::engine_call(q, m, r, g, &screens, st, viewport, 1.0 / 60.0);
+        if let Some(err) = g.code_error() {
+            panic!("ошибка Lua: {}", err.message);
+        }
+    };
+
+    let find_button_rect = |g: &Game, st: &ScreenState, img_name: &str| -> Option<[f32; 4]> {
+        let sid = st.active();
+        screen_layout(&screens.screens[sid], sid, &g.world, st, viewport)
+            .into_iter()
+            .find_map(|part| match part {
+                Part::Element(placed) => match placed.element {
+                    Element::Button {
+                        fill: Fill::Image { image, .. },
+                        ..
+                    } if image_names[*image] == img_name => Some(placed.rect),
+                    _ => None,
+                },
+                _ => None,
+            })
+    };
+
+    let has_panel_image = |g: &Game, st: &ScreenState, img_name: &str| -> bool {
+        let sid = st.active();
+        screen_layout(&screens.screens[sid], sid, &g.world, st, viewport)
+            .into_iter()
+            .any(|part| match part {
+                Part::Element(placed) => match placed.element {
+                    Element::Panel {
+                        fill: PanelFill::Fixed(Fill::Image { image, .. }),
+                        ..
+                    } => image_names[*image] == img_name,
+                    _ => false,
+                },
+                _ => false,
+            })
+    };
+
+    let screen_labels = |g: &Game, st: &ScreenState| -> Vec<String> {
+        let sid = st.active();
+        screen_layout(&screens.screens[sid], sid, &g.world, st, viewport)
+            .into_iter()
+            .filter_map(|part| match part {
+                Part::Element(placed) => match placed.element {
+                    Element::Label { text, .. } => Some(format_text_for(
+                        text,
+                        &g.world,
+                        &g.properties,
+                        placed.object,
+                    )),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    };
+
+    let click_rect = |rect: [f32; 4],
+                      q: &mut UiQueue,
+                      m: &mut MouseState,
+                      r: &mut Runner,
+                      g: &mut Game,
+                      st: &mut ScreenState| {
+        let cx = rect[0] + rect[2] / 2.0;
+        let cy = rect[1] + rect[3] / 2.0;
+        q.push_mouse_move(cx, cy);
+        q.push_mouse_down();
+        q.push_mouse_up();
+        step_frame(q, m, r, g, st);
+    };
+
+    // Забег 1: убиваем нескольких волков и сваливаем дом на волне 1
+    for _ in 0..900 {
+        step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+        if game.world.number_like(hut_id, p_run_wolves).unwrap_or(0.0) >= 2.0 {
+            break;
+        }
+    }
+    let run1_coins = game.world.number_like(hut_id, p_run_coins).unwrap().round() as i64;
+    let run1_wolves = game
+        .world
+        .number_like(hut_id, p_run_wolves)
+        .unwrap()
+        .round() as i64;
+    assert!(
+        run1_coins >= 10,
+        "за первый забег должны накопиться монеты: {run1_coins}"
+    );
+    assert!(
+        run1_wolves >= 2,
+        "за первый забег должны быть убитые волки: {run1_wolves}"
+    );
+    assert_eq!(
+        game.world.number_like(hut_id, p_coins).unwrap().round() as i64,
+        run1_coins,
+        "на первом забеге добыча забега и копилка должны совпадать"
+    );
+    assert!(has_panel_image(&game, &state, "wave_plaque"));
+    assert!(!has_panel_image(&game, &state, "defeat_panel"));
+
+    // Обрушаем домик и ждём ровно до появления экрана поражения
+    game.world.set_number(hut_id, p_hp, 0.0);
+    let mut opened = false;
+    for _ in 0..240 {
+        step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+        if game.world.flag(hut_id, p_run_over) {
+            opened = true;
+            break;
+        }
+        assert!(
+            !has_panel_image(&game, &state, "defeat_panel"),
+            "экран поражения не должен появляться раньше окончания паузы на развалинах"
+        );
+    }
+    assert!(opened, "экран поражения не открылся после развалин");
+
+    // На старте показа окна: боевой HUD скрыт, доска поражения и две кнопки видны, значка «Рекорд!» на 1-м забеге нет
+    assert!(!has_panel_image(&game, &state, "wave_plaque"));
+    assert!(!has_panel_image(&game, &state, "coin_plaque"));
+    assert!(!has_panel_image(&game, &state, "cauldron_btn_cd"));
+    assert!(has_panel_image(&game, &state, "defeat_panel"));
+    assert!(!game.world.flag(hut_id, p_new_record));
+    assert!(!has_panel_image(&game, &state, "defeat_record_badge"));
+    assert!(find_button_rect(&game, &state, "defeat_retry_btn").is_some());
+    assert!(find_button_rect(&game, &state, "defeat_upgrades_btn").is_some());
+
+    // Проверяем набегание чисел за 0.55 с
+    assert_eq!(game.world.number_like(hut_id, p_display_coins), Some(0.0));
+    assert_eq!(game.world.number_like(hut_id, p_display_wolves), Some(0.0));
+    for _ in 0..10 {
+        step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+    }
+    let mid_coins = game.world.number_like(hut_id, p_display_coins).unwrap();
+    assert!(
+        mid_coins > 0.0 && mid_coins < run1_coins as f64,
+        "счётчик монет должен плавно набегать: mid={mid_coins}, target={run1_coins}"
+    );
+    for _ in 0..30 {
+        step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+    }
+    assert_eq!(
+        game.world
+            .number_like(hut_id, p_display_coins)
+            .unwrap()
+            .round() as i64,
+        run1_coins
+    );
+    assert_eq!(
+        game.world
+            .number_like(hut_id, p_display_wolves)
+            .unwrap()
+            .round() as i64,
+        run1_wolves
+    );
+
+    let labels1 = screen_labels(&game, &state);
+    assert!(labels1.iter().any(|t| t == &format!("+{run1_coins}")));
+    assert!(
+        labels1
+            .iter()
+            .any(|t| t == &format!("Всего в копилке: {run1_coins}"))
+    );
+    assert!(labels1.iter().any(|t| t == &format!("{run1_wolves}")));
+    assert!(labels1.iter().any(|t| t.starts_with("Ур. 1 · Волна ")));
+
+    // Escape и Space игнорируются на экране поражения
+    queue.push_key_down("Escape");
+    queue.push_key_up("Escape");
+    queue.push_key_down("Space");
+    queue.push_key_up("Space");
+    step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+    assert!(!game.world.flag(hut_id, p_paused));
+    assert!(!game.world.flag(cauldron_id, p_cauldron_pouring));
+    assert!(!game.sound_window().mark(s_pour));
+
+    // Жмём «ЕЩЁ РАЗ»: монеты в копилке сохраняются, забег начинается заново
+    let retry_rect = find_button_rect(&game, &state, "defeat_retry_btn").unwrap();
+    click_rect(
+        retry_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    assert!(!game.world.flag(hut_id, p_run_over));
+    assert_eq!(
+        game.world.number_like(hut_id, p_coins).unwrap().round() as i64,
+        run1_coins
+    );
+    assert_eq!(game.world.number_like(hut_id, p_run_coins), Some(0.0));
+    assert_eq!(game.world.number_like(hut_id, p_run_wolves), Some(0.0));
+    assert_eq!(game.world.number_like(hut_id, p_hp), Some(100.0));
+    assert!(has_panel_image(&game, &state, "wave_plaque"));
+
+    // Забег 2: продвигаемся дальше (волна 3) и зарабатываем ещё монеты → должен появиться «РЕКОРД!»
+    game.world.set_number(hut_id, p_wave, 3.0);
+    for _ in 0..900 {
+        step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+        if game.world.number_like(hut_id, p_run_wolves).unwrap_or(0.0) >= 1.0 {
+            break;
+        }
+    }
+    let run2_coins = game.world.number_like(hut_id, p_run_coins).unwrap().round() as i64;
+    let total_after_2 = game.world.number_like(hut_id, p_coins).unwrap().round() as i64;
+    assert!(run2_coins > 0);
+    assert_eq!(total_after_2, run1_coins + run2_coins);
+
+    game.world.set_number(hut_id, p_hp, 0.0);
+    for _ in 0..275 {
+        step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+    }
+    assert!(game.world.flag(hut_id, p_run_over));
+    assert!(
+        game.world.flag(hut_id, p_new_record),
+        "побитый результат волны должен выставить new_record"
+    );
+    assert!(has_panel_image(&game, &state, "defeat_record_badge"));
+
+    let labels2 = screen_labels(&game, &state);
+    assert!(labels2.iter().any(|t| t == &format!("+{run2_coins}")));
+    assert!(
+        labels2
+            .iter()
+            .any(|t| t == &format!("Всего в копилке: {total_after_2}"))
+    );
+    assert!(labels2.iter().any(|t| t == "Ур. 1 · Волна 3 / 5"));
+
+    // Жмём «УЛУЧШЕНИЯ»: попадаем на экран-заглушку улучшений с сохранённой копилкой монет
+    let upg_rect = find_button_rect(&game, &state, "defeat_upgrades_btn").unwrap();
+    click_rect(
+        upg_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), upgrades_screen_id);
+    assert!(has_panel_image(&game, &state, "upgrades_header"));
+    assert!(has_panel_image(&game, &state, "upgrades_stub_panel"));
+    assert!(has_panel_image(&game, &state, "coin_plaque"));
+    let upg_labels = screen_labels(&game, &state);
+    assert!(
+        upg_labels.iter().any(|t| t == &format!("{total_after_2}")),
+        "на экране улучшений должна отображаться общая копилка монет: {upg_labels:?}"
+    );
+    let battle_rect = find_button_rect(&game, &state, "upgrades_battle_btn")
+        .expect("кнопка «В бой» не найдена на экране улучшений");
+
+    // Жмём «В БОЙ»: возвращаемся в игру, дом восстановлен, монеты на месте, новый забег идёт
+    click_rect(
+        battle_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), game_screen_id);
+    assert!(!game.world.flag(hut_id, p_run_over));
+    assert!(!game.world.flag(hut_id, p_new_record));
+    assert_eq!(game.world.number_like(hut_id, p_hp), Some(100.0));
+    assert_eq!(game.world.number_like(hut_id, p_level), Some(1.0));
+    assert_eq!(game.world.number_like(hut_id, p_wave), Some(1.0));
+    assert_eq!(
+        game.world.number_like(hut_id, p_coins).unwrap().round() as i64,
+        total_after_2
+    );
+    assert_eq!(game.world.number_like(hut_id, p_run_coins), Some(0.0));
+    assert_eq!(game.world.number_like(hut_id, p_run_wolves), Some(0.0));
+
+    // Забег 3 (граничный случай): проигрываем на волне 1 с 0 монет и 0 волков → рекорда нет, нули без ошибок
+    game.world.set_number(hut_id, p_hp, 0.0);
+    for _ in 0..275 {
+        step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+    }
+    assert!(game.world.flag(hut_id, p_run_over));
+    assert!(
+        !game.world.flag(hut_id, p_new_record),
+        "волна 1 ниже рекорда волны 3"
+    );
+    assert!(!has_panel_image(&game, &state, "defeat_record_badge"));
+    let labels3 = screen_labels(&game, &state);
+    assert!(labels3.iter().any(|t| t == "+0"));
+    assert!(
+        labels3
+            .iter()
+            .any(|t| t == &format!("Всего в копилке: {total_after_2}"))
+    );
+    assert!(labels3.iter().any(|t| t == "0"));
 }
