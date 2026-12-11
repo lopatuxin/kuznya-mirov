@@ -83,6 +83,93 @@ local SPLINTER_FADE_TIME = 0.24
 local MAX_SPLINTERS = 40
 local WOLF_RECOIL_RECOVER_SPEED = 0.65
 
+local BASE_HUT_HP = 100
+
+local TREE_NODES = {
+  { id = 1, key = "center_hut", parent = 0, branch = "center", trophy = false, max_level = 1, costs = { 25 }, x = 0, y = 0, icon = "ico_straw_hut", title = "КРЕПКИЙ ШАЛАШ", desc = "Укрепляет шалаш (+25 прочности) и открывает все четыре ветки" },
+
+  { id = 2, key = "h1_walls", parent = 1, branch = "house", trophy = false, max_level = 3, costs = { 35, 70, 120 }, x = 0, y = -148, icon = "ico_brick_wall", title = "ПЛОТНЫЕ СТЕНЫ", desc = "Повышает прочность дома (+30 за уровень)" },
+  { id = 3, key = "h2_wave_repair", parent = 2, branch = "house", trophy = false, max_level = 3, costs = { 50, 95, 160 }, x = 0, y = -296, icon = "ico_repair_hammer", title = "ПОЧИНКА ПОСЛЕ ВОЛНЫ", desc = "Чинит дом между волнами (+15% прочности за уровень)" },
+  { id = 4, key = "h3_wood_house", parent = 3, branch = "house", trophy = true, max_level = 1, costs = { 220 }, x = 0, y = -456, icon = "ico_wood_house", title = "ДЕРЕВЯННЫЙ ДОМ", desc = "Бревенчатый дом (+120 прочности) и ветка 2-го брата" },
+  { id = 5, key = "h4_door_spikes", parent = 4, branch = "house", trophy = false, max_level = 3, costs = { 140, 230, 350 }, x = 0, y = -616, icon = "ico_door_spikes", title = "ШИПЫ НА ДВЕРИ", desc = "Волки получают ответный урон, когда грызут дверь" },
+  { id = 6, key = "h5_brick_house", parent = 5, branch = "house", trophy = true, max_level = 1, costs = { 480 }, x = 0, y = -776, icon = "ico_brick_house", title = "КИРПИЧНЫЙ ДОМ", desc = "Кирпичный дом (+200 прочности) и ветка 3-го брата" },
+  { id = 7, key = "h6_battle_repair", parent = 6, branch = "house", trophy = false, max_level = 2, costs = { 320, 520 }, x = 0, y = -936, icon = "ico_battle_repair", title = "ПОЧИНКА В БОЮ", desc = "Дом постепенно латает себя прямо во время волны" },
+  { id = 8, key = "h7_stone_fort", parent = 7, branch = "house", trophy = true, max_level = 1, costs = { 900 }, x = 0, y = -1096, icon = "ico_stone_fort", title = "КАМЕННАЯ КРЕПОСТЬ", desc = "Финальная крепость (+350 прочности и крепкие ворота)" },
+
+  { id = 9, key = "t1_stakes", parent = 2, branch = "house", trophy = false, max_level = 3, costs = { 55, 110, 185 }, x = -155, y = -168, icon = "ico_stakes", title = "КОЛЬЯ У ДВЕРИ", desc = "Ряд кольев перед стеной ранит подходящих волков" },
+  { id = 10, key = "t2_trap", parent = 9, branch = "house", trophy = false, max_level = 3, costs = { 120, 210, 330 }, x = -310, y = -188, icon = "ico_bear_trap", title = "МЕДВЕЖИЙ КАПКАН", desc = "Капкан под котлом хватает и держит сильных волков" },
+
+  { id = 11, key = "p2_1_club", parent = 4, branch = "house", trophy = false, max_level = 3, costs = { 140, 230, 340 }, x = 168, y = -456, icon = "ico_club", title = "УВЕСИСТАЯ ДУБИНА", desc = "Усиливает удар 2-го брата и отталкивает волков под котёл" },
+  { id = 12, key = "p2_2_cleave", parent = 11, branch = "house", trophy = false, max_level = 2, costs = { 210, 360 }, x = 324, y = -536, icon = "ico_cleave", title = "ШИРОКИЙ ЗАМАХ", desc = "Взмах 2-го брата задевает сразу 2–3 волков у порога" },
+  { id = 13, key = "p2_3_stun", parent = 11, branch = "house", trophy = false, max_level = 2, costs = { 200, 340 }, x = 324, y = -376, icon = "ico_stun", title = "ОГЛУШЕНИЕ", desc = "Удары ненадолго оглушают волков и сбивают укусы" },
+  { id = 14, key = "p2_4_hammer", parent = 12, branch = "house", trophy = true, max_level = 1, costs = { 520 }, x = 492, y = -536, icon = "ico_smith_hammer", title = "КУЗНЕЧНЫЙ МОЛОТ", desc = "Тяжёлый молот: каждый 3-й удар пускает ударную волну" },
+
+  { id = 15, key = "p3_1_bricks", parent = 6, branch = "house", trophy = false, max_level = 3, costs = { 260, 410, 600 }, x = -168, y = -776, icon = "ico_heavy_bricks", title = "ТЯЖЁЛЫЕ КИРПИЧИ", desc = "Повышает урон кирпичей 3-го брата и радиус осколков" },
+  { id = 16, key = "p3_2_fast_throw", parent = 15, branch = "house", trophy = false, max_level = 3, costs = { 310, 480, 690 }, x = -324, y = -776, icon = "ico_fast_throw", title = "БЫСТРАЯ ПОДАЧА", desc = "Ускоряет броски кирпичей с балкона" },
+  { id = 17, key = "p3_3_cannon", parent = 16, branch = "house", trophy = true, max_level = 1, costs = { 780 }, x = -488, y = -776, icon = "ico_cannon", title = "ПОРОХОВАЯ ПУШКА", desc = "Пушка на балконе: тяжёлое ядро пробивает громил и таран" },
+  { id = 18, key = "p3_4_shells", parent = 17, branch = "house", trophy = false, max_level = 2, costs = { 560, 860 }, x = -652, y = -776, icon = "ico_explosive_shell", title = "РАЗРЫВНЫЕ ЯДРА", desc = "Ядра пушки взрываются по площади и накрывают стаю" },
+
+  { id = 19, key = "k1_boil", parent = 1, branch = "cauldron", trophy = false, max_level = 3, costs = { 35, 70, 125 }, x = -150, y = 0, icon = "ico_boil", title = "КРУТОЙ КИПЯТОК", desc = "Повышает урон кипятка из котла (+2 за уровень)" },
+  { id = 20, key = "k2_hearth", parent = 19, branch = "cauldron", trophy = false, max_level = 3, costs = { 50, 95, 165 }, x = -300, y = 0, icon = "ico_hearth", title = "ЖАРКИЙ ОЧАГ", desc = "Быстрее греет котёл (-1 с перезарядки за уровень)" },
+  { id = 21, key = "k3_splash", parent = 20, branch = "cauldron", trophy = false, max_level = 2, costs = { 95, 175 }, x = -450, y = 0, icon = "ico_splash", title = "ШИРОКИЙ РАЗЛИВ", desc = "Расширяет зону обливания котлом перед дверью" },
+  { id = 22, key = "k4_tar", parent = 21, branch = "cauldron", trophy = true, max_level = 1, costs = { 240 }, x = -608, y = 0, icon = "ico_tar", title = "КИПЯЩАЯ СМОЛА", desc = "Горячая смола вместо кипятка: сильнее урон по стае" },
+  { id = 23, key = "k5_crowd_heat", parent = 22, branch = "cauldron", trophy = false, max_level = 2, costs = { 260, 430 }, x = -768, y = 0, icon = "ico_crowd_heat", title = "ЖАР ТОЛПЫ", desc = "Каждый волк, убитый котлом, ускоряет следующий нагрев" },
+  { id = 24, key = "k6_siege_cauldron", parent = 23, branch = "cauldron", trophy = true, max_level = 1, costs = { 720 }, x = -932, y = 0, icon = "ico_siege_cauldron", title = "ОСАДНЫЙ КОТЁЛ", desc = "Огромная чаша с паровой волной и широким разливом" },
+
+  { id = 25, key = "p1_1_stones", parent = 1, branch = "slingshot", trophy = false, max_level = 3, costs = { 35, 75, 130 }, x = 150, y = 0, icon = "ico_stones", title = "УВЕСИСТЫЕ КАМНИ", desc = "Повышает урон камней из рогатки (+1 за уровень)" },
+  { id = 26, key = "p1_2_band", parent = 25, branch = "slingshot", trophy = false, max_level = 3, costs = { 50, 95, 165 }, x = 296, y = -82, icon = "ico_slingshot", title = "ТУГАЯ РЕЗИНКА", desc = "Ускоряет стрельбу поросёнка из рогатки" },
+  { id = 27, key = "p1_3_push", parent = 25, branch = "slingshot", trophy = false, max_level = 2, costs = { 70, 140 }, x = 296, y = 82, icon = "ico_pushback", title = "ТОЛЧОК НАЗАД", desc = "Камни сильнее отталкивают передних волков под котёл" },
+  { id = 28, key = "p1_4_bounce", parent = 26, branch = "slingshot", trophy = false, max_level = 2, costs = { 130, 230 }, x = 452, y = -82, icon = "ico_bounce", title = "ОТСКОК КАМНЯ", desc = "Камень отскакивает в ближайшего соседнего волка" },
+  { id = 29, key = "p1_5_fan", parent = 28, branch = "slingshot", trophy = true, max_level = 1, costs = { 420 }, x = 616, y = -82, icon = "ico_fan_volley", title = "ВЕЕРНЫЙ ЗАЛП", desc = "Рогатка выпускает сразу три камня веером по разным целям" },
+
+  { id = 30, key = "e1_piggy", parent = 1, branch = "loot", trophy = false, max_level = 3, costs = { 40, 85, 150 }, x = 0, y = 146, icon = "ico_piggy_bank", title = "СВИНЬЯ-КОПИЛКА", desc = "Увеличивает добычу монет с каждого волка (+25% за уровень)" },
+  { id = 31, key = "e2_wall_rush", parent = 30, branch = "loot", trophy = false, max_level = 3, costs = { 65, 125, 210 }, x = -146, y = 266, icon = "ico_wall_rush", title = "АЗАРТ У СТЕНЫ", desc = "Повышает бонус монет за удар котлом по толпе у стены" },
+  { id = 32, key = "e3_generous_boss", parent = 30, branch = "loot", trophy = false, max_level = 3, costs = { 85, 160, 265 }, x = 146, y = 266, icon = "ico_boss_loot", title = "ЩЕДРЫЙ ВОЖАК", desc = "Больше монет с сильных волков и вожаков уровней" },
+}
+
+local upgrade_levels = {}
+for i = 1, #TREE_NODES do
+  upgrade_levels[TREE_NODES[i].key] = 0
+end
+
+local function upg(key)
+  return upgrade_levels[key] or 0
+end
+
+local function effective_hut_max_hp()
+  return BASE_HUT_HP
+    + upg("center_hut") * 25
+    + upg("h1_walls") * 30
+    + upg("h3_wood_house") * 120
+    + upg("h5_brick_house") * 200
+    + upg("h7_stone_fort") * 350
+end
+
+local function effective_cauldron_cooldown()
+  return math.max(2.5, CAULDRON_COOLDOWN - upg("k2_hearth") * 1.0)
+end
+
+local function effective_cauldron_damage()
+  return CAULDRON_DAMAGE + upg("k1_boil") * 2 + upg("k4_tar") * 3 + upg("k6_siege_cauldron") * 5
+end
+
+local function effective_stone_damage()
+  return STONE_DAMAGE + upg("p1_1_stones")
+end
+
+local function effective_pig_cooldown()
+  return math.max(0.05, PIG_COOLDOWN - upg("p1_2_band") * 0.05)
+end
+
+local function effective_pig_shoot_fps()
+  return PIG_SHOOT_FPS * (1 + upg("p1_2_band") * 0.18)
+end
+
+local function find_tree_ui()
+  local list = find({ has = { "tree_ui" } })
+  return list[1]
+end
+
 local function find_hut()
   local list = find({ has = { "hut" } })
   return list[1]
@@ -155,14 +242,15 @@ local function reset_cauldron()
   if c == nil then
     return
   end
+  local cd_max = effective_cauldron_cooldown()
   c.opacity = 1
   c.cauldron_ready = true
   c.cauldron_pouring = false
   c.cauldron_cooling = false
   c.cauldron_cd = 0
-  c.cauldron_cd_max = CAULDRON_COOLDOWN
+  c.cauldron_cd_max = cd_max
   c.cauldron_cd_sec = 0
-  c.cauldron_charge = CAULDRON_COOLDOWN
+  c.cauldron_charge = cd_max
   c.pour_time = 0
   c.pour_hit_done = 0
   c.steam_timer = 0.15
@@ -315,11 +403,12 @@ end
 local function incoming_damage_by_wolf()
   local stones = find({ has = { "stone" } })
   local dmg = {}
+  local stone_dmg = effective_stone_damage()
   for i = 1, #stones do
     local wid = stones[i].target_wolf_id
     if wid ~= nil and wid > 0 then
       local key = math.floor(wid + 0.5)
-      dmg[key] = (dmg[key] or 0) + STONE_DAMAGE
+      dmg[key] = (dmg[key] or 0) + stone_dmg
     end
   end
   return dmg
@@ -365,7 +454,10 @@ local function wave_wolf_hp(level)
 end
 
 local function wave_wolf_reward(level)
-  return WOLF_BASE_REWARD + (level - 1) * WOLF_REWARD_PER_LEVEL
+  local base = WOLF_BASE_REWARD + (level - 1) * WOLF_REWARD_PER_LEVEL
+  local piggy = upg("e1_piggy")
+  local boss_bonus = (level >= 2) and (upg("e3_generous_boss") * 3) or 0
+  return math.floor(base * (1 + piggy * 0.25) + boss_bonus + 0.5)
 end
 
 local function wave_spawn_interval(level, wave)
@@ -613,11 +705,353 @@ local function tick_defeat_countup(hut)
   end
 end
 
+local function sync_levels_from_world()
+  for i = 1, #TREE_NODES do
+    upgrade_levels[TREE_NODES[i].key] = 0
+  end
+  local nodes = find({ has = { "tree_node" } })
+  for i = 1, #nodes do
+    local n = nodes[i]
+    local idx = math.floor((n.node_id or 0) + 0.5)
+    local def = TREE_NODES[idx]
+    if def ~= nil then
+      upgrade_levels[def.key] = math.floor((n.node_level or 0) + 0.5)
+    end
+  end
+end
+
+local function node_level_by_id(idx)
+  local def = TREE_NODES[idx]
+  if def == nil then
+    return 0
+  end
+  return upg(def.key)
+end
+
+local function is_node_visible(idx)
+  local def = TREE_NODES[idx]
+  if def == nil then
+    return false
+  end
+  if def.parent == 0 then
+    return true
+  end
+  return node_level_by_id(def.parent) >= 1
+end
+
+local function node_coin_cost(def, level)
+  if level >= def.max_level then
+    return 0
+  end
+  return def.costs[level + 1] or def.costs[#def.costs]
+end
+
+local function node_fang_cost(def, level)
+  if level >= def.max_level or not def.trophy then
+    return 0
+  end
+  return 1
+end
+
+local function can_buy_node(def, level, coins, fangs)
+  if level >= def.max_level then
+    return false
+  end
+  return coins >= node_coin_cost(def, level) and fangs >= node_fang_cost(def, level)
+end
+
+local BRANCH_FRAMES = {
+  center = {
+    ready = "node_frame_center_ready",
+    bought = "node_frame_center_ready",
+    max = "node_frame_center_max",
+  },
+  house = {
+    ready = "node_frame_house_ready",
+    bought = "node_frame_house_bought",
+    max = "node_frame_house_max",
+  },
+  cauldron = {
+    ready = "node_frame_cauldron_ready",
+    bought = "node_frame_cauldron_bought",
+    max = "node_frame_cauldron_max",
+  },
+  slingshot = {
+    ready = "node_frame_slingshot_ready",
+    bought = "node_frame_slingshot_bought",
+    max = "node_frame_slingshot_max",
+  },
+  loot = {
+    ready = "node_frame_loot_ready",
+    bought = "node_frame_loot_bought",
+    max = "node_frame_loot_max",
+  },
+}
+
+local function compute_node_frame(def, level, can_buy)
+  if def.trophy then
+    if level >= def.max_level then
+      return "node_shield_max"
+    end
+    if can_buy then
+      return "node_shield_ready"
+    end
+    return "node_shield_locked"
+  end
+  local frames = BRANCH_FRAMES[def.branch] or BRANCH_FRAMES.house
+  if level >= def.max_level then
+    return frames.max
+  end
+  if level > 0 then
+    return can_buy and frames.ready or frames.bought
+  end
+  if can_buy then
+    return frames.ready
+  end
+  return "node_frame_locked"
+end
+
+local function compute_node_halo(def, selected)
+  if not selected then
+    return ""
+  end
+  return def.trophy and "tree_halo_shield" or "tree_halo_circle"
+end
+
+local function update_tree_detail_card(hut, ui)
+  if hut == nil or ui == nil then
+    return
+  end
+  local sel_idx = math.floor((ui.sel_index or 1) + 0.5)
+  if TREE_NODES[sel_idx] == nil or not is_node_visible(sel_idx) then
+    sel_idx = 1
+    ui.sel_index = 1
+  end
+  local def = TREE_NODES[sel_idx]
+  local lvl = upg(def.key)
+  local coins = math.floor((hut.coins or 0) + 0.5)
+  local fangs = math.floor((hut.fangs or 0) + 0.5)
+  local maxed = lvl >= def.max_level
+  local can_buy = can_buy_node(def, lvl, coins, fangs)
+  local coin_cost = node_coin_cost(def, lvl)
+  local fang_cost = node_fang_cost(def, lvl)
+
+  ui.sel_frame = compute_node_frame(def, lvl, can_buy)
+  ui.sel_icon = def.icon
+  ui.sel_title = def.title
+  ui.sel_desc = def.desc
+  ui.sel_level_text = maxed and "МАКС." or string.format("%d / %d", lvl, def.max_level)
+  ui.sel_coin_cost = string.format("%d", coin_cost)
+  ui.sel_fang_cost = string.format("%d", fang_cost)
+  ui.sel_maxed = maxed
+  ui.sel_can_buy = (not maxed) and can_buy
+  ui.sel_cant_buy = (not maxed) and (not can_buy)
+  ui.sel_cost_trophy = (not maxed) and (fang_cost > 0)
+  ui.sel_cost_coins_only = (not maxed) and (fang_cost == 0)
+end
+
+local function update_fang_plaque_visibility(hut)
+  if hut == nil then
+    return
+  end
+  local fangs = math.floor((hut.fangs or 0) + 0.5)
+  local show = fangs >= 1
+  if not show then
+    for i = 1, #TREE_NODES do
+      if TREE_NODES[i].trophy and is_node_visible(i) then
+        show = true
+        break
+      end
+    end
+  end
+  hut.show_fangs = show
+end
+
+local function refresh_tree_objects(hut, ui)
+  local coins = math.floor((hut.coins or 0) + 0.5)
+  local fangs = math.floor((hut.fangs or 0) + 0.5)
+  local sel_idx = ui ~= nil and math.floor((ui.sel_index or 1) + 0.5) or 1
+  if TREE_NODES[sel_idx] == nil or not is_node_visible(sel_idx) then
+    sel_idx = 1
+    if ui ~= nil then
+      ui.sel_index = 1
+    end
+  end
+
+  local nodes = find({ has = { "tree_node" } })
+  for i = 1, #nodes do
+    local n = nodes[i]
+    local idx = math.floor((n.node_id or 0) + 0.5)
+    local def = TREE_NODES[idx]
+    if def ~= nil then
+      local lvl = upg(def.key)
+      local vis = is_node_visible(idx)
+      local can_buy = vis and can_buy_node(def, lvl, coins, fangs)
+      n.node_level = lvl
+      n.node_visible = vis
+      n.node_frame = compute_node_frame(def, lvl, can_buy)
+      n.node_halo = compute_node_halo(def, idx == sel_idx)
+      n.node_icon = def.icon
+      n.node_level_text = string.format("%d/%d", lvl, def.max_level)
+    end
+  end
+
+  local links = find({ has = { "tree_link" } })
+  for i = 1, #links do
+    local l = links[i]
+    local child_idx = math.floor((l.link_child_id or 0) + 0.5)
+    if TREE_NODES[child_idx] ~= nil then
+      l.link_visible = is_node_visible(child_idx)
+      l.link_dashed = node_level_by_id(child_idx) == 0
+    end
+  end
+
+  update_fang_plaque_visibility(hut)
+  update_tree_detail_card(hut, ui)
+end
+
+local function ensure_tree_objects(hut, ui)
+  sync_levels_from_world()
+  local existing = find({ has = { "tree_node" } })
+  if #existing > 0 then
+    refresh_tree_objects(hut, ui)
+    return
+  end
+
+  local coins = math.floor((hut.coins or 0) + 0.5)
+  local fangs = math.floor((hut.fangs or 0) + 0.5)
+  local sel_idx = ui ~= nil and math.floor((ui.sel_index or 1) + 0.5) or 1
+  if TREE_NODES[sel_idx] == nil or not is_node_visible(sel_idx) then
+    sel_idx = 1
+    if ui ~= nil then
+      ui.sel_index = 1
+    end
+  end
+
+  for i = 1, #TREE_NODES do
+    local def = TREE_NODES[i]
+    if def.parent > 0 then
+      local p = TREE_NODES[def.parent]
+      local vis = is_node_visible(i)
+      local lvl = upg(def.key)
+      create({
+        name = "связь_" .. def.key,
+        tree_link = true,
+        link_child_id = i,
+        link_visible = vis,
+        link_dashed = lvl == 0,
+        from_x = p.x,
+        from_y = p.y,
+        to_x = def.x,
+        to_y = def.y,
+      })
+    end
+  end
+
+  for i = 1, #TREE_NODES do
+    local def = TREE_NODES[i]
+    local lvl = upg(def.key)
+    local vis = is_node_visible(i)
+    local can_buy = vis and can_buy_node(def, lvl, coins, fangs)
+    create({
+      name = "узел_" .. def.key,
+      tree_node = true,
+      node_id = i,
+      node_x = def.x,
+      node_y = def.y,
+      node_level = lvl,
+      node_visible = vis,
+      node_halo = compute_node_halo(def, i == sel_idx),
+      node_frame = compute_node_frame(def, lvl, can_buy),
+      node_icon = def.icon,
+      node_level_text = string.format("%d/%d", lvl, def.max_level),
+    })
+  end
+
+  update_fang_plaque_visibility(hut)
+  update_tree_detail_card(hut, ui)
+end
+
+local function try_buy_node(idx)
+  local hut = find_hut()
+  local ui = find_tree_ui()
+  if hut == nil or ui == nil then
+    return
+  end
+  sync_levels_from_world()
+  local def = TREE_NODES[idx]
+  if def == nil or not is_node_visible(idx) then
+    return
+  end
+  local lvl = upg(def.key)
+  local coins = math.floor((hut.coins or 0) + 0.5)
+  local fangs = math.floor((hut.fangs or 0) + 0.5)
+  if not can_buy_node(def, lvl, coins, fangs) then
+    return
+  end
+
+  local coin_cost = node_coin_cost(def, lvl)
+  local fang_cost = node_fang_cost(def, lvl)
+  hut.coins = coins - coin_cost
+  hut.fangs = fangs - fang_cost
+  upgrade_levels[def.key] = lvl + 1
+
+  local new_max_hp = effective_hut_max_hp()
+  if new_max_hp > hut.max_hp then
+    hut.max_hp = new_max_hp
+  end
+
+  play_sound("upgrade_buy")
+  refresh_tree_objects(hut, ui)
+end
+
+function on_enter_upgrades()
+  local hut = find_hut()
+  local ui = find_tree_ui()
+  if hut == nil or ui == nil then
+    return
+  end
+  ensure_tree_objects(hut, ui)
+end
+
+function click_tree_node(node)
+  if node == nil or not node.node_visible then
+    return
+  end
+  local hut = find_hut()
+  local ui = find_tree_ui()
+  if hut == nil or ui == nil then
+    return
+  end
+  sync_levels_from_world()
+  local idx = math.floor((node.node_id or 0) + 0.5)
+  if TREE_NODES[idx] == nil or not is_node_visible(idx) then
+    return
+  end
+  local current = math.floor((ui.sel_index or 1) + 0.5)
+  if current == idx then
+    try_buy_node(idx)
+  else
+    ui.sel_index = idx
+    refresh_tree_objects(hut, ui)
+  end
+end
+
+function buy_selected_upgrade()
+  local ui = find_tree_ui()
+  if ui == nil then
+    return
+  end
+  local idx = math.floor((ui.sel_index or 1) + 0.5)
+  try_buy_node(idx)
+end
+
 function restart_run()
   local hut = find_hut()
   if hut == nil then
     return
   end
+  sync_levels_from_world()
   clear_battlefield()
   hut.hut_collapsing = false
   hut.run_over = false
@@ -626,12 +1060,14 @@ function restart_run()
   hut.time_scale = 1
   hut.collapse_time = 0
   hut.defeat_anim_time = 0
+  hut.regen_accum = 0
   hut.run_coins = 0
   hut.run_wolves = 0
   hut.display_run_coins = 0
   hut.display_run_wolves = 0
   hut.anim_frame = 0
   hut.image = "straw_hut"
+  hut.max_hp = effective_hut_max_hp()
   hut.hp = hut.max_hp
   sync_hut_hp_band(hut)
   set_hut_parts_visible(true)
@@ -640,6 +1076,7 @@ function restart_run()
 end
 
 function on_enter_game()
+  sync_levels_from_world()
   local hut = find_hut()
   if hut ~= nil and hut.run_over then
     restart_run()
@@ -648,6 +1085,7 @@ end
 
 function tick_hut(hut)
   if hut.level < 1 then
+    sync_levels_from_world()
     start_wave(hut, 1, 1)
   end
 
@@ -674,16 +1112,38 @@ function tick_hut(hut)
     start_hut_collapse(hut)
     return
   end
+
+  local battle_regen = upg("h6_battle_repair")
+  if battle_regen > 0 and hut.hp < hut.max_hp then
+    hut.regen_accum = (hut.regen_accum or 0) + battle_regen * 2.0 * DT
+    if hut.regen_accum >= 1.0 then
+      local heal = math.floor(hut.regen_accum)
+      hut.regen_accum = hut.regen_accum - heal
+      hut.hp = math.min(hut.max_hp, hut.hp + heal)
+    end
+  end
   sync_hut_hp_band(hut)
 
   if hut.wave_pause > 0 then
     hut.wave_pause = hut.wave_pause - DT
     if hut.wave_pause <= 0 then
       if hut.wave < hut.waves_total then
+        local repair_lvl = upg("h2_wave_repair")
+        if repair_lvl > 0 and hut.hp < hut.max_hp then
+          local heal = math.floor(hut.max_hp * 0.15 * repair_lvl + 0.5)
+          hut.hp = math.min(hut.max_hp, hut.hp + heal)
+          sync_hut_hp_band(hut)
+        end
         start_wave(hut, hut.level, hut.wave + 1)
       else
+        local cleared = math.floor(hut.level + 0.5)
+        if cleared >= 1 and cleared <= 8 and cleared > math.floor((hut.highest_cleared_level or 0) + 0.5) then
+          hut.highest_cleared_level = cleared
+          hut.fangs = math.floor((hut.fangs or 0) + 0.5) + 1
+        end
         clear_battlefield()
         reset_cauldron()
+        hut.max_hp = effective_hut_max_hp()
         hut.hp = hut.max_hp
         sync_hut_hp_band(hut)
         start_wave(hut, hut.level + 1, 1)
@@ -807,6 +1267,15 @@ function tick_wolf(wolf)
         spawn_splinters(wolf)
         sync_hut_hp_band(hut)
         play_sound("hut_hit")
+        local spikes = upg("h4_door_spikes")
+        if spikes > 0 and wolf.hp > 0 then
+          wolf.hp = wolf.hp - spikes
+          wolf.show_bar = true
+          wolf.hit_flash = 0.10
+          if wolf.hp <= 0 then
+            kill_wolf(wolf)
+          end
+        end
         if hut.hp <= 0 then
           start_hut_collapse(hut)
         end
@@ -862,7 +1331,9 @@ function tick_wolf_shadow(shadow)
   shadow.position.y = owner.position.y + 0.45
 end
 
-local function launch_stone(target_wolf)
+local function launch_stone(target_wolf, sx, sy, bounces)
+  local ox = sx or LAUNCH_X
+  local oy = sy or LAUNCH_Y
   local tx = 22.0
   local ty = 9.5
   local wid = 0
@@ -871,26 +1342,68 @@ local function launch_stone(target_wolf)
     ty = target_wolf.position.y - 0.55
     wid = target_wolf.wolf_id
   end
-  local dx = tx - LAUNCH_X
-  local dy = ty - LAUNCH_Y
+  local dx = tx - ox
+  local dy = ty - oy
   local dist = math.sqrt(dx * dx + dy * dy)
   local dur = math.max(0.20, dist / STONE_SPEED)
 
   create({
     name = "камень",
-    position = { LAUNCH_X - STONE_SIZE / 2, LAUNCH_Y - STONE_SIZE / 2 },
+    position = { ox - STONE_SIZE / 2, oy - STONE_SIZE / 2 },
     size = { STONE_SIZE, STONE_SIZE },
     image = "stone",
     layer = LAYER_STONE,
     stone = true,
     target_wolf_id = wid,
-    start_x = LAUNCH_X,
-    start_y = LAUNCH_Y,
+    bounces_left = bounces or upg("p1_4_bounce"),
+    start_x = ox,
+    start_y = oy,
     target_x = tx,
     target_y = ty,
     flight_t = 0,
     flight_dur = dur,
   })
+end
+
+local function find_bounce_target(origin_x, origin_y, exclude_id)
+  local wolves = find({ has = { "wolf" } })
+  local best = nil
+  local best_d2 = 1e9
+  for i = 1, #wolves do
+    local w = wolves[i]
+    if w.hp > 0 and w.wolf_id ~= exclude_id and w.position.x < 35.5 then
+      local dx = w.position.x - origin_x
+      local dy = w.position.y - origin_y
+      local d2 = dx * dx + dy * dy
+      if d2 < best_d2 then
+        best_d2 = d2
+        best = w
+      end
+    end
+  end
+  return best
+end
+
+local function launch_pig_volley(primary_target)
+  launch_stone(primary_target)
+  if upg("p1_5_fan") <= 0 then
+    return
+  end
+  local primary_id = primary_target ~= nil and primary_target.wolf_id or 0
+  local wolves = find({ has = { "wolf" } })
+  local extras = {}
+  for i = 1, #wolves do
+    local w = wolves[i]
+    if w.hp > 0 and w.wolf_id ~= primary_id and w.position.x < 35.2 then
+      extras[#extras + 1] = w
+    end
+  end
+  table.sort(extras, function(a, b)
+    return a.position.x < b.position.x
+  end)
+  for i = 1, math.min(2, #extras) do
+    launch_stone(extras[i])
+  end
 end
 
 function tick_pig(pig)
@@ -916,16 +1429,17 @@ function tick_pig(pig)
     return
   end
 
-  local total = PIG_SHOOT_FRAMES / PIG_SHOOT_FPS
+  local shoot_fps = effective_pig_shoot_fps()
+  local total = PIG_SHOOT_FRAMES / shoot_fps
   pig.anim_time = pig.anim_time + DT
   if pig.anim_time >= total then
     pig.anim_time = -1
     pig.anim_frame = 0
-    pig.shoot_cooldown = PIG_COOLDOWN
+    pig.shoot_cooldown = effective_pig_cooldown()
     return
   end
 
-  local frame = math.floor(pig.anim_time * PIG_SHOOT_FPS)
+  local frame = math.floor(pig.anim_time * shoot_fps)
   if frame >= PIG_SHOOT_FRAMES then
     frame = PIG_SHOOT_FRAMES - 1
   end
@@ -943,7 +1457,7 @@ function tick_pig(pig)
     local target = pick_pig_target(pig)
     if target ~= nil then
       pig.target_wolf_id = target.wolf_id
-      launch_stone(target)
+      launch_pig_volley(target)
       play_sound("slingshot_shoot")
     end
   end
@@ -962,17 +1476,28 @@ function tick_stone(st)
     local hut = find_hut()
     local collapsing = hut ~= nil and hut.hut_collapsing
     if not collapsing and target ~= nil and target.hp > 0 then
-      target.hp = target.hp - STONE_DAMAGE
+      target.hp = target.hp - effective_stone_damage()
       target.show_bar = true
       target.hit_flash = 0.12
       play_sound("wolf_hit")
+      local push_lvl = upg("p1_3_push")
       if target.attacking then
-        target.position.x = target.position.x + 0.08
+        target.position.x = target.position.x + 0.08 + push_lvl * 0.08
       else
-        target.position.x = target.position.x + 0.22
+        target.position.x = target.position.x + 0.22 + push_lvl * 0.16
       end
+      local bounces = math.floor((st.bounces_left or 0) + 0.5)
+      local hit_id = target.wolf_id
+      local hit_x = st.target_x
+      local hit_y = st.target_y
       if target.hp <= 0 then
         kill_wolf(target)
+      end
+      if bounces > 0 then
+        local next_w = find_bounce_target(hit_x, hit_y, hit_id)
+        if next_w ~= nil then
+          launch_stone(next_w, hit_x, hit_y, bounces - 1)
+        end
       end
     end
     delete(st)
@@ -1057,18 +1582,23 @@ local function spawn_bonus_popup(cx, cy, coins)
   })
 end
 
-local function apply_cauldron_hit()
+local function apply_cauldron_hit(cauldron)
   local hut = find_hut()
   local wolves = find({ has = { "wolf" } })
   local hit_wolves = {}
   local base_sum = 0
+  local splash_lvl = upg("k3_splash")
+  local siege_lvl = upg("k6_siege_cauldron")
+  local max_x = CAULDRON_HIT_MAX_X + splash_lvl * 1.2 + siege_lvl * 1.6
+  local min_y = CAULDRON_HIT_MIN_Y - splash_lvl * 0.5 - siege_lvl * 0.6
+  local max_y = CAULDRON_HIT_MAX_Y + splash_lvl * 0.6 + siege_lvl * 0.8
 
   for i = 1, #wolves do
     local w = wolves[i]
     if w.hp > 0
-      and w.position.x <= CAULDRON_HIT_MAX_X
-      and w.position.y >= CAULDRON_HIT_MIN_Y
-      and w.position.y <= CAULDRON_HIT_MAX_Y
+      and w.position.x <= max_x
+      and w.position.y >= min_y
+      and w.position.y <= max_y
     then
       hit_wolves[#hit_wolves + 1] = w
       base_sum = base_sum + (w.reward or WOLF_BASE_REWARD)
@@ -1076,18 +1606,21 @@ local function apply_cauldron_hit()
   end
 
   local hit_count = #hit_wolves
+  local kill_count = 0
   local sum_x = 0
   local sum_y = 0
+  local dmg = effective_cauldron_damage()
   for i = 1, hit_count do
     local w = hit_wolves[i]
     sum_x = sum_x + w.position.x + 0.65
     sum_y = sum_y + w.position.y - 1.1
-    w.hp = w.hp - CAULDRON_DAMAGE
+    w.hp = w.hp - dmg
     w.show_bar = true
     w.hit_flash = 0.22
     spawn_steam_puff(w.position.x + 0.6, w.position.y - 0.5, 0.85, 1.35, 0.78, 0.85)
     if w.hp <= 0 then
       kill_wolf(w)
+      kill_count = kill_count + 1
     else
       if w.attacking then
         w.position.x = w.position.x + 0.55
@@ -1097,8 +1630,16 @@ local function apply_cauldron_hit()
     end
   end
 
+  if cauldron ~= nil and kill_count > 0 then
+    local heat_lvl = upg("k5_crowd_heat")
+    if heat_lvl > 0 then
+      cauldron.cauldron_cd_max = math.max(2.0, effective_cauldron_cooldown() - kill_count * 0.5 * heat_lvl)
+    end
+  end
+
   if hit_count >= 2 and hut ~= nil then
-    local extra_coins = math.floor(base_sum * 0.5 * (hit_count - 1) + 0.5)
+    local rate = 0.5 + upg("e2_wall_rush") * 0.25
+    local extra_coins = math.floor(base_sum * rate * (hit_count - 1) + 0.5)
     if extra_coins > 0 then
       hut.coins = hut.coins + extra_coins
       hut.run_coins = hut.run_coins + extra_coins
@@ -1172,17 +1713,19 @@ function tick_cauldron(c)
 
     if c.pour_time >= CAULDRON_IMPACT_TIME and c.pour_hit_done == 0 then
       c.pour_hit_done = 1
-      apply_cauldron_hit()
+      c.cauldron_cd_max = effective_cauldron_cooldown()
+      apply_cauldron_hit(c)
     end
 
     if c.pour_time >= CAULDRON_POUR_DUR then
+      local cd_next = c.cauldron_cd_max > 0 and c.cauldron_cd_max or effective_cauldron_cooldown()
       c.cauldron_pouring = false
       c.cauldron_cooling = true
       c.image = "cauldron_empty"
       c.anim_frame = 0
-      c.cauldron_cd = CAULDRON_COOLDOWN
-      c.cauldron_cd_max = CAULDRON_COOLDOWN
-      c.cauldron_cd_sec = math.ceil(CAULDRON_COOLDOWN)
+      c.cauldron_cd = cd_next
+      c.cauldron_cd_max = cd_next
+      c.cauldron_cd_sec = math.ceil(cd_next)
       c.cauldron_charge = 0
       c.steam_timer = 0.5
       if boil ~= nil then

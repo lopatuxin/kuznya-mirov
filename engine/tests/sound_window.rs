@@ -533,3 +533,141 @@ fn a_real_queued_switch_writes_the_new_screens_music_in_the_same_call() {
         "у pause нет музыки — в окне должна быть тишина, а не музыка покинутого game"
     );
 }
+
+#[test]
+fn ui_button_play_sound_survives_engine_call_on_paused_and_live_screens() {
+    let game_json = r##"{"name":"T","scene":{"width":10,"height":10,"background":"#000000"},
+"random_seed":1,"start_screen":"live","max_objects":100,
+"files":{"properties":"properties.json","scene":"scene.json","rules":"rules.json",
+         "screens":"screens.json","code":"code.lua",
+         "fonts":{"ui":"ui.ttf"},
+         "sounds":{"click":"sounds/click.wav","step_sfx":"sounds/step.wav"}}}"##;
+    let props = r#"{"properties":{"pulse":"flag"}}"#;
+    let scene = r#"{"objects":[{"position":[1,1],"size":[1,1],"pulse":true}]}"#;
+    let rules = r#"{"rules":[
+        {"kind":"check","for":{"has":["pulse"]},"do":[["play_sound","step_sfx"]]}
+    ]}"#;
+    let code = r#"
+function play_click()
+    play_sound("click")
+end
+"#;
+    let screens_json = r##"{"screens":[
+        {"name":"live","world_runs":true,"elements":[
+            {"kind":"button","anchor":"top_left","offset":[10,10],"size":[100,40],
+             "text":"Click","font":"ui","color":"#444444","on_click":["run","play_click"]},
+            {"kind":"button","anchor":"top_left","offset":[120,10],"size":[100,40],
+             "text":"Pause","font":"ui","color":"#444444","on_click":["show_screen","paused"]}
+        ]},
+        {"name":"paused","world_runs":false,"elements":[
+            {"kind":"button","anchor":"top_left","offset":[10,10],"size":[100,40],
+             "text":"Click","font":"ui","color":"#444444","on_click":["run","play_click"]}
+        ]}
+    ]}"##;
+
+    let (config_entry, _) = read_entry(game_json).expect("game.json");
+    let fonts = vec![("ui".to_string(), Some(vec![0x00, 0x01, 0x00, 0x00]))];
+    let sound_bytes = vec![
+        ("click".to_string(), Some(wav_bytes())),
+        ("step_sfx".to_string(), Some(wav_bytes())),
+    ];
+    let (mut game, config, _warnings, _images) = load_rest(
+        game_json,
+        config_entry,
+        Some(props),
+        Some(scene),
+        Some(rules),
+        Some(screens_json),
+        &fonts,
+        &sound_bytes,
+        &[],
+        &[],
+        Some(code),
+        false,
+    )
+    .expect("должно загрузиться");
+
+    let mut state = ScreenState::new(config.start_screen);
+    let mut runner = Runner::new();
+    let mut mouse = MouseState::default();
+    let mut queue = UiQueue::new();
+
+    // 1. Live screen (world_runs: true): clicking button raises sound mark 0 ("click") AND step raises mark 1.
+    queue.push_mouse_move(30.0, 25.0);
+    queue.push_mouse_down();
+    queue.push_mouse_up();
+    screens::engine_call(
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &config,
+        &mut state,
+        [800.0, 600.0],
+        1.0 / 60.0,
+    );
+    assert!(
+        game.sound_window().mark(0),
+        "звук кнопки на экране с world_runs: true должен доходить до sound_window"
+    );
+    assert!(
+        game.sound_window().mark(1),
+        "звук шага мира в том же вызове тоже должен сохраниться"
+    );
+
+    // 2. Switch to paused screen (world_runs: false) with dt = 0.
+    queue.push_mouse_move(150.0, 25.0);
+    queue.push_mouse_down();
+    queue.push_mouse_up();
+    screens::engine_call(
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &config,
+        &mut state,
+        [800.0, 600.0],
+        0.0,
+    );
+    assert!(!state.is_live(&config));
+    assert!(
+        !game.sound_window().mark(0),
+        "новый вызов без нажатия кнопки очищает прошлую отметку"
+    );
+
+    // 3. Paused screen (world_runs: false): clicking button raises sound mark 0 ("click"), not wiped by tick!
+    queue.push_mouse_move(30.0, 25.0);
+    queue.push_mouse_down();
+    queue.push_mouse_up();
+    screens::engine_call(
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &config,
+        &mut state,
+        [800.0, 600.0],
+        1.0 / 60.0,
+    );
+    assert!(
+        game.sound_window().mark(0),
+        "звук кнопки на экране с world_runs: false должен доходить до sound_window"
+    );
+    assert!(!game.sound_window().mark(1), "мир на паузе не шагал");
+
+    // 4. Next tick on paused screen without a click clears the mark from the previous call.
+    screens::engine_call(
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &config,
+        &mut state,
+        [800.0, 600.0],
+        1.0 / 60.0,
+    );
+    assert!(
+        !game.sound_window().mark(0),
+        "следующий вызов без нажатия очищает старую отметку"
+    );
+}

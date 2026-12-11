@@ -160,10 +160,12 @@ impl PlaySession {
                 RecordedEvent::WorldKeyUp(code) => ReplayEventKind::KeyUp(code),
                 RecordedEvent::WorldClick(object) => ReplayEventKind::Click(object),
                 RecordedEvent::Command {
+                    screen,
                     cmd,
                     object,
                     initial_values,
                 } => ReplayEventKind::Command(replay_command_of(
+                    screen,
                     cmd,
                     object,
                     &initial_values,
@@ -766,6 +768,7 @@ fn parse_wind(wind: &Json) -> Result<[f64; 2], String> {
 }
 
 fn replay_command_of(
+    screen: ScreenId,
     cmd: screens::ButtonCommand,
     object: Option<u32>,
     initial_values: &[(String, PropertyId, Value)],
@@ -794,6 +797,26 @@ fn replay_command_of(
         ButtonCommand::ResetKeys => ReplayCommand::ResetKeys,
         ButtonCommand::Exit => ReplayCommand::Exit,
         ButtonCommand::Run(run) => ReplayCommand::Run(config.runs[run].function.clone(), object),
+        ButtonCommand::BoardZoom { element, factor } => {
+            let name = config
+                .screens
+                .get(screen)
+                .and_then(|s| s.elements.get(element))
+                .and_then(screens::Element::board_name)
+                .unwrap_or_default()
+                .to_string();
+            ReplayCommand::BoardZoom(name, factor)
+        }
+        ButtonCommand::BoardReset { element } => {
+            let name = config
+                .screens
+                .get(screen)
+                .and_then(|s| s.elements.get(element))
+                .and_then(screens::Element::board_name)
+                .unwrap_or_default()
+                .to_string();
+            ReplayCommand::BoardReset(name)
+        }
     }
 }
 
@@ -860,6 +883,39 @@ fn apply_replay_command(
         ReplayCommand::Run(function, object) => {
             let origin = format!("повтор записи, вызов функции \"{function}\"");
             game.run_screen_function(function, *object, &origin);
+        }
+        ReplayCommand::BoardZoom(name, factor) => {
+            let screen = &config.screens[state.active()];
+            if let Some(element) = screen
+                .elements
+                .iter()
+                .position(|el| el.board_name() == Some(name.as_str()))
+            {
+                screens::apply_command(
+                    screens::ButtonCommand::BoardZoom {
+                        element,
+                        factor: *factor,
+                    },
+                    game,
+                    config,
+                    state,
+                );
+            }
+        }
+        ReplayCommand::BoardReset(name) => {
+            let screen = &config.screens[state.active()];
+            if let Some(element) = screen
+                .elements
+                .iter()
+                .position(|el| el.board_name() == Some(name.as_str()))
+            {
+                screens::apply_command(
+                    screens::ButtonCommand::BoardReset { element },
+                    game,
+                    config,
+                    state,
+                );
+            }
         }
     }
 }

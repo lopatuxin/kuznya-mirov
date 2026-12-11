@@ -46,6 +46,40 @@ pub fn place(rect: [f32; 4], line_height: f32, wrap: bool, window: [f32; 2]) -> 
     Some(TextPlace { top, bounds })
 }
 
+/// Переводит прямоугольник обрезки `[x, y, ширина, высота]` из точек `screens.json` в scissor-прямоугольник
+/// `[x, y, ширина, высота]` в пикселях поверхности `surface`, гарантируя `x + w <= surface[0]` и
+/// `y + h <= surface[1]`. Пустое пересечение или невалидные числа дают `None`.
+pub fn scissor_rect(clip: [f32; 4], scale: [f32; 2], surface: [u32; 2]) -> Option<[u32; 4]> {
+    if !clip.iter().all(|v| v.is_finite())
+        || !scale.iter().all(|v| v.is_finite() && *v > 0.0)
+        || clip[2] <= 0.0
+        || clip[3] <= 0.0
+        || surface[0] == 0
+        || surface[1] == 0
+    {
+        return None;
+    }
+    let max_w = surface[0] as f32;
+    let max_h = surface[1] as f32;
+    let left = ((clip[0] * scale[0]).floor().clamp(0.0, max_w) as u32).min(surface[0]);
+    let top = ((clip[1] * scale[1]).floor().clamp(0.0, max_h) as u32).min(surface[1]);
+    let right = (((clip[0] + clip[2]) * scale[0]).ceil().clamp(0.0, max_w) as u32).min(surface[0]);
+    let bottom = (((clip[1] + clip[3]) * scale[1]).ceil().clamp(0.0, max_h) as u32).min(surface[1]);
+    if right <= left || bottom <= top {
+        return None;
+    }
+    Some([left, top, right - left, bottom - top])
+}
+
+/// Пересечение границ текста `[left, top, right, bottom]` с scissor-прямоугольником `[x, y, w, h]`.
+pub fn clip_bounds(bounds: [i32; 4], scissor: [u32; 4]) -> Option<[i32; 4]> {
+    let left = bounds[0].max(scissor[0] as i32);
+    let top = bounds[1].max(scissor[1] as i32);
+    let right = bounds[2].min((scissor[0] + scissor[2]) as i32);
+    let bottom = bounds[3].min((scissor[1] + scissor[3]) as i32);
+    (right > left && bottom > top).then_some([left, top, right, bottom])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,5 +134,34 @@ mod tests {
         assert_eq!(place.top, 40.0);
         assert_eq!(line_height(16.0, true), 20.0);
         assert_eq!(line_height(16.0, false), 19.2);
+    }
+
+    #[test]
+    fn scissor_rect_scales_and_clamps_within_surface_bounds() {
+        assert_eq!(
+            scissor_rect([10.0, 20.0, 100.0, 50.0], [2.0, 2.0], [800, 600]),
+            Some([20, 40, 200, 100])
+        );
+        assert_eq!(
+            scissor_rect([-20.0, 250.0, 100.0, 200.0], [2.0, 2.0], [800, 600]),
+            Some([0, 500, 160, 100])
+        );
+        assert_eq!(
+            scissor_rect([900.0, 0.0, 50.0, 50.0], [1.0, 1.0], [800, 600]),
+            None
+        );
+        assert_eq!(
+            scissor_rect([10.0, 10.0, 0.0, 50.0], [1.0, 1.0], [800, 600]),
+            None
+        );
+    }
+
+    #[test]
+    fn clip_bounds_intersects_text_bounds_with_scissor_rect() {
+        assert_eq!(
+            clip_bounds([50, 50, 300, 120], [100, 60, 150, 40]),
+            Some([100, 60, 250, 100])
+        );
+        assert_eq!(clip_bounds([10, 10, 50, 50], [100, 100, 50, 50]), None);
     }
 }

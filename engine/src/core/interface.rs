@@ -7,7 +7,10 @@ use std::cmp::Ordering;
 use super::input::{ButtonKey, MouseState};
 use super::property::{PropertyId, PropertyTable};
 use super::rules::Selector;
-use super::screens::{Element, Screen, ScreenId, ScreenState, TooltipStyle, format_text_for};
+use super::screens::{
+    Board, BoardGrid, BoardLinks, BoardView, Element, Screen, ScreenId, ScreenState, TooltipStyle,
+    format_text_for,
+};
 use super::settings::MAX_VOLUME;
 use super::world::World;
 use super::world_elements::bar_fraction;
@@ -28,11 +31,15 @@ pub struct Placed<'a> {
     pub key: ButtonKey,
     /// «Выбор»: кнопка заперта — в её группе `needs_choice` ничего не выбрано.
     pub locked: bool,
+    /// Область обрезки в точках окна (для элементов доски — её окно); `None` — без обрезки.
+    pub clip: Option<[f32; 4]>,
+    /// Масштаб элемента (для элементов доски — её `zoom`, для остальных — `1.0`).
+    pub scale: f32,
 }
 
 impl Placed<'_> {
     pub fn contains(&self, point: [f32; 2]) -> bool {
-        contains(self.rect, point)
+        self.clip.is_none_or(|clip| contains(clip, point)) && contains(self.rect, point)
     }
 }
 
@@ -40,10 +47,22 @@ impl Placed<'_> {
 #[derive(Debug, Clone, Copy)]
 pub enum Part<'a> {
     Element(Placed<'a>),
-    ScrollBar { rect: [f32; 4], color: [f32; 4] },
+    ScrollBar {
+        rect: [f32; 4],
+        color: [f32; 4],
+    },
+    BoardArea {
+        rect: [f32; 4],
+    },
+    BoardLine {
+        rect: [f32; 4],
+        angle: f32,
+        color: [f32; 4],
+        clip: [f32; 4],
+    },
 }
 
-fn contains(rect: [f32; 4], point: [f32; 2]) -> bool {
+pub(crate) fn contains(rect: [f32; 4], point: [f32; 2]) -> bool {
     point[0] >= rect[0]
         && point[0] < rect[0] + rect[2]
         && point[1] >= rect[1]
@@ -117,8 +136,272 @@ pub fn list_under(
         .map(|(index, _)| index)
 }
 
+/// Доска под точкой окна: самая верхняя по порядку элементов экрана.
+pub fn board_under(screen: &Screen, viewport: [f32; 2], point: [f32; 2]) -> Option<usize> {
+    screen
+        .elements
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, element)| {
+            matches!(element, Element::Board(board) if board.placement.contains(viewport, point))
+        })
+        .map(|(index, _)| index)
+}
+
+/// Точка доски в координаты экрана (`screens.json`).
+pub fn board_to_screen(point: [f32; 2], board_rect: [f32; 4], view: BoardView) -> [f32; 2] {
+    let center = [
+        board_rect[0] + board_rect[2] * 0.5,
+        board_rect[1] + board_rect[3] * 0.5,
+    ];
+    [
+        center[0] + (point[0] - view.pan[0]) * view.zoom,
+        center[1] + (point[1] - view.pan[1]) * view.zoom,
+    ]
+}
+
+/// Точка экрана (`screens.json`) в координаты доски.
+pub fn screen_to_board(point: [f32; 2], board_rect: [f32; 4], view: BoardView) -> [f32; 2] {
+    let center = [
+        board_rect[0] + board_rect[2] * 0.5,
+        board_rect[1] + board_rect[3] * 0.5,
+    ];
+    [
+        view.pan[0] + (point[0] - center[0]) / view.zoom,
+        view.pan[1] + (point[1] - center[1]) / view.zoom,
+    ]
+}
+
+fn board_segment(
+    mid: [f32; 2],
+    len: f32,
+    thickness: f32,
+    angle: f32,
+    color: [f32; 4],
+    clip: [f32; 4],
+) -> Part<'static> {
+    Part::BoardLine {
+        rect: [mid[0] - len * 0.5, mid[1] - thickness * 0.5, len, thickness],
+        angle,
+        color,
+        clip,
+    }
+}
+
+fn layout_board_grid(
+    parts: &mut Vec<Part<'_>>,
+    grid: BoardGrid,
+    board_rect: [f32; 4],
+    view: BoardView,
+) {
+    const MAX_GRID_LINES: i64 = 2000;
+    let [bx, by, bw, bh] = board_rect;
+    let min_board = screen_to_board([bx, by], board_rect, view);
+    let max_board = screen_to_board([bx + bw, by + bh], board_rect, view);
+    if !(min_board[0].is_finite()
+        && min_board[1].is_finite()
+        && max_board[0].is_finite()
+        && max_board[1].is_finite())
+    {
+        return;
+    }
+    let half_lw = grid.line_width * 0.5;
+
+    let x_start = (min_board[0] / grid.step).floor();
+    let x_end = (max_board[0] / grid.step).ceil();
+    if x_start.is_finite() && x_end.is_finite() {
+        let first_x = x_start as i64;
+        let last_x = x_end as i64;
+        if first_x <= last_x && last_x.saturating_sub(first_x) <= MAX_GRID_LINES {
+            for k in first_x..=last_x {
+                let sx = board_to_screen([k as f32 * grid.step, 0.0], board_rect, view)[0];
+                if sx + half_lw > bx && sx - half_lw < bx + bw {
+                    parts.push(Part::BoardLine {
+                        rect: [sx - half_lw, by, grid.line_width, bh],
+                        angle: 0.0,
+                        color: grid.color,
+                        clip: board_rect,
+                    });
+                }
+            }
+        }
+    }
+
+    let y_start = (min_board[1] / grid.step).floor();
+    let y_end = (max_board[1] / grid.step).ceil();
+    if y_start.is_finite() && y_end.is_finite() {
+        let first_y = y_start as i64;
+        let last_y = y_end as i64;
+        if first_y <= last_y && last_y.saturating_sub(first_y) <= MAX_GRID_LINES {
+            for k in first_y..=last_y {
+                let sy = board_to_screen([0.0, k as f32 * grid.step], board_rect, view)[1];
+                if sy + half_lw > by && sy - half_lw < by + bh {
+                    parts.push(Part::BoardLine {
+                        rect: [bx, sy - half_lw, bw, grid.line_width],
+                        angle: 0.0,
+                        color: grid.color,
+                        clip: board_rect,
+                    });
+                }
+            }
+        }
+    }
+}
+
+fn layout_board_links(
+    parts: &mut Vec<Part<'_>>,
+    links: &BoardLinks,
+    world: &World,
+    board_rect: [f32; 4],
+    view: BoardView,
+) {
+    const MAX_DASH_SEGMENTS: usize = 2000;
+    for id in world.ids() {
+        if !world.has_all(id, &links.for_.has) || !world.has_none(id, &links.for_.without) {
+            continue;
+        }
+        let (Some(fx), Some(fy), Some(tx), Some(ty)) = (
+            world.number_like(id, links.from_x),
+            world.number_like(id, links.from_y),
+            world.number_like(id, links.to_x),
+            world.number_like(id, links.to_y),
+        ) else {
+            continue;
+        };
+        if !(fx.is_finite() && fy.is_finite() && tx.is_finite() && ty.is_finite()) {
+            continue;
+        }
+        let from = board_to_screen([fx as f32, fy as f32], board_rect, view);
+        let to = board_to_screen([tx as f32, ty as f32], board_rect, view);
+        if !(from[0].is_finite() && from[1].is_finite() && to[0].is_finite() && to[1].is_finite()) {
+            continue;
+        }
+        let dx = to[0] - from[0];
+        let dy = to[1] - from[1];
+        let len = dx.hypot(dy);
+        if !len.is_finite() || len <= 1e-5 {
+            continue;
+        }
+        let angle = dy.atan2(dx).to_degrees();
+        let dashed = links.dashed_flag.is_some_and(|flag| world.flag(id, flag));
+        if dashed {
+            let ux = dx / len;
+            let uy = dy / len;
+            let step = (links.dash + links.gap) * view.zoom;
+            let dash_len = links.dash * view.zoom;
+            let thickness = links.width * 0.65 * view.zoom;
+            if step.is_finite()
+                && step > 1e-4
+                && dash_len.is_finite()
+                && dash_len > 1e-4
+                && thickness.is_finite()
+            {
+                let mut dist = 0.0_f32;
+                for _ in 0..MAX_DASH_SEGMENTS {
+                    if dist >= len {
+                        break;
+                    }
+                    let seg_len = dash_len.min(len - dist);
+                    if seg_len > 1e-4 {
+                        let center_dist = dist + seg_len * 0.5;
+                        let mid = [from[0] + ux * center_dist, from[1] + uy * center_dist];
+                        parts.push(board_segment(
+                            mid,
+                            seg_len,
+                            thickness,
+                            angle,
+                            links.color_dashed,
+                            board_rect,
+                        ));
+                    }
+                    dist += step;
+                }
+            }
+        } else {
+            let mid = [from[0] + dx * 0.5, from[1] + dy * 0.5];
+            if links.outline_width > 0.0 {
+                parts.push(board_segment(
+                    mid,
+                    len,
+                    (links.width + 2.0 * links.outline_width) * view.zoom,
+                    angle,
+                    links.outline_color,
+                    board_rect,
+                ));
+            }
+            parts.push(board_segment(
+                mid,
+                len,
+                links.width * view.zoom,
+                angle,
+                links.color,
+                board_rect,
+            ));
+        }
+    }
+}
+
+fn layout_board<'a>(
+    parts: &mut Vec<Part<'a>>,
+    index: usize,
+    board: &'a Board,
+    board_rect: [f32; 4],
+    screen_id: ScreenId,
+    world: &World,
+    state: &ScreenState,
+) {
+    parts.push(Part::BoardArea { rect: board_rect });
+    let view = state.board_view(screen_id, index, board);
+    if let Some(grid) = board.grid {
+        layout_board_grid(parts, grid, board_rect, view);
+    }
+    if let Some(links) = &board.links {
+        layout_board_links(parts, links, world, board_rect, view);
+    }
+    for object in world.ids() {
+        if !world.has_all(object, &board.for_.has) || !world.has_none(object, &board.for_.without) {
+            continue;
+        }
+        let (Some(nx), Some(ny)) = (
+            world.number_like(object, board.x),
+            world.number_like(object, board.y),
+        ) else {
+            continue;
+        };
+        if !(nx.is_finite() && ny.is_finite()) {
+            continue;
+        }
+        let [sx, sy] = board_to_screen([nx as f32, ny as f32], board_rect, view);
+        if !(sx.is_finite() && sy.is_finite()) {
+            continue;
+        }
+        for (inner, part) in board.item.iter().enumerate() {
+            let own = part.placement();
+            parts.push(Part::Element(Placed {
+                element: part,
+                rect: [
+                    sx + own.offset[0] * view.zoom,
+                    sy + own.offset[1] * view.zoom,
+                    own.size[0] * view.zoom,
+                    own.size[1] * view.zoom,
+                ],
+                object: Some(object),
+                key: ButtonKey {
+                    element: index,
+                    object: Some(object),
+                    inner,
+                },
+                locked: state.is_locked(part),
+                clip: Some(board_rect),
+                scale: view.zoom,
+            }));
+        }
+    }
+}
+
 /// Раскладка экрана `screen_id`: элементы с `for` — только пока есть объект отбора, списки — видимыми
-/// строками со своей полосой прокрутки.
+/// строками со своей полосой прокрутки, доски — сеткой, связями и узлами.
 pub fn layout<'a>(
     screen: &'a Screen,
     screen_id: ScreenId,
@@ -145,82 +428,99 @@ pub fn layout<'a>(
         {
             x = viewport[0] - x - width;
         }
-        let Element::List {
-            for_,
-            row_height,
-            columns,
-            gap,
-            sort_by,
-            descending,
-            row,
-            scroll_color,
-            ..
-        } = element
-        else {
-            let object = match element.selector() {
-                Some(selector) => match lowest_match(selector, world) {
-                    Some(id) => Some(id),
-                    None => continue,
-                },
-                None => None,
-            };
-            parts.push(Part::Element(Placed {
-                element,
-                rect: [x, y, width, height],
-                object,
-                key: ButtonKey {
-                    element: index,
-                    object,
-                    inner: 0,
-                },
-                locked: state.is_locked(element),
-            }));
-            continue;
-        };
-        let rows = list_rows(for_, *sort_by, *descending, world);
-        let row_count = rows.len().div_ceil(*columns);
-        let visible = visible_rows(height, *row_height, *gap);
-        let first = first_row(state.list_offset(screen_id, index), row_count, visible);
-        let column_width = width / *columns as f32;
-        for (slot, &object) in rows
-            .iter()
-            .skip(first * columns)
-            .take(visible.saturating_mul(*columns))
-            .enumerate()
-        {
-            let top = y + (slot / columns) as f32 * (row_height + gap);
-            let left = x + (slot % columns) as f32 * column_width;
-            for (inner, part) in row.iter().enumerate() {
-                let own = part.placement();
+        match element {
+            Element::Board(board) => {
+                layout_board(
+                    &mut parts,
+                    index,
+                    board,
+                    [x, y, width, height],
+                    screen_id,
+                    world,
+                    state,
+                );
+            }
+            Element::List {
+                for_,
+                row_height,
+                columns,
+                gap,
+                sort_by,
+                descending,
+                row,
+                scroll_color,
+                ..
+            } => {
+                let rows = list_rows(for_, *sort_by, *descending, world);
+                let row_count = rows.len().div_ceil(*columns);
+                let visible = visible_rows(height, *row_height, *gap);
+                let first = first_row(state.list_offset(screen_id, index), row_count, visible);
+                let column_width = width / *columns as f32;
+                for (slot, &object) in rows
+                    .iter()
+                    .skip(first * columns)
+                    .take(visible.saturating_mul(*columns))
+                    .enumerate()
+                {
+                    let top = y + (slot / columns) as f32 * (row_height + gap);
+                    let left = x + (slot % columns) as f32 * column_width;
+                    for (inner, part) in row.iter().enumerate() {
+                        let own = part.placement();
+                        parts.push(Part::Element(Placed {
+                            element: part,
+                            rect: [
+                                left + own.offset[0],
+                                top + own.offset[1],
+                                own.size[0],
+                                own.size[1],
+                            ],
+                            object: Some(object),
+                            key: ButtonKey {
+                                element: index,
+                                object: Some(object),
+                                inner,
+                            },
+                            locked: state.is_locked(part),
+                            clip: None,
+                            scale: 1.0,
+                        }));
+                    }
+                }
+                if visible > 0 && row_count > visible {
+                    let total = row_count as f32;
+                    parts.push(Part::ScrollBar {
+                        rect: [
+                            x + width - SCROLL_BAR_WIDTH,
+                            y + height * first as f32 / total,
+                            SCROLL_BAR_WIDTH,
+                            height * visible as f32 / total,
+                        ],
+                        color: *scroll_color,
+                    });
+                }
+            }
+            _ => {
+                let object = match element.selector() {
+                    Some(selector) => match lowest_match(selector, world) {
+                        Some(id) => Some(id),
+                        None => continue,
+                    },
+                    None => None,
+                };
                 parts.push(Part::Element(Placed {
-                    element: part,
-                    rect: [
-                        left + own.offset[0],
-                        top + own.offset[1],
-                        own.size[0],
-                        own.size[1],
-                    ],
-                    object: Some(object),
+                    element,
+                    rect: [x, y, width, height],
+                    object,
                     key: ButtonKey {
                         element: index,
-                        object: Some(object),
-                        inner,
+                        object,
+                        inner: 0,
                     },
-                    locked: state.is_locked(part),
+                    locked: state.is_locked(element),
+                    clip: None,
+                    scale: 1.0,
                 }));
             }
-        }
-        if visible > 0 && row_count > visible {
-            let total = row_count as f32;
-            parts.push(Part::ScrollBar {
-                rect: [
-                    x + width - SCROLL_BAR_WIDTH,
-                    y + height * first as f32 / total,
-                    SCROLL_BAR_WIDTH,
-                    height * visible as f32 / total,
-                ],
-                color: *scroll_color,
-            });
         }
     }
     parts
@@ -349,17 +649,30 @@ impl TooltipHover {
 /// подсказки поверх кнопки её не заслоняет. Шкала, которую не рисуют (у объекта нет `value` или `max`),
 /// подсказки не даёт.
 fn tooltip_under<'a>(parts: &[Part<'a>], point: [f32; 2], world: &World) -> Option<Placed<'a>> {
-    parts.iter().rev().find_map(|part| match part {
-        Part::Element(placed)
-            if placed.element.tooltip().is_some()
-                && placed.contains(point)
-                && (!matches!(placed.element, Element::Bar { .. })
-                    || bar_share(placed.element, placed.object, world).is_some()) =>
-        {
-            Some(*placed)
+    let mut blocking_overlay: Option<usize> = None;
+    for part in parts.iter().rev() {
+        match part {
+            Part::BoardArea { rect } if contains(*rect, point) => return None,
+            Part::Element(placed) if placed.contains(point) => {
+                if placed.clip.is_some()
+                    && blocking_overlay.is_some_and(|el| el > placed.key.element)
+                {
+                    continue;
+                }
+                if placed.element.tooltip().is_some()
+                    && (!matches!(placed.element, Element::Bar { .. })
+                        || bar_share(placed.element, placed.object, world).is_some())
+                {
+                    return Some(*placed);
+                }
+                if placed.element.blocks_board_below() {
+                    blocking_overlay.get_or_insert(placed.key.element);
+                }
+            }
+            _ => {}
         }
-        _ => None,
-    })
+    }
+    None
 }
 
 /// «Подсказка»: плашка под текст шириной `text_width` и строкой высотой `line_height` — посередине над

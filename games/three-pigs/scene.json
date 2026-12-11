@@ -31,7 +31,10 @@
       "wave": 1,
       "waves_total": 5,
       "wave_remaining": 3,
-      "wave_pause": 0
+      "wave_pause": 0,
+      "fangs": 0,
+      "highest_cleared_level": 0,
+      "regen_accum": 0
     },
     {
       "name": "поросёнок",
@@ -104,6 +107,20 @@
       "anim_time": 0
     },
     { "name": "пенёк", "position": [33.6, 8.45], "size": [2.2, 1.67], "image": "stump", "layer": 44 },
-    { "name": "опушка_справа", "position": [29.73, 4.95], "size": [14.27, 13.05], "image": "front_edge_right", "layer": 60 }
+    { "name": "опушка_справа", "position": [29.73, 4.95], "size": [14.27, 13.05], "image": "front_edge_right", "layer": 60 },
+    {
+      "name": "дерево_интерфейс",
+      "tree_ui": true,
+      "sel_index": 1,
+      "sel_frame": "node_frame_center_ready",
+      "sel_icon": "ico_straw_hut",
+      "sel_title": "КРЕПКИЙ ШАЛАШ",
+      "sel_level_text": "0 / 1",
+      "sel_desc": "Укрепляет шалаш (+25 прочности) и открывает все четыре ветки",
+      "sel_coin_cost": "25",
+      "sel_fang_cost": "0",
+      "sel_cant_buy": true,
+      "sel_cost_coins_only": true
+    }
   ]
 }

@@ -22,10 +22,10 @@ use crate::core::scene::{
     CameraConfig, GroundLayer, LightConfig, ObjectSpec, PlayerCameraConfig, Projection, SceneConfig,
 };
 use crate::core::screens::{
-    Align, Anchor, Book, Bookmark, ButtonCommand, ButtonDrag, ChoiceRef, ChoiceTable, Element,
-    Fill, FontId, ImageRef, InitialValue, MaxSpec, MusicId, PanelFill, Placement, RunCall, RunId,
-    Screen, ScreenId, ScreenKeyTable, ScreensConfig, TextPart, TooltipStyle, WorldColor,
-    WorldElement, WorldElementKind, WorldTextPart,
+    Align, Anchor, Board, BoardGrid, BoardLinks, Book, Bookmark, ButtonCommand, ButtonDrag,
+    ChoiceRef, ChoiceTable, Element, Fill, FontId, ImageRef, InitialValue, MaxSpec, MusicId,
+    PanelFill, Placement, RunCall, RunId, Screen, ScreenId, ScreenKeyTable, ScreensConfig,
+    TextPart, TooltipStyle, WorldColor, WorldElement, WorldElementKind, WorldTextPart,
 };
 use crate::core::settings::{Toggle, Volume};
 use crate::core::terrain::{DENSITIES, Terrain};
@@ -7643,6 +7643,19 @@ fn mark_screen_elements_used(used: &mut std::collections::HashSet<PropertyId>, s
                 mark_selector_used(used, for_);
                 used.extend(sort_by);
             }
+            if let Element::Board(board) = element {
+                mark_selector_used(used, &board.for_);
+                used.insert(board.x);
+                used.insert(board.y);
+                if let Some(links) = &board.links {
+                    mark_selector_used(used, &links.for_);
+                    used.insert(links.from_x);
+                    used.insert(links.from_y);
+                    used.insert(links.to_x);
+                    used.insert(links.to_y);
+                    used.extend(links.dashed_flag);
+                }
+            }
             if let Some(selector) = element.selector() {
                 mark_selector_used(used, selector);
             }
@@ -7658,6 +7671,7 @@ fn mark_screen_elements_used(used: &mut std::collections::HashSet<PropertyId>, s
                     Element::Panel { .. }
                     | Element::Bar { .. }
                     | Element::List { .. }
+                    | Element::Board(_)
                     | Element::Slider { .. }
                     | Element::Switch { .. }
                     | Element::Key { .. } => &[],
@@ -8127,24 +8141,33 @@ fn validate_screen_selectors_not_empty(
 ) {
     for (screen_index, screen) in screens.iter().enumerate() {
         for (index, element) in screen.elements.iter().enumerate() {
-            let selector = match element {
-                Element::List { for_, .. } => Some(for_),
-                other => other.selector(),
+            let mut check = |selector: &Selector, suffix: &str| {
+                if selector_is_satisfiable(selector, shapes, properties, code) {
+                    return;
+                }
+                errors.push_warning(
+                    screens_file,
+                    &format!("screens[{screen_index}] → elements[{index}] → {suffix}"),
+                    format!(
+                        "отбор {} заведомо не подходит ни одному объекту, какой может существовать в игре; ожидалось, что отбору будет соответствовать хотя бы один объект",
+                        describe_selector(selector, properties)
+                    ),
+                );
             };
-            let Some(selector) = selector else {
-                continue;
-            };
-            if selector_is_satisfiable(selector, shapes, properties, code) {
-                continue;
+            match element {
+                Element::List { for_, .. } => check(for_, "for"),
+                Element::Board(board) => {
+                    check(&board.for_, "for");
+                    if let Some(links) = &board.links {
+                        check(&links.for_, "links → for");
+                    }
+                }
+                other => {
+                    if let Some(selector) = other.selector() {
+                        check(selector, "for");
+                    }
+                }
             }
-            errors.push_warning(
-                screens_file,
-                &format!("screens[{screen_index}] → elements[{index}] → for"),
-                format!(
-                    "отбор {} заведомо не подходит ни одному объекту, какой может существовать в игре; ожидалось, что отбору будет соответствовать хотя бы один объект",
-                    describe_selector(selector, properties)
-                ),
-            );
         }
     }
 }
@@ -8460,6 +8483,8 @@ enum ParsedCommand {
     Exit,
     /// Имя функции кода, ещё не сверенное с файлом кода — `resolve_on_click` сверяет.
     Run(String),
+    BoardZoom(String, f32),
+    BoardReset(String),
 }
 
 fn parse_button_command(
@@ -8545,6 +8570,47 @@ fn parse_button_command(
                 errors,
             )?;
             want_args(2, errors).then_some(ParsedCommand::Run(name))
+        }
+        "board_zoom" => {
+            let name = expect_string(
+                require_index(arr, 1, file, path, errors)?,
+                file,
+                &join(path, "[1]"),
+                errors,
+            )?;
+            if name.is_empty() {
+                errors.push(file, &join(path, "[1]"), "имя доски не может быть пустым");
+                return None;
+            }
+            let factor_f64 = expect_number(
+                require_index(arr, 2, file, path, errors)?,
+                file,
+                &join(path, "[2]"),
+                errors,
+            )?;
+            let factor = factor_f64 as f32;
+            if !factor.is_finite() || factor <= 0.0 {
+                errors.push(
+                    file,
+                    &join(path, "[2]"),
+                    format!("множитель board_zoom должен быть больше нуля, получено {factor_f64}"),
+                );
+                return None;
+            }
+            want_args(3, errors).then_some(ParsedCommand::BoardZoom(name, factor))
+        }
+        "board_reset" => {
+            let name = expect_string(
+                require_index(arr, 1, file, path, errors)?,
+                file,
+                &join(path, "[1]"),
+                errors,
+            )?;
+            if name.is_empty() {
+                errors.push(file, &join(path, "[1]"), "имя доски не может быть пустым");
+                return None;
+            }
+            want_args(2, errors).then_some(ParsedCommand::BoardReset(name))
         }
         "resume" => want_args(1, errors).then_some(ParsedCommand::Resume),
         "quit" => want_args(1, errors).then_some(ParsedCommand::Quit),
@@ -8648,6 +8714,23 @@ enum ParsedElementData {
         row: ParsedElements,
         scroll_color: [f32; 4],
     },
+    Board(Box<ParsedBoard>),
+}
+
+#[derive(Debug, Clone)]
+struct ParsedBoard {
+    name: Option<String>,
+    placement: Placement,
+    zoom: [f32; 2],
+    default_zoom: f32,
+    default_pan: [f32; 2],
+    pan_bounds: Option<[f32; 4]>,
+    grid: Option<BoardGrid>,
+    links: Option<BoardLinks>,
+    for_: Selector,
+    x: PropertyId,
+    y: PropertyId,
+    item: ParsedElements,
 }
 
 /// Разобранные элементы списка или экрана с номерами, под которыми они стоят в файле: элемент с ошибкой
@@ -8661,12 +8744,19 @@ struct ParsedButtonDrag {
     targets: Vec<(String, String)>,
 }
 
-/// Где стоит элемент: прямо на экране (якорь и, может быть, отбор `for`) или в строке списка (сдвиг от
-/// угла строки, без якоря и отбора).
+/// Где стоит элемент: прямо на экране (якорь и, может быть, отбор `for`), в строке списка или в
+/// узле доски (сдвиг от угла строки или точки узла, без якоря и отбора).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Scope {
     Screen,
     Row,
+    BoardItem,
+}
+
+impl Scope {
+    fn is_child(self) -> bool {
+        matches!(self, Scope::Row | Scope::BoardItem)
+    }
 }
 
 /// Цвет полосы прокрутки списка по умолчанию, `#ffffff66`.
@@ -8828,6 +8918,23 @@ const LIST_KEYS: &[&str] = &[
     "needs_choice",
     "text_color_disabled",
 ];
+const BOARD_KEYS: &[&str] = &[
+    "kind",
+    "name",
+    "anchor",
+    "offset",
+    "size",
+    "zoom",
+    "default_zoom",
+    "default_pan",
+    "pan_bounds",
+    "grid",
+    "links",
+    "for",
+    "x",
+    "y",
+    "item",
+];
 
 /// «Ветер и частицы» → «На экране»: свойства частиц панели — те же имена, что у свойств объекта.
 const PARTICLE_KEYS: [&str; 13] = [
@@ -8885,12 +8992,11 @@ fn parse_panel_particles(
     if present.is_empty() {
         return Some(None);
     }
-    let misplaced = if scope == Scope::Row {
-        Some("в строке списка")
-    } else if obj.contains_key("for") {
-        Some("с for")
-    } else {
-        None
+    let misplaced = match scope {
+        Scope::Row => Some("в строке списка"),
+        Scope::BoardItem => Some("в узле доски"),
+        Scope::Screen if obj.contains_key("for") => Some("с for"),
+        Scope::Screen => None,
     };
     if let Some(place) = misplaced {
         for key in present {
@@ -8985,6 +9091,7 @@ enum HoverOwner {
     Button,
     Bar,
     List,
+    Board,
     Slider,
     Switch,
     Key,
@@ -8998,6 +9105,7 @@ impl HoverOwner {
             HoverOwner::Button => "кнопки",
             HoverOwner::Bar => "шкалы",
             HoverOwner::List => "списка",
+            HoverOwner::Board => "доски",
             HoverOwner::Slider => "ползунка",
             HoverOwner::Switch => "переключателя",
             HoverOwner::Key => "клавиши",
@@ -9045,9 +9153,14 @@ fn parse_hover_fields(
         let key_path = join(path, key);
         let problem = if !allowed {
             Some(format!("у {} нет \"{key}\": {who}", owner.genitive()))
-        } else if scope == Scope::Row {
+        } else if scope.is_child() {
+            let where_ = if scope == Scope::Row {
+                "строки списка"
+            } else {
+                "узла доски"
+            };
             Some(format!(
-                "у элемента строки списка нет \"{key}\": место наведения — элемент самого экрана"
+                "у элемента {where_} нет \"{key}\": место наведения — элемент самого экрана"
             ))
         } else if key == "name" && obj.contains_key("for") {
             Some(
@@ -9126,11 +9239,15 @@ fn parse_choice_fields(
                 "у {} нет \"needs_choice\": запереть до выбора можно только кнопку",
                 owner.genitive()
             ))
-        } else if key == "choose" && scope == Scope::Row {
-            Some(
-                "у элемента строки списка нет \"choose\": выбираемое место стоит на экране всегда, а не при объекте"
-                    .to_string(),
-            )
+        } else if key == "choose" && scope.is_child() {
+            let where_ = if scope == Scope::Row {
+                "строки списка"
+            } else {
+                "узла доски"
+            };
+            Some(format!(
+                "у элемента {where_} нет \"choose\": выбираемое место стоит на экране всегда, а не при объекте"
+            ))
         } else if key == "choose" && obj.contains_key("for") {
             Some(
                 "у элемента с for нет \"choose\": выбираемое место стоит на экране всегда, а не при объекте"
@@ -9530,23 +9647,27 @@ fn parse_element_place(
     path: &str,
     errors: &mut ErrorSink,
 ) -> Option<(Placement, Option<Selector>)> {
-    if scope == Scope::Row {
-        let mut allowed = true;
-        for (key, reason) in [
-            (
-                "anchor",
+    if scope.is_child() {
+        let (who, anchor_reason, for_reason) = match scope {
+            Scope::Row => (
+                "у элемента строки списка",
                 "его место — offset от левого верхнего угла строки",
-            ),
-            (
-                "for",
                 "подстановка {свойство} в нём берёт свойство объекта строки",
             ),
-        ] {
+            Scope::BoardItem => (
+                "у элемента узла доски",
+                "его место — offset от точки узла",
+                "подстановка {свойство} в нём берёт свойство объекта узла",
+            ),
+            Scope::Screen => unreachable!(),
+        };
+        let mut allowed = true;
+        for (key, reason) in [("anchor", anchor_reason), ("for", for_reason)] {
             if obj.contains_key(key) {
                 errors.push(
                     file,
                     &join(path, key),
-                    format!("у элемента строки списка нет \"{key}\": {reason}"),
+                    format!("{who} нет \"{key}\": {reason}"),
                 );
                 allowed = false;
             }
@@ -9685,11 +9806,16 @@ fn parse_setting_element_place(
     path: &str,
     errors: &mut ErrorSink,
 ) -> Option<Placement> {
-    if scope == Scope::Row {
+    if scope.is_child() {
+        let where_ = if scope == Scope::Row {
+            "в строке списка"
+        } else {
+            "в узле доски"
+        };
         errors.push(
             file,
             &join(path, "kind"),
-            format!("в строке списка нет \"{kind}\": ползунок, переключатель и клавиша стоят на экране сами по себе"),
+            format!("{where_} нет \"{kind}\": ползунок, переключатель и клавиша стоят на экране сами по себе"),
         );
         return None;
     }
@@ -10041,6 +10167,392 @@ fn parse_list(
     })
 }
 
+fn parse_positive_f32(
+    value: &Json,
+    key: &str,
+    file: &str,
+    path: &str,
+    errors: &mut ErrorSink,
+) -> Option<f32> {
+    let n = expect_number(value, file, path, errors)?;
+    let narrowed = n as f32;
+    if !narrowed.is_finite() || narrowed <= 0.0 {
+        errors.push(
+            file,
+            path,
+            format!("свойство \"{key}\" должно быть больше нуля, получено {n}"),
+        );
+        return None;
+    }
+    Some(narrowed)
+}
+
+fn parse_optional_positive_f32(
+    obj: &serde_json::Map<String, Json>,
+    key: &str,
+    default: f32,
+    file: &str,
+    path: &str,
+    errors: &mut ErrorSink,
+) -> Option<f32> {
+    match obj.get(key) {
+        None => Some(default),
+        Some(v) => parse_positive_f32(v, key, file, &join(path, key), errors),
+    }
+}
+
+fn parse_board_grid(
+    value: &Json,
+    file: &str,
+    path: &str,
+    errors: &mut ErrorSink,
+) -> Option<BoardGrid> {
+    let obj = expect_object(value, file, path, errors)?;
+    reject_unknown_keys(obj, &["step", "color", "line_width"], file, path, errors);
+    let step_json = require_field(obj, "step", file, path, errors)?;
+    let step = parse_positive_f32(step_json, "step", file, &join(path, "step"), errors)?;
+    let color_json = require_field(obj, "color", file, path, errors)?;
+    let color = expect_ui_color(color_json, file, &join(path, "color"), errors)?;
+    let line_width = parse_optional_positive_f32(obj, "line_width", 1.5, file, path, errors)?;
+    Some(BoardGrid {
+        step,
+        color,
+        line_width,
+    })
+}
+
+fn resolve_flag_source(
+    value: &Json,
+    field: &str,
+    properties: &PropertyTable,
+    file: &str,
+    path: &str,
+    errors: &mut ErrorSink,
+) -> Option<PropertyId> {
+    let field_path = join(path, field);
+    let name = expect_string(value, file, &field_path, errors)?;
+    let prop = resolve_property(&name, properties, file, &field_path, errors)?;
+    if properties.kind(prop) != PropKind::Flag {
+        errors.push(
+            file,
+            &field_path,
+            format!(
+                "{field} должно называть свойство вида flag, у \"{name}\" вид {}",
+                properties.kind(prop).label()
+            ),
+        );
+        return None;
+    }
+    Some(prop)
+}
+
+fn parse_board_links(
+    value: &Json,
+    properties: &PropertyTable,
+    file: &str,
+    path: &str,
+    errors: &mut ErrorSink,
+) -> Option<BoardLinks> {
+    let obj = expect_object(value, file, path, errors)?;
+    reject_unknown_keys(
+        obj,
+        &[
+            "for",
+            "from_x",
+            "from_y",
+            "to_x",
+            "to_y",
+            "width",
+            "outline_width",
+            "outline_color",
+            "color",
+            "color_dashed",
+            "dashed_flag",
+            "dash",
+            "gap",
+        ],
+        file,
+        path,
+        errors,
+    );
+    let for_json = require_field(obj, "for", file, path, errors)?;
+    let for_path = join(path, "for");
+    let for_obj = expect_object(for_json, file, &for_path, errors)?;
+    let for_ = resolve_selector(for_obj, properties, file, &for_path, errors);
+    let from_x = resolve_number_source(
+        require_field(obj, "from_x", file, path, errors)?,
+        "from_x",
+        properties,
+        file,
+        path,
+        errors,
+    )?;
+    let from_y = resolve_number_source(
+        require_field(obj, "from_y", file, path, errors)?,
+        "from_y",
+        properties,
+        file,
+        path,
+        errors,
+    )?;
+    let to_x = resolve_number_source(
+        require_field(obj, "to_x", file, path, errors)?,
+        "to_x",
+        properties,
+        file,
+        path,
+        errors,
+    )?;
+    let to_y = resolve_number_source(
+        require_field(obj, "to_y", file, path, errors)?,
+        "to_y",
+        properties,
+        file,
+        path,
+        errors,
+    )?;
+    let width_json = require_field(obj, "width", file, path, errors)?;
+    let width = parse_positive_f32(width_json, "width", file, &join(path, "width"), errors)?;
+    let outline_width_f64 = parse_not_negative(obj, "outline_width", 0.0, file, path, errors)?;
+    let outline_width = outline_width_f64 as f32;
+    if !outline_width.is_finite() {
+        errors.push(
+            file,
+            &join(path, "outline_width"),
+            format!(
+                "свойство \"outline_width\" вне допустимого диапазона, получено {outline_width_f64}"
+            ),
+        );
+        return None;
+    }
+    let outline_color = parse_optional_ui_color(obj, "outline_color", file, path, errors)?
+        .unwrap_or([0.0, 0.0, 0.0, 1.0]);
+    let color_json = require_field(obj, "color", file, path, errors)?;
+    let color = expect_ui_color(color_json, file, &join(path, "color"), errors)?;
+    let color_dashed =
+        parse_optional_ui_color(obj, "color_dashed", file, path, errors)?.unwrap_or(color);
+    let dashed_flag = match obj.get("dashed_flag") {
+        None => None,
+        Some(v) => Some(resolve_flag_source(
+            v,
+            "dashed_flag",
+            properties,
+            file,
+            path,
+            errors,
+        )?),
+    };
+    let dash = parse_optional_positive_f32(obj, "dash", 14.0, file, path, errors)?;
+    let gap = parse_optional_positive_f32(obj, "gap", 10.0, file, path, errors)?;
+    Some(BoardLinks {
+        for_,
+        from_x,
+        from_y,
+        to_x,
+        to_y,
+        width,
+        outline_width,
+        outline_color,
+        color,
+        color_dashed,
+        dashed_flag,
+        dash,
+        gap,
+    })
+}
+
+fn parse_board(
+    obj: &serde_json::Map<String, Json>,
+    path: &str,
+    file: &str,
+    context: ElementContext<'_>,
+    errors: &mut ErrorSink,
+) -> Option<ParsedElementData> {
+    let properties = context.properties;
+    reject_unknown_keys_except(obj, BOARD_KEYS, &PARTICLE_KEYS, file, path, errors);
+    reject_foreign_particle_keys(obj, HoverOwner::Board, file, path, errors);
+    let name = parse_setting_element_name(obj, file, path, errors)?;
+    let placement = parse_placement(obj, file, path, errors)?;
+    let zoom = match obj.get("zoom") {
+        None => [0.5_f32, 2.0_f32],
+        Some(v) => {
+            let z_path = join(path, "zoom");
+            let z = parse_vec2(v, file, &z_path, errors)?;
+            let narrowed = [z[0] as f32, z[1] as f32];
+            if !narrowed[0].is_finite()
+                || !narrowed[1].is_finite()
+                || narrowed[0] <= 0.0
+                || z[1] < z[0]
+                || narrowed[1] < narrowed[0]
+            {
+                errors.push(
+                    file,
+                    &z_path,
+                    format!(
+                        "свойство \"zoom\" должно быть парой [min, max] с min > 0 и max >= min, получено [{}, {}]",
+                        z[0], z[1]
+                    ),
+                );
+                return None;
+            }
+            narrowed
+        }
+    };
+    let default_zoom = match obj.get("default_zoom") {
+        None => 1.0_f32.clamp(zoom[0], zoom[1]),
+        Some(v) => {
+            let dz_path = join(path, "default_zoom");
+            let dz = expect_number(v, file, &dz_path, errors)? as f32;
+            if !dz.is_finite() || dz < zoom[0] || dz > zoom[1] {
+                errors.push(
+                    file,
+                    &dz_path,
+                    format!(
+                        "свойство \"default_zoom\" ({dz}) должно лежать в пределах zoom [{}, {}]",
+                        zoom[0], zoom[1]
+                    ),
+                );
+                return None;
+            }
+            dz
+        }
+    };
+    let default_pan = match obj.get("default_pan") {
+        None => [0.0_f32, 0.0_f32],
+        Some(v) => {
+            let pan_path = join(path, "default_pan");
+            let pan = parse_vec2(v, file, &pan_path, errors)?;
+            let narrowed = [pan[0] as f32, pan[1] as f32];
+            if !narrowed[0].is_finite() || !narrowed[1].is_finite() {
+                errors.push(
+                    file,
+                    &pan_path,
+                    format!(
+                        "свойство \"default_pan\" должно быть конечными числами, получено [{}, {}]",
+                        pan[0], pan[1]
+                    ),
+                );
+                return None;
+            }
+            narrowed
+        }
+    };
+    let pan_bounds = match obj.get("pan_bounds") {
+        None => None,
+        Some(v) => {
+            let bounds_path = join(path, "pan_bounds");
+            let arr = expect_array(v, file, &bounds_path, errors)?;
+            if arr.len() != 4 {
+                errors.push(
+                    file,
+                    &bounds_path,
+                    format!(
+                        "свойство \"pan_bounds\" должно быть [min_x, min_y, max_x, max_y], элементов: {}",
+                        arr.len()
+                    ),
+                );
+                return None;
+            }
+            let min_x = expect_number(&arr[0], file, &join(&bounds_path, "[0]"), errors)?;
+            let min_y = expect_number(&arr[1], file, &join(&bounds_path, "[1]"), errors)?;
+            let max_x = expect_number(&arr[2], file, &join(&bounds_path, "[2]"), errors)?;
+            let max_y = expect_number(&arr[3], file, &join(&bounds_path, "[3]"), errors)?;
+            let narrowed = [min_x as f32, min_y as f32, max_x as f32, max_y as f32];
+            if !narrowed.iter().all(|v| v.is_finite()) {
+                errors.push(
+                    file,
+                    &bounds_path,
+                    format!(
+                        "свойство \"pan_bounds\" должно быть конечными числами, получено [{min_x}, {min_y}, {max_x}, {max_y}]"
+                    ),
+                );
+                return None;
+            }
+            if min_x > max_x
+                || min_y > max_y
+                || narrowed[0] > narrowed[2]
+                || narrowed[1] > narrowed[3]
+            {
+                errors.push(
+                    file,
+                    &bounds_path,
+                    format!(
+                        "свойство \"pan_bounds\" должно удовлетворять min_x <= max_x и min_y <= max_y, получено [{min_x}, {min_y}, {max_x}, {max_y}]"
+                    ),
+                );
+                return None;
+            }
+            Some(narrowed)
+        }
+    };
+    let grid = match obj.get("grid") {
+        None => None,
+        Some(v) => Some(parse_board_grid(v, file, &join(path, "grid"), errors)?),
+    };
+    let links = match obj.get("links") {
+        None => None,
+        Some(v) => Some(parse_board_links(
+            v,
+            properties,
+            file,
+            &join(path, "links"),
+            errors,
+        )?),
+    };
+    let for_json = require_field(obj, "for", file, path, errors)?;
+    let for_path = join(path, "for");
+    let for_obj = expect_object(for_json, file, &for_path, errors)?;
+    let for_ = resolve_selector(for_obj, properties, file, &for_path, errors);
+    let x = resolve_number_source(
+        require_field(obj, "x", file, path, errors)?,
+        "x",
+        properties,
+        file,
+        path,
+        errors,
+    )?;
+    let y = resolve_number_source(
+        require_field(obj, "y", file, path, errors)?,
+        "y",
+        properties,
+        file,
+        path,
+        errors,
+    )?;
+    let item_json = require_field(obj, "item", file, path, errors)?;
+    let item_path = join(path, "item");
+    let item_arr = expect_array(item_json, file, &item_path, errors)?;
+    let item = item_arr
+        .iter()
+        .enumerate()
+        .filter_map(|(i, child)| {
+            parse_element(
+                child,
+                &join(&item_path, &format!("[{i}]")),
+                file,
+                context,
+                Scope::BoardItem,
+                errors,
+            )
+            .map(|element| (i, element))
+        })
+        .collect();
+    Some(ParsedElementData::Board(Box::new(ParsedBoard {
+        name,
+        placement,
+        zoom,
+        default_zoom,
+        default_pan,
+        pan_bounds,
+        grid,
+        links,
+        for_,
+        x,
+        y,
+        item,
+    })))
+}
+
 fn parse_element(
     value: &Json,
     path: &str,
@@ -10079,7 +10591,7 @@ fn parse_element(
                 Some(v) => expect_string(v, file, &join(path, "idle"), errors).map(Some),
                 None => Some(None),
             };
-            let own = scope == Scope::Row || for_.is_some();
+            let own = scope.is_child() || for_.is_some();
             let tooltip = parse_tooltip(obj, context, own, file, path, errors)?;
             // «Выбор»: `{choice:…}` в `image` — имя картинки берёт выбранное место.
             let (image_name, choice_image) = match image_name {
@@ -10138,7 +10650,7 @@ fn parse_element(
                 parse_element_place(obj, scope, properties, file, path, errors)?;
             let text_json = require_field(obj, "text", file, path, errors)?;
             let text_str = expect_string(text_json, file, &join(path, "text"), errors)?;
-            let own = scope == Scope::Row || for_.is_some();
+            let own = scope.is_child() || for_.is_some();
             let text = parse_rich_text(
                 &text_str,
                 properties,
@@ -10194,7 +10706,7 @@ fn parse_element(
                 parse_element_place(obj, scope, properties, file, path, errors)?;
             let text_json = require_field(obj, "text", file, path, errors)?;
             let text_str = expect_string(text_json, file, &join(path, "text"), errors)?;
-            let own = scope == Scope::Row || for_.is_some();
+            let own = scope.is_child() || for_.is_some();
             let text = parse_rich_text(
                 &text_str,
                 properties,
@@ -10290,6 +10802,14 @@ fn parse_element(
             let on_hover = parse_run_callback(obj, "on_hover", file, path, errors);
             let on_leave = parse_run_callback(obj, "on_leave", file, path, errors);
             let drag = match obj.get("drag") {
+                Some(_) if scope == Scope::BoardItem => {
+                    errors.push(
+                        file,
+                        &join(path, "drag"),
+                        "у кнопки внутри board.item нет \"drag\": перетаскивание принадлежит самой доске",
+                    );
+                    return None;
+                }
                 Some(value) => Some(Box::new(parse_button_drag(
                     value,
                     properties,
@@ -10341,17 +10861,31 @@ fn parse_element(
             hover.and(choice).and(list)
         }
         "list" => {
+            let where_ = if scope == Scope::Row {
+                "в строке списка нет вложенных списков"
+            } else {
+                "в узле доски (board.item) нет вложенных списков"
+            };
             errors.push(
                 file,
                 &join(path, "kind"),
-                "в строке списка нет вложенных списков: ожидался panel, label, button или bar",
+                format!("{where_}: ожидался panel, label, button или bar"),
+            );
+            None
+        }
+        "board" if scope == Scope::Screen => parse_board(obj, path, file, context, errors),
+        "board" => {
+            errors.push(
+                file,
+                &join(path, "kind"),
+                "вложенная доска (board) не допускается внутри list.row или board.item: ожидался panel, label, button или bar",
             );
             None
         }
         other => {
             let expected = match scope {
-                Scope::Screen => "panel, label, button, bar, list, slider, switch или key",
-                Scope::Row => "panel, label, button или bar",
+                Scope::Screen => "panel, label, button, bar, list, board, slider, switch или key",
+                Scope::Row | Scope::BoardItem => "panel, label, button или bar",
             };
             errors.push(
                 file,
@@ -11253,6 +11787,9 @@ fn resolve_initial_value(
 #[allow(clippy::too_many_arguments)]
 fn resolve_on_click(
     cmd: &ParsedCommand,
+    screen_name: &str,
+    places: &HoverPlaces,
+    boards: &BoardPlaces,
     name_to_id: &std::collections::HashMap<String, ScreenId>,
     parsed_screens: &[ParsedScreen],
     properties: &PropertyTable,
@@ -11321,7 +11858,64 @@ fn resolve_on_click(
         ParsedCommand::Run(function) => runs
             .add(function, origin, file, path, errors)
             .map(ButtonCommand::Run),
+        ParsedCommand::BoardZoom(name, factor) => resolve_board_target(
+            name,
+            "board_zoom",
+            screen_name,
+            places,
+            boards,
+            file,
+            path,
+            errors,
+        )
+        .map(|element| ButtonCommand::BoardZoom {
+            element,
+            factor: *factor,
+        }),
+        ParsedCommand::BoardReset(name) => resolve_board_target(
+            name,
+            "board_reset",
+            screen_name,
+            places,
+            boards,
+            file,
+            path,
+            errors,
+        )
+        .map(|element| ButtonCommand::BoardReset { element }),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_board_target(
+    name: &str,
+    command: &str,
+    screen_name: &str,
+    places: &HoverPlaces,
+    boards: &BoardPlaces,
+    file: &str,
+    path: &str,
+    errors: &mut ErrorSink,
+) -> Option<usize> {
+    if let Some(&index) = boards.get(name) {
+        return Some(index);
+    }
+    if places.contains_key(name) {
+        errors.push(
+            file,
+            path,
+            format!(
+                "элемент \"{name}\" на экране \"{screen_name}\" — не доска (board): команда \"{command}\" работает только с board"
+            ),
+        );
+    } else {
+        errors.push(
+            file,
+            path,
+            format!("на экране \"{screen_name}\" нет доски \"{name}\""),
+        );
+    }
+    None
 }
 
 /// `["run", "<функция>"]` кнопок и клавиш экранов, сверенные с файлом кода по ходу разбора:
@@ -11455,29 +12049,34 @@ fn resolve_fill_image(
 
 /// «Наведение»: имена мест наведения одного экрана и номера их элементов.
 type HoverPlaces = std::collections::HashMap<String, usize>;
+/// Имена досок одного экрана и номера их элементов.
+type BoardPlaces = std::collections::HashMap<String, usize>;
 
-/// «Наведение»: места наведения экрана — панели и кнопки с `name`. Имя единственное на экране.
-fn screen_hover_places(
+/// «Наведение» и доски: имена элементов одного экрана; имя единственное на экране.
+fn screen_places(
     screen: &ParsedScreen,
     elements_path: &str,
     file: &str,
     errors: &mut ErrorSink,
-) -> HoverPlaces {
+) -> (HoverPlaces, BoardPlaces) {
     let mut places = HoverPlaces::new();
+    let mut boards = BoardPlaces::new();
+    let mut seen = std::collections::HashSet::new();
     for (index, (file_index, data)) in screen.elements.iter().enumerate() {
-        let name = match data {
+        let (name, is_board) = match data {
             ParsedElementData::Panel { hover, .. } | ParsedElementData::Button { hover, .. } => {
-                hover.name.as_deref()
+                (hover.name.as_deref(), false)
             }
-            ParsedElementData::Slider(slider) => slider.name.as_deref(),
-            ParsedElementData::Switch(switch) => switch.name.as_deref(),
-            ParsedElementData::Key(key) => key.name.as_deref(),
-            _ => None,
+            ParsedElementData::Slider(slider) => (slider.name.as_deref(), false),
+            ParsedElementData::Switch(switch) => (switch.name.as_deref(), false),
+            ParsedElementData::Key(key) => (key.name.as_deref(), false),
+            ParsedElementData::Board(board) => (board.name.as_deref(), true),
+            _ => (None, false),
         };
         let Some(name) = name else {
             continue;
         };
-        if places.insert(name.to_string(), index).is_some() {
+        if !seen.insert(name.to_string()) {
             errors.push(
                 file,
                 &join(&join(elements_path, &format!("[{file_index}]")), "name"),
@@ -11486,9 +12085,15 @@ fn screen_hover_places(
                     screen.name
                 ),
             );
+            continue;
+        }
+        if is_board {
+            boards.insert(name.to_string(), index);
+        } else {
+            places.insert(name.to_string(), index);
         }
     }
-    places
+    (places, boards)
 }
 
 /// «Наведение»: место, названное в поле отклика `key` элемента по пути `path`.
@@ -11675,6 +12280,7 @@ fn resolve_element(
     name_to_id: &std::collections::HashMap<String, ScreenId>,
     parsed_screens: &[ParsedScreen],
     places: &HoverPlaces,
+    boards: &BoardPlaces,
     choices: &mut ChoiceChecker<'_>,
     initial_values_table: &mut Vec<Vec<(String, PropertyId, InitialValue)>>,
     runs: &mut RunTable<'_>,
@@ -11928,6 +12534,9 @@ fn resolve_element(
             );
             let on_click = resolve_on_click(
                 on_click,
+                screen_name,
+                places,
+                boards,
                 name_to_id,
                 parsed_screens,
                 properties,
@@ -12067,6 +12676,7 @@ fn resolve_element(
                         name_to_id,
                         parsed_screens,
                         places,
+                        boards,
                         choices,
                         initial_values_table,
                         runs,
@@ -12086,6 +12696,50 @@ fn resolve_element(
                 row,
                 scroll_color: *scroll_color,
             })
+        }
+        ParsedElementData::Board(board) => {
+            let item_path = join(path, "item");
+            let resolved: Vec<Option<Element>> = board
+                .item
+                .iter()
+                .map(|(i, child)| {
+                    resolve_element(
+                        child,
+                        &join(&item_path, &format!("[{i}]")),
+                        file,
+                        scene_file,
+                        screen_name,
+                        fonts,
+                        images,
+                        properties,
+                        scene_names,
+                        game_keys,
+                        name_to_id,
+                        parsed_screens,
+                        places,
+                        boards,
+                        choices,
+                        initial_values_table,
+                        runs,
+                        errors,
+                    )
+                })
+                .collect();
+            let item = resolved.into_iter().collect::<Option<Vec<_>>>()?;
+            Some(Element::Board(Box::new(Board {
+                name: board.name.clone(),
+                placement: board.placement,
+                zoom: board.zoom,
+                default_zoom: board.default_zoom,
+                default_pan: board.default_pan,
+                pan_bounds: board.pan_bounds,
+                grid: board.grid,
+                links: board.links.clone(),
+                for_: board.for_.clone(),
+                x: board.x,
+                y: board.y,
+                item,
+            })))
         }
     }
 }
@@ -13137,7 +13791,7 @@ fn resolve_screens(
         .iter()
         .map(|screen| {
             let elements_path = join(&screen.path, "elements");
-            let places = screen_hover_places(screen, &elements_path, file, errors);
+            let (places, boards) = screen_places(screen, &elements_path, file, errors);
             let elements: Vec<_> = screen
                 .elements
                 .iter()
@@ -13156,6 +13810,7 @@ fn resolve_screens(
                         &name_to_id,
                         parsed,
                         &places,
+                        &boards,
                         &mut choices,
                         &mut initial_values,
                         &mut runs,
@@ -13170,6 +13825,9 @@ fn resolve_screens(
                 .filter_map(|(code, cmd)| {
                     let resolved = resolve_on_click(
                         cmd,
+                        &screen.name,
+                        &places,
+                        &boards,
                         &name_to_id,
                         parsed,
                         properties,
@@ -13329,7 +13987,9 @@ fn resolve_screens(
                 | ButtonCommand::ToggleSound
                 | ButtonCommand::ResetKeys
                 | ButtonCommand::Exit
-                | ButtonCommand::Run(_) => {}
+                | ButtonCommand::Run(_)
+                | ButtonCommand::BoardZoom { .. }
+                | ButtonCommand::BoardReset { .. } => {}
             }
         }
     }
@@ -14066,7 +14726,7 @@ fn collect_used_images(
                         mark_fill_used(&mut used, fill);
                     }
                 }
-                Element::Label { .. } | Element::List { .. } => {}
+                Element::Label { .. } | Element::List { .. } | Element::Board(_) => {}
             }
         }
     }

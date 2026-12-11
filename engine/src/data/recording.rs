@@ -23,6 +23,8 @@ pub enum ReplayCommand {
     /// «Экраны и состояние» → «Команды», `run`: имя функции кода и номер объекта кнопки — строки списка или
     /// элемента с `for`, — если он был. Повтор вызывает функцию в то же место записи.
     Run(String, Option<u32>),
+    BoardZoom(String, f32),
+    BoardReset(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -127,6 +129,28 @@ fn parse_command(arr: &[Json]) -> Result<ReplayCommand, String> {
                 .transpose()?;
             Ok(ReplayCommand::Run(function, object))
         }
+        "board_zoom" => {
+            let name = want_str(
+                arr.get(1).ok_or("board_zoom без имени доски")?,
+                "board_zoom[1]",
+            )?;
+            let factor_f64 = want_f64(
+                arr.get(2).ok_or("board_zoom без множителя")?,
+                "board_zoom[2]",
+            )?;
+            let factor = factor_f64 as f32;
+            if !factor.is_finite() || factor <= 0.0 {
+                return Err("board_zoom[2] должен быть больше нуля".to_string());
+            }
+            Ok(ReplayCommand::BoardZoom(name, factor))
+        }
+        "board_reset" => {
+            let name = want_str(
+                arr.get(1).ok_or("board_reset без имени доски")?,
+                "board_reset[1]",
+            )?;
+            Ok(ReplayCommand::BoardReset(name))
+        }
         other => Err(format!("неизвестная команда \"{other}\"")),
     }
 }
@@ -161,6 +185,15 @@ fn command_to_json(cmd: &ReplayCommand) -> Json {
             arr.extend(object.map(Json::from));
             Json::Array(arr)
         }
+        ReplayCommand::BoardZoom(name, factor) => Json::Array(vec![
+            Json::String("board_zoom".to_string()),
+            Json::String(name.clone()),
+            Json::from(f64::from(*factor)),
+        ]),
+        ReplayCommand::BoardReset(name) => Json::Array(vec![
+            Json::String("board_reset".to_string()),
+            Json::String(name.clone()),
+        ]),
     }
 }
 
@@ -544,6 +577,44 @@ mod tests {
         let text = serialize(&recording);
         assert!(text.contains(r#"["reset_keys"]"#), "{text}");
         assert_eq!(parse(&text).expect("читается"), recording);
+    }
+
+    #[test]
+    fn board_commands_survive_the_round_trip() {
+        let recording = Recording {
+            steps: 3,
+            events: vec![
+                ReplayEvent {
+                    step: 1,
+                    kind: ReplayEventKind::Command(ReplayCommand::BoardZoom(
+                        "tree_board".to_string(),
+                        1.25,
+                    )),
+                },
+                ReplayEvent {
+                    step: 2,
+                    kind: ReplayEventKind::Command(ReplayCommand::BoardReset(
+                        "tree_board".to_string(),
+                    )),
+                },
+            ],
+        };
+        let text = serialize(&recording);
+        assert!(
+            text.contains(r#"["board_zoom","tree_board",1.25]"#),
+            "{text}"
+        );
+        assert!(text.contains(r#"["board_reset","tree_board"]"#), "{text}");
+        assert_eq!(parse(&text).expect("читается"), recording);
+        for bad_factor in ["0", "1e-50", "1e40"] {
+            let bad = format!(
+                r#"{{"format": 1, "steps": 1, "events": [{{"step": 0, "command": ["board_zoom", "b", {bad_factor}]}}]}}"#
+            );
+            assert!(
+                parse(&bad).unwrap_err().contains("board_zoom[2]"),
+                "{bad_factor}"
+            );
+        }
     }
 
     #[test]

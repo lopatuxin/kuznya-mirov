@@ -151,7 +151,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 82);
+    assert_eq!(image_names.len(), 157);
 
     let cauldron_id = game
         .world
@@ -3977,7 +3977,7 @@ fn defeat_screen_stats_countup_record_retry_and_upgrades_stub_flow() {
     );
     assert!(labels2.iter().any(|t| t == "Ур. 1 · Волна 3 / 5"));
 
-    // Жмём «УЛУЧШЕНИЯ»: попадаем на экран-заглушку улучшений с сохранённой копилкой монет
+    // Жмём «УЛУЧШЕНИЯ»: попадаем на экран дерева развития с сохранённой копилкой монет
     let upg_rect = find_button_rect(&game, &state, "defeat_upgrades_btn").unwrap();
     click_rect(
         upg_rect,
@@ -3989,14 +3989,19 @@ fn defeat_screen_stats_countup_record_retry_and_upgrades_stub_flow() {
     );
     assert_eq!(state.active(), upgrades_screen_id);
     assert!(has_panel_image(&game, &state, "upgrades_header"));
-    assert!(has_panel_image(&game, &state, "upgrades_stub_panel"));
+    assert!(has_panel_image(&game, &state, "tree_workbench_bg"));
+    assert!(has_panel_image(&game, &state, "tree_detail_panel"));
     assert!(has_panel_image(&game, &state, "coin_plaque"));
     let upg_labels = screen_labels(&game, &state);
     assert!(
         upg_labels.iter().any(|t| t == &format!("{total_after_2}")),
         "на экране улучшений должна отображаться общая копилка монет: {upg_labels:?}"
     );
-    let battle_rect = find_button_rect(&game, &state, "upgrades_battle_btn")
+    assert!(
+        upg_labels.iter().any(|t| t == "В БОЙ · УР. 1"),
+        "кнопка боя должна показывать текущий уровень: {upg_labels:?}"
+    );
+    let battle_rect = find_button_rect(&game, &state, "tree_battle_btn")
         .expect("кнопка «В бой» не найдена на экране улучшений");
 
     // Жмём «В БОЙ»: возвращаемся в игру, дом восстановлен, монеты на месте, новый забег идёт
@@ -4040,4 +4045,534 @@ fn defeat_screen_stats_countup_record_retry_and_upgrades_stub_flow() {
             .any(|t| t == &format!("Всего в копилке: {total_after_2}"))
     );
     assert!(labels3.iter().any(|t| t == "0"));
+}
+
+#[test]
+fn upgrade_tree_radial_discovery_buying_pan_zoom_fangs_and_combat_effects() {
+    let (mut game, screens, warnings, image_names, sound_names) = load_three_pigs_raw();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let game_screen_id = screen_id_by_name(&screens, "game");
+    let upgrades_screen_id = screen_id_by_name(&screens, "upgrades");
+    let board_element_idx = screens.screens[upgrades_screen_id]
+        .elements
+        .iter()
+        .position(|e| matches!(e, Element::Board(_)))
+        .expect("на экране улучшений должен быть элемент board");
+    let Element::Board(board_cfg) =
+        &screens.screens[upgrades_screen_id].elements[board_element_idx]
+    else {
+        unreachable!();
+    };
+
+    let s_buy = sound_names
+        .iter()
+        .position(|n| n == "upgrade_buy")
+        .expect("звук upgrade_buy не найден");
+
+    let mut state = ScreenState::new(game_screen_id);
+    let mut queue = UiQueue::default();
+    let mut mouse = MouseState::default();
+    let mut runner = Runner::new();
+    let viewport = [1920.0_f32, 1080.0];
+    game.new_game();
+
+    let p_hut = prop(&game, "hut");
+    let p_hp = prop(&game, "hp");
+    let p_max_hp = prop(&game, "max_hp");
+    let p_coins = prop(&game, "coins");
+    let p_fangs = prop(&game, "fangs");
+    let p_show_fangs = prop(&game, "show_fangs");
+    let p_level = prop(&game, "level");
+    let p_wave = prop(&game, "wave");
+    let p_wave_remaining = prop(&game, "wave_remaining");
+    let p_run_over = prop(&game, "run_over");
+    let p_cauldron = prop(&game, "cauldron");
+    let p_cauldron_cd_max = prop(&game, "cauldron_cd_max");
+    let p_tree_ui = prop(&game, "tree_ui");
+    let p_sel_title = prop(&game, "sel_title");
+    let p_sel_level_text = prop(&game, "sel_level_text");
+    let p_sel_can_buy = prop(&game, "sel_can_buy");
+    let p_sel_cant_buy = prop(&game, "sel_cant_buy");
+    let p_sel_maxed = prop(&game, "sel_maxed");
+    let p_sel_cost_trophy = prop(&game, "sel_cost_trophy");
+    let p_tree_node = prop(&game, "tree_node");
+    let p_node_visible = prop(&game, "node_visible");
+    let p_node_id = prop(&game, "node_id");
+    let p_node_x = prop(&game, "node_x");
+    let p_node_y = prop(&game, "node_y");
+    let p_node_level = prop(&game, "node_level");
+    let p_tree_link = prop(&game, "tree_link");
+    let p_link_visible = prop(&game, "link_visible");
+    let p_link_dashed = prop(&game, "link_dashed");
+    let p_link_child_id = prop(&game, "link_child_id");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+    let ui_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_tree_ui))
+        .expect("объект tree_ui не найден");
+    let cauldron_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_cauldron))
+        .expect("чугунок не найден");
+
+    let step_frame = |q: &mut UiQueue,
+                      m: &mut MouseState,
+                      r: &mut Runner,
+                      g: &mut Game,
+                      st: &mut ScreenState| {
+        screens::engine_call(q, m, r, g, &screens, st, viewport, 1.0 / 60.0);
+        if let Some(err) = g.code_error() {
+            panic!("ошибка Lua: {}", err.message);
+        }
+    };
+
+    let find_button_rect = |g: &Game, st: &ScreenState, img_name: &str| -> Option<[f32; 4]> {
+        let sid = st.active();
+        screen_layout(&screens.screens[sid], sid, &g.world, st, viewport)
+            .into_iter()
+            .find_map(|part| match part {
+                Part::Element(placed) => match placed.element {
+                    Element::Button {
+                        fill: Fill::Image { image, .. },
+                        ..
+                    } if image_names[*image] == img_name => Some(placed.rect),
+                    _ => None,
+                },
+                _ => None,
+            })
+    };
+
+    let find_node_button_rect =
+        |g: &Game, st: &ScreenState, target_node_id: i64| -> Option<[f32; 4]> {
+            let sid = st.active();
+            screen_layout(&screens.screens[sid], sid, &g.world, st, viewport)
+                .into_iter()
+                .find_map(|part| match part {
+                    Part::Element(placed) => {
+                        let obj = placed.object?;
+                        if matches!(placed.element, Element::Button { .. })
+                            && g.world.flag(obj, p_tree_node)
+                            && g.world.number_like(obj, p_node_id)?.round() as i64 == target_node_id
+                        {
+                            Some(placed.rect)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                })
+        };
+
+    let has_panel_image = |g: &Game, st: &ScreenState, img_name: &str| -> bool {
+        let sid = st.active();
+        screen_layout(&screens.screens[sid], sid, &g.world, st, viewport)
+            .into_iter()
+            .any(|part| match part {
+                Part::Element(placed) => match placed.element {
+                    Element::Panel {
+                        fill: PanelFill::Fixed(Fill::Image { image, .. }),
+                        ..
+                    } => image_names[*image] == img_name,
+                    _ => false,
+                },
+                _ => false,
+            })
+    };
+
+    let click_rect = |rect: [f32; 4],
+                      q: &mut UiQueue,
+                      m: &mut MouseState,
+                      r: &mut Runner,
+                      g: &mut Game,
+                      st: &mut ScreenState| {
+        let cx = rect[0] + rect[2] / 2.0;
+        let cy = rect[1] + rect[3] / 2.0;
+        q.push_mouse_move(cx, cy);
+        q.push_mouse_down();
+        q.push_mouse_up();
+        step_frame(q, m, r, g, st);
+    };
+
+    let visible_node_ids = |g: &Game| -> BTreeSet<i64> {
+        g.world
+            .ids()
+            .filter(|&id| g.world.flag(id, p_tree_node) && g.world.flag(id, p_node_visible))
+            .map(|id| g.world.number_like(id, p_node_id).unwrap().round() as i64)
+            .collect()
+    };
+
+    let visible_links = |g: &Game| -> Vec<(i64, bool)> {
+        g.world
+            .ids()
+            .filter(|&id| g.world.flag(id, p_tree_link) && g.world.flag(id, p_link_visible))
+            .map(|id| {
+                (
+                    g.world.number_like(id, p_link_child_id).unwrap().round() as i64,
+                    g.world.flag(id, p_link_dashed),
+                )
+            })
+            .collect()
+    };
+
+    // 1. Входим на экран улучшений с 0 монет: виден ТОЛЬКО центральный узел, клыков нет, купить нельзя
+    screens::apply_command(
+        screens::ButtonCommand::ShowScreen(upgrades_screen_id),
+        &mut game,
+        &screens,
+        &mut state,
+    );
+    step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+
+    let all_nodes: Vec<(i64, f64, f64)> = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_tree_node))
+        .map(|id| {
+            (
+                game.world.number_like(id, p_node_id).unwrap().round() as i64,
+                game.world.number_like(id, p_node_x).unwrap(),
+                game.world.number_like(id, p_node_y).unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(all_nodes.len(), 32, "в дереве должно быть ровно 32 узла");
+    for i in 0..all_nodes.len() {
+        for j in (i + 1)..all_nodes.len() {
+            let dx = all_nodes[i].1 - all_nodes[j].1;
+            let dy = all_nodes[i].2 - all_nodes[j].2;
+            let dist = (dx * dx + dy * dy).sqrt();
+            assert!(
+                dist >= 144.0,
+                "узлы {} и {} стоят слишком близко: dist={dist:.1}",
+                all_nodes[i].0,
+                all_nodes[j].0
+            );
+        }
+    }
+
+    assert_eq!(visible_node_ids(&game), BTreeSet::from([1]));
+    assert!(visible_links(&game).is_empty());
+    assert!(!game.world.flag(hut_id, p_show_fangs));
+    assert!(!has_panel_image(&game, &state, "tree_fang_plaque"));
+    assert_eq!(game.world.text(ui_id, p_sel_title), Some("КРЕПКИЙ ШАЛАШ"));
+    assert_eq!(game.world.text(ui_id, p_sel_level_text), Some("0 / 1"));
+    assert!(game.world.flag(ui_id, p_sel_cant_buy));
+    assert!(!game.world.flag(ui_id, p_sel_can_buy));
+    assert!(find_button_rect(&game, &state, "tree_buy_btn").is_none());
+
+    // Повторный клик по центру без монет ничего не покупает
+    let center_rect = find_node_button_rect(&game, &state, 1).expect("центральный узел не виден");
+    click_rect(
+        center_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(visible_node_ids(&game), BTreeSet::from([1]));
+    assert!(!game.sound_window().mark(s_buy));
+
+    // 2. Даём 600 монет, повторно заходим на экран: центр готов к покупке, кнопка «КУПИТЬ» активна
+    game.world.set_number(hut_id, p_coins, 600.0);
+    screens::apply_command(
+        screens::ButtonCommand::ShowScreen(upgrades_screen_id),
+        &mut game,
+        &screens,
+        &mut state,
+    );
+    step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+    assert!(game.world.flag(ui_id, p_sel_can_buy));
+
+    let buy_rect =
+        find_button_rect(&game, &state, "tree_buy_btn").expect("кнопка КУПИТЬ должна быть активна");
+    click_rect(
+        buy_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+
+    // Звук покупки доходит через полный engine_call, монеты списаны, открылись все 4 главных луча
+    assert!(
+        game.sound_window().mark(s_buy),
+        "звук upgrade_buy из кнопки экрана должен доходить до окна звука"
+    );
+    assert_eq!(game.world.number_like(hut_id, p_coins), Some(575.0));
+    assert_eq!(game.world.number_like(hut_id, p_max_hp), Some(125.0));
+    assert!(game.world.flag(ui_id, p_sel_maxed));
+    assert_eq!(game.world.text(ui_id, p_sel_level_text), Some("МАКС."));
+    assert_eq!(
+        visible_node_ids(&game),
+        BTreeSet::from([1, 2, 19, 25, 30]),
+        "покупка центра должна открыть 4 главных луча"
+    );
+    let links_after_center = visible_links(&game);
+    assert_eq!(links_after_center.len(), 4);
+    assert!(
+        links_after_center.iter().all(|(_, dashed)| *dashed),
+        "все новые связи к некупленным узлам должны быть пунктирными"
+    );
+
+    // 3. Первый клик по «Плотным стенам» (id=2) только выбирает узел; второй клик покупает его
+    let wall_rect = find_node_button_rect(&game, &state, 2).expect("узел Плотные стены не найден");
+    click_rect(
+        wall_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(game.world.text(ui_id, p_sel_title), Some("ПЛОТНЫЕ СТЕНЫ"));
+    assert_eq!(game.world.number_like(hut_id, p_coins), Some(575.0));
+
+    click_rect(
+        wall_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(game.world.number_like(hut_id, p_coins), Some(540.0));
+    assert_eq!(game.world.number_like(hut_id, p_max_hp), Some(155.0));
+    assert_eq!(game.world.text(ui_id, p_sel_level_text), Some("1 / 3"));
+    assert_eq!(
+        visible_node_ids(&game),
+        BTreeSet::from([1, 2, 3, 9, 19, 25, 30]),
+        "1-й уровень Плотных стен должен открыть Починку после волны (3) и Колья (9)"
+    );
+    let wall_link_dashed = visible_links(&game)
+        .into_iter()
+        .find(|(child, _)| *child == 2)
+        .map(|(_, d)| d);
+    assert_eq!(
+        wall_link_dashed,
+        Some(false),
+        "связь к купленному узлу должна стать сплошной"
+    );
+
+    // 4. Перетаскивание полотна от узла >= 6 px двигает камеру доски и НЕ покупает узел
+    let view_before_drag = state.board_view(upgrades_screen_id, board_element_idx, board_cfg);
+    let drag_start_x = wall_rect[0] + wall_rect[2] / 2.0;
+    let drag_start_y = wall_rect[1] + wall_rect[3] / 2.0;
+    queue.push_mouse_move(drag_start_x, drag_start_y);
+    queue.push_mouse_down();
+    queue.push_mouse_move(drag_start_x + 90.0, drag_start_y + 45.0);
+    queue.push_mouse_up();
+    step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+    let view_after_drag = state.board_view(upgrades_screen_id, board_element_idx, board_cfg);
+    assert!(
+        (view_after_drag.pan[0] - view_before_drag.pan[0]).abs() > 50.0,
+        "перетаскивание должно сдвигать полотно дерева"
+    );
+    assert_eq!(
+        game.world.number_like(hut_id, p_coins),
+        Some(540.0),
+        "перетаскивание поверх выбранного узла не должно срабатывать как покупка"
+    );
+
+    // 5. Кнопки масштаба +, − и сброса центра работают
+    let zoom_in_rect = find_button_rect(&game, &state, "tree_zoom_in_btn").unwrap();
+    click_rect(
+        zoom_in_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    let view_zoomed = state.board_view(upgrades_screen_id, board_element_idx, board_cfg);
+    assert!(view_zoomed.zoom > view_after_drag.zoom + 0.1);
+
+    let reset_rect = find_button_rect(&game, &state, "tree_center_btn").unwrap();
+    click_rect(
+        reset_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    let view_reset = state.board_view(upgrades_screen_id, board_element_idx, board_cfg);
+    assert!((view_reset.zoom - 1.0).abs() < 1e-4);
+    assert!((view_reset.pan[0] - (-90.0)).abs() < 1e-4);
+    assert!((view_reset.pan[1] - (-110.0)).abs() < 1e-4);
+
+    // 6. Покупаем «Починку после волны» (id=3) -> открывается трофейный «Деревянный дом» (id=4),
+    // появляется плашка волчьих клыков, но без клыка купить прорыв нельзя
+    let repair_rect = find_node_button_rect(&game, &state, 3).unwrap();
+    click_rect(
+        repair_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    click_rect(
+        repair_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    assert!(visible_node_ids(&game).contains(&4));
+    assert!(
+        game.world.flag(hut_id, p_show_fangs),
+        "после открытия трофейного узла должна появиться плашка волчьих клыков"
+    );
+    assert!(has_panel_image(&game, &state, "tree_fang_plaque"));
+
+    let wood_house_rect = find_node_button_rect(&game, &state, 4).unwrap();
+    click_rect(
+        wood_house_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(game.world.text(ui_id, p_sel_title), Some("ДЕРЕВЯННЫЙ ДОМ"));
+    assert!(game.world.flag(ui_id, p_sel_cost_trophy));
+    assert!(
+        game.world.flag(ui_id, p_sel_cant_buy),
+        "без волчьего клыка прорыв нельзя купить даже при достатке монет"
+    );
+
+    // 7. Проходим 5-ю волну 1-го уровня -> получаем ровно 1 волчий клык; покупаем Деревянный дом и Жаркий очаг
+    let battle_rect = find_button_rect(&game, &state, "tree_battle_btn").unwrap();
+    click_rect(
+        battle_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), game_screen_id);
+    assert_eq!(game.world.number_like(hut_id, p_max_hp), Some(155.0));
+
+    game.world.set_number(hut_id, p_wave, 5.0);
+    game.world.set_number(hut_id, p_wave_remaining, 0.0);
+    for _ in 0..240 {
+        step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+        if game.world.number_like(hut_id, p_level).unwrap().round() as i64 == 2 {
+            break;
+        }
+    }
+    assert_eq!(
+        game.world.number_like(hut_id, p_fangs),
+        Some(1.0),
+        "первая победа на уровне 1 должна выдавать ровно 1 волчий клык"
+    );
+
+    // Возвращаемся в улучшения, покупаем трофейный «Деревянный дом» за 1 клык + 220 монет
+    game.world.set_flag(hut_id, p_run_over, true);
+    screens::apply_command(
+        screens::ButtonCommand::ShowScreen(upgrades_screen_id),
+        &mut game,
+        &screens,
+        &mut state,
+    );
+    step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+    assert!(game.world.flag(ui_id, p_sel_can_buy));
+    let coins_before_wood = game.world.number_like(hut_id, p_coins).unwrap();
+    let buy_wood_rect = find_button_rect(&game, &state, "tree_buy_btn").unwrap();
+    click_rect(
+        buy_wood_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(game.world.number_like(hut_id, p_fangs), Some(0.0));
+    assert_eq!(
+        game.world.number_like(hut_id, p_coins),
+        Some(coins_before_wood - 220.0)
+    );
+    assert_eq!(game.world.number_like(hut_id, p_max_hp), Some(275.0));
+    assert!(
+        visible_node_ids(&game).contains(&5) && visible_node_ids(&game).contains(&11),
+        "Деревянный дом должен открыть Шипы на двери (5) и ветку 2-го брата (11)"
+    );
+
+    // Покупаем Крутой кипяток (id=19) и Жаркий очаг (id=20) -> в бою перезарядка котла сокращается до 7 с
+    let boil_rect = find_node_button_rect(&game, &state, 19).unwrap();
+    click_rect(
+        boil_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    click_rect(
+        boil_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    let hearth_rect = find_node_button_rect(&game, &state, 20).unwrap();
+    click_rect(
+        hearth_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    click_rect(
+        hearth_rect,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+
+    let battle_rect2 = find_button_rect(&game, &state, "tree_battle_btn").unwrap();
+    click_rect(
+        battle_rect2,
+        &mut queue,
+        &mut mouse,
+        &mut runner,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), game_screen_id);
+    assert_eq!(game.world.number_like(hut_id, p_max_hp), Some(275.0));
+    assert_eq!(game.world.number_like(hut_id, p_hp), Some(275.0));
+    assert_eq!(
+        game.world.number_like(cauldron_id, p_cauldron_cd_max),
+        Some(7.0),
+        "Жаркий очаг 1-го уровня должен сократить перезарядку котла с 8 до 7 секунд"
+    );
+
+    // Проверяем, что уровни узлов сохраняются в объектах мира
+    let wood_level = game.world.ids().find_map(|id| {
+        if game.world.flag(id, p_tree_node)
+            && game.world.number_like(id, p_node_id)?.round() as i64 == 4
+        {
+            game.world.number_like(id, p_node_level)
+        } else {
+            None
+        }
+    });
+    assert_eq!(wood_level, Some(1.0));
 }

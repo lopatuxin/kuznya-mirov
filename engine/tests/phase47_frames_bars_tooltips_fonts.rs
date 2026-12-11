@@ -628,7 +628,7 @@ fn the_interface_is_multiplied_by_the_smaller_ratio_to_the_reference_window() {
         .iter()
         .filter_map(|part| match part {
             Part::Element(placed) => Some(placed.rect.map(|v| v * scale)),
-            Part::ScrollBar { .. } => None,
+            Part::ScrollBar { .. } | Part::BoardArea { .. } | Part::BoardLine { .. } => None,
         })
         .collect();
     let close = |a: f32, b: f32| (a - b).abs() < 1e-3;

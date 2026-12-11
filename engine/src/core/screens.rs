@@ -7,7 +7,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::game::Game;
-use super::input::{ButtonKey, DragCapture, MouseEvent, MouseState, UiEvent, UiQueue};
+use super::input::{
+    BoardPanCapture, ButtonKey, DragCapture, MouseEvent, MouseState, UiEvent, UiQueue,
+};
 use super::interface::{self, Part, Placed, SCROLL_POINTS_PER_ROW};
 use super::particles::Settings;
 use super::property::{self, PropertyId, PropertyTable};
@@ -419,6 +421,87 @@ pub enum ButtonCommand {
     Exit,
     /// «Настройки игрока»: убирает все замены клавиш игрока.
     ResetKeys,
+    /// Масштабирует доску `element` на активном экране в `factor` раз вокруг середины.
+    BoardZoom {
+        element: usize,
+        factor: f32,
+    },
+    /// Сбрасывает доску `element` на активном экране в начальные `default_pan` и `default_zoom`.
+    BoardReset {
+        element: usize,
+    },
+}
+
+/// Сетка фона доски в её координатах.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BoardGrid {
+    pub step: f32,
+    pub color: [f32; 4],
+    pub line_width: f32,
+}
+
+/// Связи между точками на доске по отбору объектов.
+#[derive(Debug, Clone)]
+pub struct BoardLinks {
+    pub for_: Selector,
+    pub from_x: PropertyId,
+    pub from_y: PropertyId,
+    pub to_x: PropertyId,
+    pub to_y: PropertyId,
+    pub width: f32,
+    pub outline_width: f32,
+    pub outline_color: [f32; 4],
+    pub color: [f32; 4],
+    pub color_dashed: [f32; 4],
+    pub dashed_flag: Option<PropertyId>,
+    pub dash: f32,
+    pub gap: f32,
+}
+
+/// Текущее положение и масштаб доски: координата доски в середине её окна и масштаб.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BoardView {
+    pub pan: [f32; 2],
+    pub zoom: f32,
+}
+
+/// Двумерная доска с перетаскиванием и масштабированием: сетка, связи и узлы по отбору `for_`.
+#[derive(Debug, Clone)]
+pub struct Board {
+    pub name: Option<String>,
+    pub placement: Placement,
+    pub zoom: [f32; 2],
+    pub default_zoom: f32,
+    pub default_pan: [f32; 2],
+    pub pan_bounds: Option<[f32; 4]>,
+    pub grid: Option<BoardGrid>,
+    pub links: Option<BoardLinks>,
+    pub for_: Selector,
+    pub x: PropertyId,
+    pub y: PropertyId,
+    pub item: Vec<Element>,
+}
+
+impl Board {
+    pub fn clamp_zoom(&self, zoom: f32) -> f32 {
+        zoom.clamp(self.zoom[0], self.zoom[1])
+    }
+
+    pub fn clamp_pan(&self, pan: [f32; 2]) -> [f32; 2] {
+        match self.pan_bounds {
+            Some([min_x, min_y, max_x, max_y]) => {
+                [pan[0].clamp(min_x, max_x), pan[1].clamp(min_y, max_y)]
+            }
+            None => pan,
+        }
+    }
+
+    pub fn default_view(&self) -> BoardView {
+        BoardView {
+            pan: self.clamp_pan(self.default_pan),
+            zoom: self.clamp_zoom(self.default_zoom),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -524,6 +607,8 @@ pub enum Element {
         row: Vec<Element>,
         scroll_color: [f32; 4],
     },
+    /// Двумерная доска с перетаскиванием и масштабированием.
+    Board(Box<Board>),
     /// «Настройки на экране»: ползунок громкости — полоса, заливка до середины бегунка и бегунок.
     Slider {
         placement: Placement,
@@ -571,10 +656,11 @@ impl Element {
             | Element::Slider { placement, .. }
             | Element::Switch { placement, .. }
             | Element::Key { placement, .. } => placement,
+            Element::Board(board) => &board.placement,
         }
     }
 
-    /// «Подсказка»: текст подсказки панели, кнопки или шкалы; у надписи и списка её нет.
+    /// «Подсказка»: текст подсказки панели, кнопки или шкалы; у надписи, списка и доски её нет.
     pub fn tooltip(&self) -> Option<&[TextPart]> {
         match self {
             Element::Panel { tooltip, .. }
@@ -582,19 +668,29 @@ impl Element {
             | Element::Bar { tooltip, .. } => tooltip.as_deref(),
             Element::Label { .. }
             | Element::List { .. }
+            | Element::Board(_)
             | Element::Slider { .. }
             | Element::Switch { .. }
             | Element::Key { .. } => None,
         }
     }
 
-    /// Панели, надписи и кнопки элемента: он сам или элементы строки списка.
+    /// Панели, надписи и кнопки элемента: он сам или элементы строки списка / узла доски.
     pub fn leaves(&self) -> impl Iterator<Item = &Element> {
         let (single, row) = match self {
             Element::List { row, .. } => (None, row.as_slice()),
+            Element::Board(board) => (None, board.item.as_slice()),
             other => (Some(other), &[][..]),
         };
         single.into_iter().chain(row)
+    }
+
+    /// Имя доски, если элемент — `Element::Board` с `name`.
+    pub fn board_name(&self) -> Option<&str> {
+        match self {
+            Element::Board(board) => board.name.as_deref(),
+            _ => None,
+        }
     }
 
     /// «Наведение»: имя места наведения панели, кнопки, ползунка, переключателя или клавиши.
@@ -675,6 +771,22 @@ impl Element {
         self.particles().is_some() && self.place_name().is_none()
     }
 
+    pub(crate) fn blocks_board_below(&self) -> bool {
+        matches!(
+            self,
+            Element::Button { .. }
+                | Element::Slider { .. }
+                | Element::Switch { .. }
+                | Element::Key { .. }
+        ) || matches!(
+            self,
+            Element::Panel {
+                show_on_hover: None,
+                ..
+            } if !self.passes_mouse()
+        )
+    }
+
     /// Отбор `for` элемента при объекте; у списка свой отбор строк, он не в счёт.
     pub fn selector(&self) -> Option<&Selector> {
         match self {
@@ -683,6 +795,7 @@ impl Element {
             | Element::Button { for_, .. }
             | Element::Bar { for_, .. } => for_.as_ref(),
             Element::List { .. }
+            | Element::Board(_)
             | Element::Slider { .. }
             | Element::Switch { .. }
             | Element::Key { .. } => None,
@@ -1050,6 +1163,8 @@ pub struct ScreenState {
     /// «Список»: на сколько строк прокручен каждый список — по экрану и номеру его элемента. Новая
     /// партия сбрасывает прокрутку.
     scrolls: HashMap<(ScreenId, usize), ListScroll>,
+    /// Вид каждой доски `(pan, zoom)` — по экрану и номеру её элемента. Сбрасывается при `new_game`/`quit`.
+    boards: HashMap<(ScreenId, usize), BoardView>,
     /// «Экраны и состояние» → «Команды»: `exit` сработал — игра просит страницу уйти к списку игр.
     exit_requested: bool,
     /// «Выбор»: выбранное место каждой группы выбора. Принадлежит странице, а не партии и не экрану: смена
@@ -1105,6 +1220,7 @@ impl ScreenState {
             awaiting_key: None,
             absorbed_keys: HashSet::new(),
             scrolls: HashMap::new(),
+            boards: HashMap::new(),
             exit_requested: false,
             chosen: HashMap::new(),
             book_page: None,
@@ -1151,6 +1267,72 @@ impl ScreenState {
 
     fn reset_scrolls(&mut self) {
         self.scrolls.clear();
+        self.boards.clear();
+    }
+
+    /// Текущий вид доски `(pan, zoom)` на экране `screen` по номеру элемента `element`.
+    pub fn board_view(&self, screen: ScreenId, element: usize, board: &Board) -> BoardView {
+        self.boards
+            .get(&(screen, element))
+            .copied()
+            .unwrap_or_else(|| board.default_view())
+    }
+
+    fn pan_board(&mut self, screen: ScreenId, element: usize, board: &Board, delta: [f32; 2]) {
+        let mut view = self.board_view(screen, element, board);
+        view.pan = board.clamp_pan([
+            view.pan[0] - delta[0] / view.zoom,
+            view.pan[1] - delta[1] / view.zoom,
+        ]);
+        self.boards.insert((screen, element), view);
+    }
+
+    fn zoom_board_center(&mut self, screen: ScreenId, element: usize, board: &Board, factor: f32) {
+        if !factor.is_finite() || factor <= 0.0 {
+            return;
+        }
+        let mut view = self.board_view(screen, element, board);
+        view.zoom = board.clamp_zoom(view.zoom * factor);
+        view.pan = board.clamp_pan(view.pan);
+        self.boards.insert((screen, element), view);
+    }
+
+    fn zoom_board_at(
+        &mut self,
+        screen: ScreenId,
+        element: usize,
+        board: &Board,
+        board_rect: [f32; 4],
+        point: [f32; 2],
+        factor: f32,
+    ) -> bool {
+        if !factor.is_finite() || factor <= 0.0 {
+            return false;
+        }
+        let prev = self.board_view(screen, element, board);
+        let new_zoom = board.clamp_zoom(prev.zoom * factor);
+        if (new_zoom - prev.zoom).abs() == 0.0 {
+            return false;
+        }
+        let center = [
+            board_rect[0] + board_rect[2] * 0.5,
+            board_rect[1] + board_rect[3] * 0.5,
+        ];
+        let anchor_board = interface::screen_to_board(point, board_rect, prev);
+        let new_pan = board.clamp_pan([
+            anchor_board[0] - (point[0] - center[0]) / new_zoom,
+            anchor_board[1] - (point[1] - center[1]) / new_zoom,
+        ]);
+        let next = BoardView {
+            pan: new_pan,
+            zoom: new_zoom,
+        };
+        self.boards.insert((screen, element), next);
+        next != prev
+    }
+
+    fn reset_board(&mut self, screen: ScreenId, element: usize, board: &Board) {
+        self.boards.insert((screen, element), board.default_view());
     }
 
     pub fn active(&self) -> ScreenId {
@@ -1441,6 +1623,7 @@ fn apply_command_recording(
     {
         clear_callback_hover(game, config, state, events.as_deref_mut());
     }
+    let screen_before = state.active();
     let mut initial_values = Vec::new();
     match cmd {
         ButtonCommand::ShowScreen(target) => switch_to(state, config, game, target, Chain::Push),
@@ -1475,9 +1658,22 @@ fn apply_command_recording(
         // screen, no queued anything — the whole command is this one flip.
         ButtonCommand::ToggleSound => state.sound_enabled = !state.sound_enabled,
         ButtonCommand::ResetKeys => state.reset_keys(),
+        ButtonCommand::BoardZoom { element, factor } => {
+            if let Some(Element::Board(board)) = config.screens[screen_before].elements.get(element)
+            {
+                state.zoom_board_center(screen_before, element, board, factor);
+            }
+        }
+        ButtonCommand::BoardReset { element } => {
+            if let Some(Element::Board(board)) = config.screens[screen_before].elements.get(element)
+            {
+                state.reset_board(screen_before, element, board);
+            }
+        }
     }
     if let Some(events) = events {
         events.push(RecordedEvent::Command {
+            screen: screen_before,
             cmd,
             object,
             initial_values,
@@ -1544,6 +1740,17 @@ pub fn tick(
     dt_seconds: f64,
 ) {
     runner.advance_or_reset(game, dt_seconds, state.is_live(config));
+    handle_outcome(game, config, state);
+}
+
+fn tick_keeping_marks(
+    runner: &mut super::runner::Runner,
+    game: &mut Game,
+    config: &ScreensConfig,
+    state: &mut ScreenState,
+    dt_seconds: f64,
+) {
+    runner.advance_or_reset_keeping_marks(game, dt_seconds, state.is_live(config));
     handle_outcome(game, config, state);
 }
 
@@ -1685,32 +1892,63 @@ enum InterfaceHit<'a> {
 }
 
 fn topmost_interface_hit<'a>(parts: &[Part<'a>], point: [f32; 2]) -> Option<InterfaceHit<'a>> {
-    let mut topmost_panel = None;
+    let mut topmost_panel: Option<Placed<'a>> = None;
     for part in parts.iter().rev() {
-        let Part::Element(placed) = part else {
-            continue;
-        };
-        if !placed.contains(point) {
-            continue;
-        }
-        match placed.element {
-            Element::Button { .. } if placed.locked => return Some(InterfaceHit::Locked),
-            Element::Button { .. } => return Some(InterfaceHit::Button(*placed)),
-            Element::Slider { .. } | Element::Switch { .. } | Element::Key { .. } => {
-                return Some(InterfaceHit::Control(*placed));
+        match part {
+            Part::BoardArea { rect } if interface::contains(*rect, point) => {
+                return topmost_panel.map(InterfaceHit::Panel);
             }
-            // «Наведение»: панель с `show_on_hover` прозрачна для мыши, видна она сейчас или нет.
-            // «На экране»: и панель-источник частиц без `name`.
-            Element::Panel {
-                show_on_hover: None,
-                ..
-            } if !placed.element.passes_mouse() => {
-                topmost_panel.get_or_insert(*placed);
+            Part::Element(placed) if placed.contains(point) => {
+                if placed.clip.is_some()
+                    && let Some(panel) = topmost_panel
+                    && (panel.key.element > placed.key.element
+                        || panel.key.object != placed.key.object)
+                {
+                    return Some(InterfaceHit::Panel(panel));
+                }
+                match placed.element {
+                    Element::Button { .. } if placed.locked => return Some(InterfaceHit::Locked),
+                    Element::Button { .. } => return Some(InterfaceHit::Button(*placed)),
+                    Element::Slider { .. } | Element::Switch { .. } | Element::Key { .. } => {
+                        return Some(InterfaceHit::Control(*placed));
+                    }
+                    // «Наведение»: панель с `show_on_hover` прозрачна для мыши, видна она сейчас или нет.
+                    // «На экране»: и панель-источник частиц без `name`.
+                    Element::Panel {
+                        show_on_hover: None,
+                        ..
+                    } if !placed.element.passes_mouse() => {
+                        topmost_panel.get_or_insert(*placed);
+                    }
+                    _ => {}
+                }
             }
             _ => {}
         }
     }
     topmost_panel.map(InterfaceHit::Panel)
+}
+
+fn exposed_board_under(
+    screen: &Screen,
+    world: &World,
+    parts: &[Part<'_>],
+    viewport: [f32; 2],
+    point: [f32; 2],
+) -> Option<usize> {
+    let board_index = interface::board_under(screen, viewport, point)?;
+    if interface::list_under(screen, world, viewport, point)
+        .is_some_and(|list_index| list_index > board_index)
+    {
+        return None;
+    }
+    let covered = parts.iter().any(|part| match part {
+        Part::Element(placed) if placed.key.element > board_index && placed.contains(point) => {
+            placed.element.blocks_board_below()
+        }
+        _ => false,
+    });
+    (!covered).then_some(board_index)
 }
 
 fn clear_callback_hover(
@@ -1740,7 +1978,7 @@ fn callback_button(
     state: &ScreenState,
     viewport: [f32; 2],
 ) -> Option<(ButtonKey, Option<RunId>, Option<RunId>)> {
-    if !state.pointer {
+    if !state.pointer || mouse.board_pan.is_some_and(|pan| pan.moved) {
         return None;
     }
     let screen = state.active();
@@ -1752,8 +1990,8 @@ fn callback_button(
         state,
         frame.viewport,
     );
-    let InterfaceHit::Button(placed) = topmost_interface_hit(&parts, frame.point(mouse.position))?
-    else {
+    let point = frame.point(mouse.position);
+    let InterfaceHit::Button(placed) = topmost_interface_hit(&parts, point)? else {
         return None;
     };
     let Element::Button {
@@ -1789,7 +2027,10 @@ fn refresh_callback_hover(
     let Some((key, enter, leave)) = callback_button(mouse, game, config, state, viewport) else {
         return;
     };
-    if state.suppress_hover || mouse.captured.is_some() {
+    if state.suppress_hover
+        || mouse.captured.is_some()
+        || mouse.board_pan.is_some_and(|pan| pan.moved)
+    {
         return;
     }
     state.callback_hover = Some(CallbackHover {
@@ -1838,6 +2079,7 @@ pub fn over_interface(
     let frame = config.ui_frame(screen_id, window);
     let point = frame.point(point);
     interface::list_under(screen, world, frame.viewport, point).is_some()
+        || interface::board_under(screen, frame.viewport, point).is_some()
         || topmost_interface_hit(
             &interface::layout(screen, screen_id, world, state, frame.viewport),
             point,
@@ -1845,9 +2087,8 @@ pub fn over_interface(
         .is_some()
 }
 
-/// «Интерфейс игры» → «Список»: колесо на `delta_y` точек над списком сдвигает его строки — на одну за
-/// каждые сто точек. `true`, если под точкой список со строками: камера колесо тогда не получает, даже
-/// когда все строки видны.
+/// «Интерфейс игры» → «Список» и «Доска»: колесо над списком сдвигает его строки, над открытой доской —
+/// меняет масштаб вокруг курсора. `true`, если колесо ушло списку или доске.
 pub fn scroll_wheel(
     config: &ScreensConfig,
     state: &mut ScreenState,
@@ -1859,8 +2100,30 @@ pub fn scroll_wheel(
     let screen_id = state.active();
     let screen = &config.screens[screen_id];
     let frame = config.ui_frame(screen_id, window);
-    let Some(index) = interface::list_under(screen, world, frame.viewport, frame.point(point))
-    else {
+    let point = frame.point(point);
+    let list_index = interface::list_under(screen, world, frame.viewport, point);
+    let board_any = interface::board_under(screen, frame.viewport, point);
+    if let Some(board_idx) = board_any
+        && list_index.is_none_or(|list_idx| board_idx > list_idx)
+    {
+        let parts = interface::layout(screen, screen_id, world, state, frame.viewport);
+        if exposed_board_under(screen, world, &parts, frame.viewport, point) != Some(board_idx) {
+            return false;
+        }
+        if let Element::Board(board) = &screen.elements[board_idx]
+            && delta_y.is_finite()
+        {
+            let [bx, by] = board.placement.top_left(frame.viewport);
+            let board_rect = [bx, by, board.placement.size[0], board.placement.size[1]];
+            let exponent = (-delta_y / 100.0).clamp(-40.0, 40.0) as f32;
+            let factor = 1.15_f32.powf(exponent);
+            if state.zoom_board_at(screen_id, board_idx, board, board_rect, point, factor) {
+                state.suppress_hover = false;
+            }
+        }
+        return true;
+    }
+    let Some(index) = list_index else {
         return false;
     };
     if let Element::List {
@@ -1909,18 +2172,44 @@ enum MouseOutcome {
     PressedKey,
     /// Клавиша экрана настроек отпущена над собой: ждать клавишу игрока для этой клавиши игры.
     AwaitKey(String),
+    /// Перетаскивание доски `element` на сдвиг курсора `delta` в точках `screens.json`.
+    BoardPan {
+        element: usize,
+        delta: [f32; 2],
+    },
 }
 
-/// Нажатие левой кнопки: его забирает кнопка или панель под курсором, иначе на живом экране — мир.
+/// Нажатие левой кнопки: его забирает кнопка или панель под курсором, иначе открытая доска, иначе на живом экране — мир.
+#[allow(clippy::too_many_arguments)]
 fn press_outcome(
     mouse: &mut MouseState,
+    screen: &Screen,
+    screen_id: ScreenId,
     parts: &[Part<'_>],
+    viewport: [f32; 2],
     world_accepts: bool,
     point: [f32; 2],
     image_object: Option<u32>,
     world: &World,
     opened: u64,
 ) -> MouseOutcome {
+    if let Some(board_index) = exposed_board_under(screen, world, parts, viewport, point) {
+        mouse.board_pan = Some(BoardPanCapture {
+            opened,
+            screen: screen_id,
+            element: board_index,
+            origin_pointer: point,
+            last_pointer: point,
+            moved: false,
+        });
+        if let Some(InterfaceHit::Button(placed)) = topmost_interface_hit(parts, point)
+            && placed.key.element == board_index
+        {
+            mouse.captured = Some(placed.key);
+            return choose_outcome(&placed);
+        }
+        return MouseOutcome::None;
+    }
     match topmost_interface_hit(parts, point) {
         Some(InterfaceHit::Button(placed)) => {
             mouse.captured = Some(placed.key);
@@ -2041,14 +2330,21 @@ fn cancel_drag_from_previous_screen(mouse: &mut MouseState, opened: u64) {
         mouse.drag = None;
         mouse.captured = None;
     }
+    if mouse.board_pan.is_some_and(|pan| pan.opened != opened) {
+        mouse.board_pan = None;
+        mouse.captured = None;
+    }
 }
 
 /// Applies one queued mouse event to `mouse`'s hover/capture state against `screen`'s elements —
 /// «Интерфейс игры» → «Мышь», «Мышь в мире», требования 13–16. A press over a button or panel
 /// never reaches the world; elsewhere, on a live screen, it does, as `MouseLeft` — and the
 /// matching release goes wherever that press went, regardless of where the cursor sits by then.
+#[allow(clippy::too_many_arguments)]
 fn handle_mouse_event(
     mouse: &mut MouseState,
+    screen: &Screen,
+    screen_id: ScreenId,
     parts: &[Part<'_>],
     world_accepts: bool,
     frame: UiFrame,
@@ -2061,10 +2357,38 @@ fn handle_mouse_event(
             mouse.hover = None;
             mouse.captured = None;
             mouse.drag = None;
+            mouse.board_pan = None;
             MouseOutcome::None
         }
         MouseEvent::Move(pos) => {
             mouse.position = pos;
+            if let Some(pan) = &mut mouse.board_pan {
+                if pan.opened != opened || pan.screen != screen_id {
+                    mouse.board_pan = None;
+                } else {
+                    const BOARD_PAN_THRESHOLD: f32 = 6.0;
+                    let cur = frame.point(pos);
+                    if !pan.moved {
+                        let dx = cur[0] - pan.origin_pointer[0];
+                        let dy = cur[1] - pan.origin_pointer[1];
+                        if dx.hypot(dy) >= BOARD_PAN_THRESHOLD {
+                            pan.moved = true;
+                            mouse.captured = None;
+                            mouse.hover = None;
+                            mouse.drag = None;
+                        }
+                    }
+                    if pan.moved {
+                        let delta = [cur[0] - pan.last_pointer[0], cur[1] - pan.last_pointer[1]];
+                        pan.last_pointer = cur;
+                        return MouseOutcome::BoardPan {
+                            element: pan.element,
+                            delta,
+                        };
+                    }
+                    return MouseOutcome::None;
+                }
+            }
             if let Some(drag) = &mut mouse.drag {
                 const DRAG_DISTANCE_PX: f32 = 5.0;
                 let dx = pos[0] - drag.origin[0];
@@ -2075,7 +2399,8 @@ fn handle_mouse_event(
             if let Some(captured) = mouse.captured {
                 return dragged_outcome(parts, captured, frame.point(pos));
             }
-            mouse.hover = match topmost_interface_hit(parts, frame.point(pos)) {
+            let point = frame.point(pos);
+            mouse.hover = match topmost_interface_hit(parts, point) {
                 Some(InterfaceHit::Button(placed)) => Some(placed.key),
                 _ => None,
             };
@@ -2085,9 +2410,13 @@ fn handle_mouse_event(
             mouse.presses = mouse.presses.wrapping_add(1);
             let point = frame.point(mouse.position);
             mouse.drag = None;
+            mouse.board_pan = None;
             press_outcome(
                 mouse,
+                screen,
+                screen_id,
                 parts,
+                frame.viewport,
                 world_accepts,
                 point,
                 image_object,
@@ -2097,6 +2426,13 @@ fn handle_mouse_event(
         }
         MouseEvent::Up => {
             mouse.releases = mouse.releases.wrapping_add(1);
+            if let Some(pan) = mouse.board_pan.take()
+                && pan.moved
+            {
+                mouse.captured = None;
+                mouse.drag = None;
+                return MouseOutcome::None;
+            }
             if mouse.world_captured {
                 mouse.world_captured = false;
                 return MouseOutcome::WorldRelease;
@@ -2147,6 +2483,7 @@ pub enum RecordedEvent {
     WorldClick(u32),
     /// Команда и объект кнопки — строки списка или элемента с `for`, если он был.
     Command {
+        screen: ScreenId,
         cmd: ButtonCommand,
         object: Option<u32>,
         initial_values: Vec<(String, PropertyId, Value)>,
@@ -2217,6 +2554,8 @@ pub fn process_ui_queue_recording(
                 let accepts = world_accepts_input(game, config, state);
                 let outcome = handle_mouse_event(
                     mouse,
+                    &config.screens[screen_id],
+                    screen_id,
                     &parts,
                     accepts,
                     frame,
@@ -2279,6 +2618,13 @@ pub fn process_ui_queue_recording(
                     ),
                     MouseOutcome::Switch(Toggle::Fullscreen) => state.fullscreen_requested = true,
                     MouseOutcome::AwaitKey(game_key) => state.awaiting_key = Some(game_key),
+                    MouseOutcome::BoardPan { element, delta } => {
+                        if let Some(Element::Board(board)) =
+                            config.screens[screen_id].elements.get(element)
+                        {
+                            state.pan_board(screen_id, element, board, delta);
+                        }
+                    }
                     MouseOutcome::PressedKey | MouseOutcome::None => {}
                 }
             }
@@ -2352,6 +2698,7 @@ pub fn engine_call_recording(
     mut events: Option<&mut Vec<RecordedEvent>>,
     apply_now: bool,
 ) {
+    game.sound_window_mut().clear_marks();
     process_ui_queue_recording(
         queue,
         mouse,
@@ -2363,7 +2710,7 @@ pub fn engine_call_recording(
         apply_now,
     );
     release_keys_if_time_stopped(game, config, state, events);
-    tick(runner, game, config, state, dt_seconds);
+    tick_keeping_marks(runner, game, config, state, dt_seconds);
     write_sound_frame(game, config, state);
 }
 

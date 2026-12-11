@@ -1345,6 +1345,7 @@ fn compose_ui(
         rects: Vec::with_capacity(screen.elements.len()),
         ..UiLayers::default()
     };
+    layers.ensure_batch(None);
     let mut paints = Vec::new();
     let (choices, page_text_opacity, turning_page) = if let Some(book) = &screen.book
         && let Some(selected) = book.selected(state)
@@ -1384,7 +1385,15 @@ fn compose_ui(
     let mut particle_paints =
         atlas::screen_particle_paints(&parts, &lit, screen_particles, cell).peekable();
     for (index, part) in parts.iter().enumerate() {
+        let part_clip = match part {
+            Part::BoardArea { .. } => continue,
+            Part::BoardLine { clip, .. } => Some(*clip),
+            Part::Element(placed) => placed.clip,
+            Part::ScrollBar { .. } => None,
+        };
+        layers.ensure_batch(part_clip);
         let placed = match part {
+            Part::BoardArea { .. } => continue,
             Part::ScrollBar { rect, color } => {
                 layers.rects.push(draw_rect(&RectPaint::flat(
                     [rect[0], rect[1]],
@@ -1394,6 +1403,22 @@ fn compose_ui(
                     false,
                     false,
                 )));
+                continue;
+            }
+            Part::BoardLine {
+                rect, angle, color, ..
+            } => {
+                layers.rects.push(draw_rect(&RectPaint {
+                    angle: *angle,
+                    ..RectPaint::flat(
+                        [rect[0], rect[1]],
+                        [rect[2], rect[3]],
+                        *color,
+                        atlas::WHITE_PIXEL,
+                        false,
+                        false,
+                    )
+                }));
                 continue;
             }
             Part::Element(placed) => placed,
@@ -1450,6 +1475,7 @@ fn compose_ui(
             continue;
         }
         let rect = placed.rect;
+        let scale = placed.scale;
         let mut fill = |fill: &Fill, rect: [f32; 4], image_scale: f32| {
             push_fill(
                 &mut layers.rects,
@@ -1467,7 +1493,7 @@ fn compose_ui(
                 fill: PanelFill::Fixed(panel_fill),
                 image_scale,
                 ..
-            } => fill(panel_fill, rect, *image_scale),
+            } => fill(panel_fill, rect, *image_scale * scale),
             // «Элемент при объекте»: картинку называет свойство объекта; картинку, которую панель не берёт
             // (видео, `frame_by`, `size`), — не рисуем, как и неизвестное имя.
             screens::Element::Panel {
@@ -1489,7 +1515,7 @@ fn compose_ui(
                             opacity: *opacity,
                         },
                         rect,
-                        *image_scale,
+                        *image_scale * scale,
                     );
                 }
             }
@@ -1516,7 +1542,7 @@ fn compose_ui(
                             opacity: *opacity,
                         },
                         rect,
-                        *image_scale,
+                        *image_scale * scale,
                     );
                 }
             }
@@ -1532,7 +1558,7 @@ fn compose_ui(
                     continue;
                 };
                 if let Some(back) = back {
-                    fill(back, rect, *image_scale);
+                    fill(back, rect, *image_scale * scale);
                 }
                 // «След потери»: под заливкой, над подложкой.
                 if let Some(trail) = trail
@@ -1546,10 +1572,10 @@ fn compose_ui(
                     )
                     && let Some(trail_rect) = interface::bar_fill_rect(rect, edge)
                 {
-                    fill(trail, trail_rect, *image_scale);
+                    fill(trail, trail_rect, *image_scale * scale);
                 }
                 if let Some(fill_rect) = interface::bar_fill_rect(rect, share) {
-                    fill(bar_fill, fill_rect, *image_scale);
+                    fill(bar_fill, fill_rect, *image_scale * scale);
                 }
             }
             screens::Element::Label {
@@ -1575,7 +1601,7 @@ fn compose_ui(
                         Some(choices),
                     ),
                     font: *font,
-                    font_size_px: *font_size,
+                    font_size_px: *font_size * scale,
                     color,
                     align: *align,
                     wrap: *wrap,
@@ -1596,7 +1622,7 @@ fn compose_ui(
             } => {
                 let chosen =
                     screens::button_fill(button_fill, fill_hover, fill_pressed, placed.key, mouse);
-                fill(chosen, rect, *image_scale);
+                fill(chosen, rect, *image_scale * scale);
                 let mut color =
                     screens::button_text_color(*text_color, *text_color_disabled, placed.locked);
                 color[3] *= page_text_opacity;
@@ -1611,7 +1637,7 @@ fn compose_ui(
                         Some(choices),
                     ),
                     font: *font,
-                    font_size_px: *font_size,
+                    font_size_px: *font_size * scale,
                     color,
                     align: screens::Align::Center,
                     wrap: false,
@@ -1677,7 +1703,7 @@ fn compose_ui(
                     rect_px: rect,
                 });
             }
-            screens::Element::List { .. } => {}
+            screens::Element::List { .. } | screens::Element::Board(_) => {}
         }
         // «На экране»: частицы панели — сразу поверх неё, до следующего элемента списка.
         while let Some((_, paint)) = particle_paints.next_if(|(at, _)| *at == index) {
@@ -1685,11 +1711,13 @@ fn compose_ui(
         }
     }
     // Частицы ушедших источников доживают поверх элементов, под текстом.
+    layers.ensure_batch(None);
     layers.rects.extend(
         screen_particles
             .orphan_sprites()
             .map(|(_, sprite)| draw_rect(&atlas::screen_particle_paint(&sprite, cell))),
     );
+    layers.finish_batches();
     renderer.set_panel_videos(&panel_videos);
     let drag = screens::dragged_button(&parts, mouse, world, state.opened());
     if let Some((source, drag)) = drag {

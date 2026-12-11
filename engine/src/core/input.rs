@@ -223,6 +223,16 @@ pub struct DragCapture {
     pub moved: bool,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct BoardPanCapture {
+    pub opened: u64,
+    pub screen: usize,
+    pub element: usize,
+    pub origin_pointer: [f32; 2],
+    pub last_pointer: [f32; 2],
+    pub moved: bool,
+}
+
 /// Cursor position plus which button is hovered or has captured the press — «Интерфейс игры» →
 /// «Мышь».
 #[derive(Debug, Clone, Copy, Default)]
@@ -232,6 +242,7 @@ pub struct MouseState {
     pub hover: Option<ButtonKey>,
     pub captured: Option<ButtonKey>,
     pub drag: Option<DragCapture>,
+    pub board_pan: Option<BoardPanCapture>,
     /// «Мышь в мире», требования 13–15: whether the press currently held down went to the world
     /// as `MouseLeft` (not over a button or a panel) — decides where the matching release goes,
     /// wherever the cursor sits when it comes.

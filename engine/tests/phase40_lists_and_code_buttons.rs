@@ -137,7 +137,7 @@ fn layout_parts_count(ui: &Ui) -> (usize, Vec<[f32; 4]>) {
         .iter()
         .filter_map(|part| match part {
             Part::ScrollBar { rect, .. } => Some(*rect),
-            Part::Element(_) => None,
+            Part::Element(_) | Part::BoardArea { .. } | Part::BoardLine { .. } => None,
         })
         .collect();
     (parts.len(), bars)

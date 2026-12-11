@@ -66,14 +66,50 @@ pub struct DrawRect {
     pub vertical_offsets: [f32; 4],
 }
 
-/// Интерфейс кадра: прямоугольники и надписи элементов экрана, а над ними, поверх текста всех элементов, —
-/// слой подсказки → «Интерфейс игры» → «Отрисовка».
+/// Один слой интерфейса: прямоугольники, текст поверх них и необязательный прямоугольник обрезки в
+/// точках `screens.json`. Элементы после доски попадают в отдельный слой и рисуются поверх её текста.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UiBatch {
+    pub rects: std::ops::Range<usize>,
+    pub texts: std::ops::Range<usize>,
+    pub clip: Option<[f32; 4]>,
+}
+
+/// Интерфейс кадра: прямоугольники и надписи элементов экрана, разбитые по слоям обрезки (`batches`), а
+/// над ними, поверх текста всех элементов, — слой подсказки → «Интерфейс игры» → «Отрисовка».
 #[derive(Default)]
 pub struct UiLayers {
     pub rects: Vec<DrawRect>,
     pub texts: Vec<TextDraw>,
+    pub batches: Vec<UiBatch>,
     pub tooltip_rects: Vec<DrawRect>,
     pub tooltip_texts: Vec<TextDraw>,
+}
+
+impl UiLayers {
+    pub fn ensure_batch(&mut self, clip: Option<[f32; 4]>) {
+        if let Some(last) = self.batches.last_mut() {
+            if last.clip == clip {
+                return;
+            }
+            last.rects.end = self.rects.len();
+            last.texts.end = self.texts.len();
+        }
+        let rect_start = self.rects.len();
+        let text_start = self.texts.len();
+        self.batches.push(UiBatch {
+            rects: rect_start..rect_start,
+            texts: text_start..text_start,
+            clip,
+        });
+    }
+
+    pub fn finish_batches(&mut self) {
+        if let Some(last) = self.batches.last_mut() {
+            last.rects.end = self.rects.len();
+            last.texts.end = self.texts.len();
+        }
+    }
 }
 
 /// Шрифт игры, как его просит раскладка текста: семейство из файла и настройки из `files.fonts`.
@@ -275,13 +311,14 @@ pub struct Renderer {
     text_cache: glyphon::Cache,
     text_atlas: glyphon::TextAtlas,
     text_viewport: glyphon::Viewport,
-    text_renderer: glyphon::TextRenderer,
+    /// По рендереру текста на каждый текстовый слой интерфейса (`UiBatch`), растут по мере надобности.
+    ui_text_renderers: Vec<glyphon::TextRenderer>,
     /// «Надписи и полоски в мире», требование 14: `TextRenderer`s sharing the same atlas/cache/viewport
-    /// as `text_renderer` — glyphon's own renderer holds one prepared batch at a time, so a world-text
+    /// as `ui_text_renderers` — glyphon's own renderer holds one prepared batch at a time, so a world-text
     /// pass drawn *between* the world and interface rectangle passes (this module's own doc comment on
-    /// `render_frame`) needs its own instance rather than a second `prepare`/`render` on `text_renderer`,
-    /// which would just overwrite the interface's batch. «Картинки в мире», требование 5: по одному на
-    /// каждый отрезок надписей кадра (`WorldRun::Texts`), растут по мере надобности.
+    /// `render_frame`) needs its own instance rather than overwriting an interface batch.
+    /// «Картинки в мире», требование 5: по одному на каждый отрезок надписей кадра (`WorldRun::Texts`),
+    /// растут по мере надобности.
     world_text_renderers: Vec<glyphon::TextRenderer>,
     /// «Подсказка»: свой рендерер текста — подсказка рисуется поверх текста всех элементов экрана.
     tooltip_text_renderer: glyphon::TextRenderer,
@@ -657,12 +694,6 @@ impl Renderer {
             glyphon::ColorMode::Web,
         );
         let text_viewport = glyphon::Viewport::new(&device, &text_cache);
-        let text_renderer = glyphon::TextRenderer::new(
-            &mut text_atlas,
-            &device,
-            wgpu::MultisampleState::default(),
-            None,
-        );
         let tooltip_text_renderer = glyphon::TextRenderer::new(
             &mut text_atlas,
             &device,
@@ -698,7 +729,7 @@ impl Renderer {
             text_cache,
             text_atlas,
             text_viewport,
-            text_renderer,
+            ui_text_renderers: Vec::new(),
             world_text_renderers: Vec::new(),
             tooltip_text_renderer,
             fonts: Vec::new(),
@@ -807,6 +838,14 @@ impl Renderer {
             &self.text_cache,
             self.config.format,
             glyphon::ColorMode::Web,
+        );
+        self.ui_text_renderers.clear();
+        self.world_text_renderers.clear();
+        self.tooltip_text_renderer = glyphon::TextRenderer::new(
+            &mut self.text_atlas,
+            &self.device,
+            wgpu::MultisampleState::default(),
+            None,
         );
     }
 
@@ -1184,6 +1223,12 @@ impl Renderer {
     /// interface's panels and buttons (`ui_instances`, window pixels), then the interface's text
     /// (`texts`) on top of everything.
     pub fn render_frame(&mut self, world: &WorldOverlay, ui: &UiLayers) -> Result<(), String> {
+        let result = self.render_frame_inner(world, ui);
+        self.text_atlas.trim();
+        result
+    }
+
+    fn render_frame_inner(&mut self, world: &WorldOverlay, ui: &UiLayers) -> Result<(), String> {
         let (world_text_counts, ui_counts) = self.upload_overlay(world, ui)?;
         let Some(surface_texture) = self.acquire_frame()? else {
             return Ok(()); // occluded/timeout: skip this frame, try again next tick
@@ -1230,6 +1275,17 @@ impl Renderer {
     /// (`world.instances`, в точках окна), надписи и картинки в мире, интерфейс — надписи и полоски над
     /// фигурами не закрывает ничто.
     pub fn render_frame_3d(
+        &mut self,
+        frame: &gpu3d::Scene3dFrame<'_>,
+        world: &WorldOverlay,
+        ui: &UiLayers,
+    ) -> Result<(), String> {
+        let result = self.render_frame_3d_inner(frame, world, ui);
+        self.text_atlas.trim();
+        result
+    }
+
+    fn render_frame_3d_inner(
         &mut self,
         frame: &gpu3d::Scene3dFrame<'_>,
         world: &WorldOverlay,
@@ -1344,34 +1400,104 @@ impl Renderer {
             );
         }
 
-        let texts = self.prepare_ui_texts(&ui.texts, false)?;
-        let tooltip_texts = self.prepare_ui_texts(&ui.tooltip_texts, true)?;
+        let ui_px_scale = self.ui_scale.map(|axis| axis * self.device_pixel_ratio);
+        let surface = [self.config.width, self.config.height];
+        let full_scissor = [0, 0, self.config.width, self.config.height];
+        let mut prepared_batches = Vec::with_capacity(ui.batches.len());
+        let mut next_text_renderer = 0;
+        for batch in &ui.batches {
+            let scissor = match batch.clip {
+                Some(clip) => text_area::scissor_rect(clip, ui_px_scale, surface),
+                None => Some(full_scissor),
+            };
+            let Some(scissor) = scissor else {
+                prepared_batches.push(PreparedUiBatch {
+                    rects: 0..0,
+                    scissor: None,
+                    text_renderer: 0,
+                    texts: 0,
+                });
+                continue;
+            };
+            let text_clip = batch.clip.map(|_| scissor);
+            let texts = if batch.texts.is_empty() {
+                0
+            } else {
+                let count = self.prepare_ui_text_batch(
+                    next_text_renderer,
+                    &ui.texts[batch.texts.clone()],
+                    text_clip,
+                )?;
+                if count > 0 {
+                    next_text_renderer += 1;
+                }
+                count
+            };
+            let text_renderer = next_text_renderer.saturating_sub(1);
+            prepared_batches.push(PreparedUiBatch {
+                rects: batch.rects.clone(),
+                scissor: Some(scissor),
+                text_renderer,
+                texts,
+            });
+        }
+
+        let tooltip_texts = self.prepare_tooltip_texts(&ui.tooltip_texts)?;
         Ok((
             world_text_counts,
             UiCounts {
                 rects: ui.rects.len(),
-                texts,
+                batches: prepared_batches,
                 tooltip_rects: ui.tooltip_rects.len(),
                 tooltip_texts,
             },
         ))
     }
 
-    /// Готовит надписи интерфейса рендерером элементов или, с `tooltip`, рендерером подсказки. Отвечает,
-    /// сколько надписей готово к рисованию.
-    fn prepare_ui_texts(&mut self, texts: &[TextDraw], tooltip: bool) -> Result<usize, String> {
+    /// Готовит надписи одного текстового слоя интерфейса рендерером `index` (растёт по мере надобности).
+    fn prepare_ui_text_batch(
+        &mut self,
+        index: usize,
+        texts: &[TextDraw],
+        clip: Option<[u32; 4]>,
+    ) -> Result<usize, String> {
         let buffers = self.build_text_buffers(texts);
-        let text_areas = text_areas_from(&buffers, self.canvas_size_px);
+        let text_areas = text_areas_from(&buffers, self.canvas_size_px, clip);
         let count = text_areas.len();
         if count == 0 {
             return Ok(0);
         }
-        let renderer = if tooltip {
-            &mut self.tooltip_text_renderer
-        } else {
-            &mut self.text_renderer
-        };
-        renderer
+        while self.ui_text_renderers.len() <= index {
+            self.ui_text_renderers.push(glyphon::TextRenderer::new(
+                &mut self.text_atlas,
+                &self.device,
+                wgpu::MultisampleState::default(),
+                None,
+            ));
+        }
+        self.ui_text_renderers[index]
+            .prepare(
+                &self.device,
+                &self.queue,
+                &mut self.font_system,
+                &mut self.text_atlas,
+                &self.text_viewport,
+                text_areas,
+                &mut self.swash_cache,
+            )
+            .map_err(|e| format!("не удалось подготовить текст: {e:?}"))?;
+        Ok(count)
+    }
+
+    /// Готовит надписи подсказки. Отвечает, сколько надписей готово к рисованию.
+    fn prepare_tooltip_texts(&mut self, texts: &[TextDraw]) -> Result<usize, String> {
+        let buffers = self.build_text_buffers(texts);
+        let text_areas = text_areas_from(&buffers, self.canvas_size_px, None);
+        let count = text_areas.len();
+        if count == 0 {
+            return Ok(0);
+        }
+        self.tooltip_text_renderer
             .prepare(
                 &self.device,
                 &self.queue,
@@ -1401,7 +1527,7 @@ impl Renderer {
             ));
         }
         let buffers = self.build_world_text_buffers(texts);
-        let areas = text_areas_from(&buffers, self.canvas_size_px);
+        let areas = text_areas_from(&buffers, self.canvas_size_px, None);
         let count = areas.len();
         if count > 0 {
             self.world_text_renderers[index]
@@ -1419,9 +1545,8 @@ impl Renderer {
         Ok(count)
     }
 
-    /// Рисует в открытом проходе слои по порядку: отрезки мира (прямоугольники и текст), прямоугольники
-    /// интерфейса, текст интерфейса, плашку и текст подсказки; `world_text_counts` — сколько надписей
-    /// подготовил каждый отрезок текста, `ui_counts` — сколько прямоугольников и надписей интерфейса.
+    /// Рисует в открытом проходе слои по порядку: отрезки мира (прямоугольники и текст), слои интерфейса
+    /// с обрезкой `scissor_rect`, затем плашку и текст подсказки.
     fn draw_overlay(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -1457,15 +1582,26 @@ impl Renderer {
                 }
             }
         }
-        let tooltip_end = ui_counts.rects + ui_counts.tooltip_rects;
-        self.draw_ui_rects(pass, 0..ui_counts.rects);
-        if ui_counts.texts > 0 {
-            self.text_renderer
-                .render(&self.text_atlas, &self.text_viewport, pass)
-                .map_err(|e| format!("не удалось нарисовать текст: {e:?}"))?;
+        for batch in &ui_counts.batches {
+            let Some(scissor) = batch.scissor else {
+                continue;
+            };
+            if !batch.rects.is_empty() {
+                pass.set_scissor_rect(scissor[0], scissor[1], scissor[2], scissor[3]);
+                self.draw_ui_rects(pass, batch.rects.clone());
+            }
+            if batch.texts > 0 {
+                pass.set_scissor_rect(scissor[0], scissor[1], scissor[2], scissor[3]);
+                self.ui_text_renderers[batch.text_renderer]
+                    .render(&self.text_atlas, &self.text_viewport, pass)
+                    .map_err(|e| format!("не удалось нарисовать текст: {e:?}"))?;
+            }
         }
+        pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
+        let tooltip_end = ui_counts.rects + ui_counts.tooltip_rects;
         self.draw_ui_rects(pass, ui_counts.rects..tooltip_end);
         if ui_counts.tooltip_texts > 0 {
+            pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
             self.tooltip_text_renderer
                 .render(&self.text_atlas, &self.text_viewport, pass)
                 .map_err(|e| format!("не удалось нарисовать подсказку: {e:?}"))?;
@@ -1490,11 +1626,17 @@ impl Renderer {
     }
 }
 
-/// Сколько прямоугольников и надписей интерфейса кадра готово: элементов экрана и подсказки.
-#[derive(Debug, Clone, Copy)]
+struct PreparedUiBatch {
+    rects: std::ops::Range<usize>,
+    scissor: Option<[u32; 4]>,
+    text_renderer: usize,
+    texts: usize,
+}
+
+/// Сколько прямоугольников и надписей интерфейса кадра готово: слои элементов экрана и подсказки.
 struct UiCounts {
     rects: usize,
-    texts: usize,
+    batches: Vec<PreparedUiBatch>,
     tooltip_rects: usize,
     tooltip_texts: usize,
 }
@@ -1507,17 +1649,23 @@ struct ShapedText {
     wrap: bool,
 }
 
-/// Shared by `render_frame`'s two `prepare` calls — one `TextArea` per shaped buffer, in its own
-/// rectangle (vertically centered, or from the top when it wraps) and clipped to it and to the window:
-/// a label past the window edge stays where it is and is cut by the edge, a label wholly outside is
-/// left out. `window` is the canvas size in device pixels.
-fn text_areas_from(buffers: &[ShapedText], window: [f32; 2]) -> Vec<glyphon::TextArea<'_>> {
+/// Shared by `render_frame`'s `prepare` calls — one `TextArea` per shaped buffer, in its own
+/// rectangle (vertically centered, or from the top when it wraps) and clipped to it, to the window,
+/// and optionally to a batch's scissor rectangle. `window` is the canvas size in device pixels.
+fn text_areas_from(
+    buffers: &[ShapedText],
+    window: [f32; 2],
+    clip: Option<[u32; 4]>,
+) -> Vec<glyphon::TextArea<'_>> {
     buffers
         .iter()
         .filter_map(|text| {
             let line_height = text.buffer.metrics().line_height;
             let place = text_area::place(text.rect_px, line_height, text.wrap, window)?;
-            let [left, top, right, bottom] = place.bounds;
+            let [left, top, right, bottom] = match clip {
+                Some(scissor) => text_area::clip_bounds(place.bounds, scissor)?,
+                None => place.bounds,
+            };
             Some(glyphon::TextArea {
                 buffer: &text.buffer,
                 left: text.rect_px[0],

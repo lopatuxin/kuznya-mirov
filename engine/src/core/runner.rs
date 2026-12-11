@@ -116,6 +116,15 @@ impl Runner {
     /// ones — never at the end, and never per step inside the catch-up burst below.
     pub fn advance_or_reset(&mut self, game: &mut Game, dt_seconds: f64, screen_live: bool) {
         game.sound_window_mut().clear_marks();
+        self.advance_or_reset_keeping_marks(game, dt_seconds, screen_live);
+    }
+
+    pub(crate) fn advance_or_reset_keeping_marks(
+        &mut self,
+        game: &mut Game,
+        dt_seconds: f64,
+        screen_live: bool,
+    ) {
         if !screen_live {
             self.reset();
             return;

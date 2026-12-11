@@ -82,7 +82,7 @@ fn own_pictures(game: &Game, config: &ScreensConfig) -> Vec<(String, Option<usiz
                 }
                 _ => None,
             },
-            Part::ScrollBar { .. } => None,
+            Part::ScrollBar { .. } | Part::BoardArea { .. } | Part::BoardLine { .. } => None,
         })
         .collect()
 }

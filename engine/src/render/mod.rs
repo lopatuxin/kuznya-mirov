@@ -22,7 +22,8 @@ mod gpu_models;
 mod video;
 #[cfg(target_arch = "wasm32")]
 pub use gpu::{
-    DrawRect, GpuBackend, Renderer, TextDraw, UiLayers, WorldOverlay, WorldRun, WorldTextDraw,
+    DrawRect, GpuBackend, Renderer, TextDraw, UiBatch, UiLayers, WorldOverlay, WorldRun,
+    WorldTextDraw,
 };
 #[cfg(target_arch = "wasm32")]
 pub use gpu_models::ModelsFrame;

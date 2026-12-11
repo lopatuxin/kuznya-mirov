@@ -304,6 +304,24 @@ function makeHutCollapse(videoPath) {
   return shapeAndNormalize(raw, { peak: 0.88, fadeInSec: 0.015, fadeOutSec: 0.18 });
 }
 
+function makeUpgradeBuy() {
+  // Короткий тёплый отклик покупки улучшения: плотный деревянный стук + двойной звон золотой монеты.
+  const len = Math.round(RATE * 0.28);
+  const out = new Float64Array(len);
+  const rng = makeRng(20261210);
+  for (let i = 0; i < len; i++) {
+    const t = i / RATE;
+    const woodEnv = Math.exp(-t * 52) * Math.min(1, t / 0.002);
+    const wood = (Math.sin(2 * Math.PI * 240 * t) * 0.65 + Math.sin(2 * Math.PI * 410 * t) * 0.35 + rng() * 0.14) * woodEnv;
+    const chime1Env = t >= 0.015 ? Math.exp(-(t - 0.015) * 18) * Math.min(1, (t - 0.015) / 0.003) : 0;
+    const chime1 = (Math.sin(2 * Math.PI * 1046.5 * t) * 0.6 + Math.sin(2 * Math.PI * 2093 * t) * 0.28) * chime1Env;
+    const chime2Env = t >= 0.075 ? Math.exp(-(t - 0.075) * 14) * Math.min(1, (t - 0.075) / 0.003) : 0;
+    const chime2 = (Math.sin(2 * Math.PI * 1318.5 * t) * 0.65 + Math.sin(2 * Math.PI * 2637 * t) * 0.3) * chime2Env;
+    out[i] = wood * 0.55 + chime1 * 0.42 + chime2 * 0.52;
+  }
+  return shapeAndNormalize(out, { peak: 0.65, fadeInSec: 0.002, fadeOutSec: 0.04 });
+}
+
 function encodeWav(samples) {
   const data = Buffer.alloc(samples.length * 2);
   for (let i = 0; i < samples.length; i++) {
@@ -338,6 +356,7 @@ const files = {
   "cauldron_boil.wav": makeCauldronBoil(cauldronPourVideo),
   "cauldron_pour.wav": makeCauldronPour(cauldronPourVideo),
   "hut_collapse.wav": makeHutCollapse(hutCollapseVideo),
+  "upgrade_buy.wav": makeUpgradeBuy(),
 };
 
 mkdirSync(outDir, { recursive: true });

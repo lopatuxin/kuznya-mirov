@@ -1,5 +1,6 @@
 import init, { Engine } from "engine";
 import { attachCameraMouse } from "./cameraInput";
+import { attachTouchMouse } from "./touchInput";
 import { computeCanvasLayout } from "./canvasLayout";
 import { formatError, formatErrorScreen, type EngineError } from "./engineErrors";
 import { loadGameOptions, type GameOptionsResult } from "./gameOptions";
@@ -180,6 +181,7 @@ function attachInput(engine: Engine): void {
  */
 function attachMouse(engine: Engine, canvas: HTMLCanvasElement): void {
   attachCameraMouse(engine, canvas);
+  attachTouchMouse(engine, canvas);
   window.addEventListener("mousemove", (event) => engine.mouse_move(event.clientX, event.clientY));
   window.addEventListener("mousedown", (event) => {
     if (event.button === 0) engine.mouse_down();
