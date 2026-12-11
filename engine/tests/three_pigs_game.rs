@@ -319,6 +319,7 @@ fn hut_and_wolf_health_bars_track_damage_and_color_bands() {
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
 
     let p_hut = prop(&game, "hut");
+    let p_hut_collapsing = prop(&game, "hut_collapsing");
     let p_hp = prop(&game, "hp");
     let p_max_hp = prop(&game, "max_hp");
     let p_hp_high = prop(&game, "hp_high");
@@ -369,6 +370,9 @@ fn hut_and_wolf_health_bars_track_damage_and_color_bands() {
         game.step(StepInput::empty());
         if let Some(error) = game.code_error() {
             panic!("ошибка Lua: {}", error.message);
+        }
+        if game.world.flag(hut_id, p_hut_collapsing) {
+            break;
         }
 
         let hp = game.world.number_like(hut_id, p_hp).unwrap();
@@ -597,11 +601,21 @@ fn pig_finishes_current_wolf_before_switching_targets() {
     let (mut game, _screens, warnings, _image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
 
+    let p_hut = prop(&game, "hut");
+    let p_max_hp = prop(&game, "max_hp");
     let p_wolf = prop(&game, "wolf");
     let p_wolf_id = prop(&game, "wolf_id");
     let p_hp = prop(&game, "hp");
     let p_stone = prop(&game, "stone");
     let p_target_wolf_id = prop(&game, "target_wolf_id");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+    game.world.set_number(hut_id, p_max_hp, 10000.0);
+    game.world.set_number(hut_id, p_hp, 10000.0);
 
     let mut seen_stones = BTreeSet::new();
     let mut finished_targets = BTreeSet::new();
@@ -745,6 +759,10 @@ fn killed_wolves_play_death_animation_and_remain_as_corpses() {
         .ids()
         .find(|&id| game.world.flag(id, p_hut))
         .expect("хижина не найдена");
+    let p_hp = prop(&game, "hp");
+    let p_max_hp = prop(&game, "max_hp");
+    game.world.set_number(hut_id, p_max_hp, 10000.0);
+    game.world.set_number(hut_id, p_hp, 10000.0);
     let hut_layer = game.world.layer(hut_id, property::LAYER).unwrap();
     let layers = LayerView::default();
 
@@ -1003,10 +1021,13 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
     assert_eq!(wave_texts.len(), 6);
     assert!(wave_texts.iter().all(|t| t == "ВОЛНА 1 / 5"));
 
-    // 2. Wave 1 spawns exactly 3 wolves and advances to Wave 2 after they are cleared
+    // 2. Wave 1 spawns exactly 8 wolves and advances to Wave 2 after they are cleared
+    let p_max_hp = prop(&game, "max_hp");
+    game.world.set_number(hut_id, p_max_hp, 10000.0);
+    game.world.set_number(hut_id, p_hp, 10000.0);
     let mut wave1_wolf_ids = BTreeSet::new();
     let mut reached_wave2 = false;
-    for step in 0..2400 {
+    for step in 0..3600 {
         game.step(StepInput::empty());
         if let Some(error) = game.code_error() {
             panic!("ошибка Lua на шаге {step}: {}", error.message);
@@ -1040,11 +1061,12 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
     }
     assert_eq!(
         wave1_wolf_ids.len(),
-        3,
-        "в первой волне должно выйти ровно 3 волка, вышло {}",
+        8,
+        "в первой волне должно выйти ровно 8 волков, вышло {}",
         wave1_wolf_ids.len()
     );
     assert!(reached_wave2, "игра не перешла на вторую волну");
+    game.world.set_number(hut_id, p_max_hp, 100.0);
 
     // 3. Clearing final wave (Wave 5) advances to Level 2, Wave 1, restores HP, clears old corpses
     let live_ids: Vec<u32> = game
@@ -1114,7 +1136,7 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
     assert_eq!(game.world.number_like(hut_id, p_level), Some(2.0));
     assert_eq!(game.world.number_like(hut_id, p_wave), Some(1.0));
     assert_eq!(game.world.number_like(hut_id, p_hp), Some(100.0));
-    assert_eq!(game.world.number_like(hut_id, p_wave_remaining), Some(5.0));
+    assert_eq!(game.world.number_like(hut_id, p_wave_remaining), Some(12.0));
     assert_eq!(
         game.world
             .ids()
@@ -1204,8 +1226,11 @@ fn coins_awarded_per_killed_wolf_and_displayed_on_plaque_across_levels_and_reset
         );
     }
 
+    let p_max_hp = prop(&game, "max_hp");
+    game.world.set_number(hut_id, p_max_hp, 10000.0);
+    game.world.set_number(hut_id, p_hp, 10000.0);
     let mut reached_wave2 = false;
-    for step in 0..2400 {
+    for step in 0..3600 {
         game.step(StepInput::empty());
         if let Some(error) = game.code_error() {
             panic!("ошибка Lua на шаге {step}: {}", error.message);
@@ -1219,11 +1244,11 @@ fn coins_awarded_per_killed_wolf_and_displayed_on_plaque_across_levels_and_reset
     assert!(reached_wave2, "не дошли до второй волны");
     assert_eq!(
         game.world.number_like(hut_id, p_coins),
-        Some(15.0),
-        "за 3 волков 1 уровня должно начислиться ровно 15 монет"
+        Some(40.0),
+        "за 8 волков 1 уровня должно начислиться ровно 40 монет"
     );
     let ui = read_coin_ui(&game);
-    assert!(ui.labels.iter().all(|(_, t)| t == "15"));
+    assert!(ui.labels.iter().all(|(_, t)| t == "40"));
 
     // Переход на 2 уровень и убийство одного волка 2 уровня (+7 монет)
     let live_ids: Vec<u32> = game
@@ -1490,6 +1515,9 @@ fn slingshot_stretch_shoot_and_wolf_hit_sounds_trigger_in_order_and_respect_edge
         .ids()
         .find(|&id| game.world.flag(id, p_hut))
         .expect("хижина не найдена");
+    let p_max_hp = prop(&game, "max_hp");
+    game.world.set_number(hut_id, p_max_hp, 10000.0);
+    game.world.set_number(hut_id, p_hp, 10000.0);
 
     let mut seen_stones = BTreeSet::new();
     let mut prev_wolf_hp = std::collections::BTreeMap::<i64, f64>::new();
@@ -2376,6 +2404,9 @@ fn cauldron_boil_and_steam_animations_track_state_pause_and_reset() {
         .ids()
         .find(|&id| game.world.flag(id, p_hut))
         .expect("хижина не найдена");
+    let p_max_hp = prop(&game, "max_hp");
+    game.world.set_number(hut_id, p_max_hp, 10000.0);
+    game.world.set_number(hut_id, p_hp, 10000.0);
     let cauldron_id = game
         .world
         .ids()
@@ -2984,7 +3015,10 @@ fn cauldron_boil_and_pour_sounds_survive_real_engine_calls_across_states() {
     let mut queue = UiQueue::new();
     let mut mouse = MouseState::default();
 
-    // 1. В состоянии готовности кипение звучит периодически (~раз в 57 кадров / 0.95с), выливание молчит
+    // 1. В состоянии готовности кипение звучит периодически (~раз в 45 кадров / 0.75с), выливание молчит
+    let p_max_hp = prop(&game, "max_hp");
+    game.world.set_number(hut_id, p_max_hp, 10000.0);
+    game.world.set_number(hut_id, p_hp, 10000.0);
     let mut boil_frames = Vec::new();
     for frame in 1..=200 {
         screens::engine_call(
@@ -3017,8 +3051,8 @@ fn cauldron_boil_and_pour_sounds_survive_real_engine_calls_across_states() {
     for pair in boil_frames.windows(2) {
         let gap = pair[1] - pair[0];
         assert!(
-            (54..=60).contains(&gap),
-            "интервал повторения кипения вне 0.95с: {gap} кадров ({boil_frames:?})"
+            (42..=48).contains(&gap),
+            "интервал повторения кипения вне 0.75с: {gap} кадров ({boil_frames:?})"
         );
     }
 
@@ -4575,4 +4609,363 @@ fn upgrade_tree_radial_discovery_buying_pan_zoom_fangs_and_combat_effects() {
         }
     });
     assert_eq!(wood_level, Some(1.0));
+}
+
+#[test]
+fn cauldron_boil_wav_has_no_rope_creak_or_high_frequency_hiss() {
+    let bytes = fs::read(three_pigs_dir().join("sounds/cauldron_boil.wav"))
+        .expect("не смог прочитать sounds/cauldron_boil.wav");
+    assert!(bytes.len() > 44, "WAV-файл кипения слишком короткий");
+    assert_eq!(&bytes[0..4], b"RIFF");
+    assert_eq!(&bytes[8..12], b"WAVE");
+    let sample_rate = u32::from_le_bytes(bytes[24..28].try_into().unwrap()) as f64;
+    let data_size = u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize;
+    assert_eq!(44 + data_size, bytes.len());
+    let samples: Vec<f64> = bytes[44..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&c| i16::from_le_bytes(c) as f64 / 32768.0)
+        .collect();
+    let dur = samples.len() as f64 / sample_rate;
+    assert!(
+        (dur - 0.90).abs() < 0.01,
+        "ожидали чистый отрезок 0.90 с (0.75 с шаг + 0.15 с перекрытие), получено {dur:.3} с"
+    );
+
+    // Мягкие нулевые края: без щелчка в начале и конце
+    assert!(
+        samples[0].abs() < 1e-4,
+        "ненулевой первый отсчёт: {}",
+        samples[0]
+    );
+    assert!(
+        samples[samples.len() - 1].abs() < 1e-4,
+        "ненулевой последний отсчёт: {}",
+        samples[samples.len() - 1]
+    );
+
+    // Отсутствие DC-смещения
+    let mean = samples.iter().sum::<f64>() / samples.len() as f64;
+    assert!(mean.abs() < 1e-4, "DC-смещение в cauldron_boil.wav: {mean}");
+
+    // Спектральная проверка (DFT по полосе пузырьков 350..1000 Гц против полосы шипения/скрипа 1800..6000 Гц)
+    let band_power = |freqs: &[f64]| -> f64 {
+        let mut total = 0.0;
+        for &f in freqs {
+            let w = 2.0 * std::f64::consts::PI * f / sample_rate;
+            let mut re = 0.0;
+            let mut im = 0.0;
+            for (i, &s) in samples.iter().enumerate() {
+                let a = w * i as f64;
+                re += s * a.cos();
+                im += s * a.sin();
+            }
+            total += (re * re + im * im) / (samples.len() as f64 * samples.len() as f64);
+        }
+        total / freqs.len() as f64
+    };
+    let bubble_freqs: Vec<f64> = (0..14).map(|k| 350.0 + k as f64 * 50.0).collect();
+    let noise_freqs: Vec<f64> = (0..22).map(|k| 1800.0 + k as f64 * 200.0).collect();
+    let bubble_p = band_power(&bubble_freqs);
+    let noise_p = band_power(&noise_freqs);
+    assert!(
+        bubble_p > 1e-9,
+        "в файле нет полезной энергии пузырьков кипения"
+    );
+    let suppression_db = 10.0 * (bubble_p / noise_p.max(1e-18)).log10();
+    assert!(
+        suppression_db >= 30.0,
+        "посторонний высокочастотный шум/скрип подавлен недостаточно: {suppression_db:.1} дБ (bubble={bubble_p:.3e}, noise={noise_p:.3e})"
+    );
+}
+
+#[test]
+fn wave_one_cannot_be_cleared_without_upgrades_and_waves_scale_by_fifty_percent() {
+    // 1. Старт игры без улучшений: ни без котла, ни при любом моменте нажатия котла
+    //    (и немедленном повторном нажатии после перезарядки) нельзя пройти первую волну.
+    let cast_times_sec: [Option<f64>; 12] = [
+        None,
+        Some(4.5),
+        Some(5.5),
+        Some(6.5),
+        Some(7.5),
+        Some(8.5),
+        Some(9.5),
+        Some(10.5),
+        Some(11.5),
+        Some(12.5),
+        Some(13.5),
+        Some(14.5),
+    ];
+    let mut best_run1_coins = 0.0_f64;
+
+    for cast_opt in cast_times_sec {
+        let (mut game, _screens, warnings, _image_names) = load_three_pigs();
+        assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+        let p_hut = prop(&game, "hut");
+        let p_wave = prop(&game, "wave");
+        let p_coins = prop(&game, "coins");
+        let p_hut_collapsing = prop(&game, "hut_collapsing");
+        let p_cauldron = prop(&game, "cauldron");
+        let p_ready = prop(&game, "cauldron_ready");
+
+        let hut_id = game
+            .world
+            .ids()
+            .find(|&id| game.world.flag(id, p_hut))
+            .expect("хижина не найдена");
+        let cauldron_id = game
+            .world
+            .ids()
+            .find(|&id| game.world.flag(id, p_cauldron))
+            .expect("чугунок не найден");
+
+        let mut casts = 0usize;
+        let mut collapsed = false;
+        for step in 1..=2400 {
+            let t = step as f64 / 60.0;
+            if let Some(first_t) = cast_opt
+                && game.world.flag(cauldron_id, p_ready)
+                && ((casts == 0 && t >= first_t) || casts >= 1)
+            {
+                game.run_screen_function("use_cauldron", None, "test");
+                casts += 1;
+            }
+            game.step(StepInput::empty());
+            if let Some(error) = game.code_error() {
+                panic!("ошибка Lua: {}", error.message);
+            }
+            let wave = game.world.number_like(hut_id, p_wave).unwrap().round() as i64;
+            assert_eq!(
+                wave, 1,
+                "без улучшений при тайминге котла {cast_opt:?} удалось пройти 1-ю волну на шаге {step}"
+            );
+            if game.world.flag(hut_id, p_hut_collapsing) {
+                collapsed = true;
+                break;
+            }
+        }
+        assert!(
+            collapsed,
+            "при тайминге котла {cast_opt:?} без улучшений хижина не рухнула на 1-й волне"
+        );
+        let coins = game.world.number_like(hut_id, p_coins).unwrap_or(0.0);
+        best_run1_coins = best_run1_coins.max(coins);
+    }
+    assert!(
+        best_run1_coins >= 25.0,
+        "даже при удачном котле на первом проигранном забеге должно хватать на «Крепкий шалаш» (25 монет), вышло {best_run1_coins}"
+    );
+
+    // 2. Фактическая мощность волн 1..5 уровня 1 растёт примерно на +50% каждую волну
+    //    (проверяем по реально заспавненным волкам: count * hp * damage).
+    let mut wave_stats: Vec<(usize, f64, f64)> = Vec::new();
+    for target_wave in 1..=5 {
+        let (mut game, _screens, warnings, _image_names) = load_three_pigs();
+        assert_eq!(warnings, Vec::new(), "{warnings:?}");
+        let p_hut = prop(&game, "hut");
+        let p_hp = prop(&game, "hp");
+        let p_max_hp = prop(&game, "max_hp");
+        let p_wave = prop(&game, "wave");
+        let p_wave_remaining = prop(&game, "wave_remaining");
+        let p_wave_pause = prop(&game, "wave_pause");
+        let p_wolf = prop(&game, "wolf");
+        let p_wolf_id = prop(&game, "wolf_id");
+        let p_damage = prop(&game, "damage");
+
+        let hut_id = game
+            .world
+            .ids()
+            .find(|&id| game.world.flag(id, p_hut))
+            .expect("хижина не найдена");
+        game.world.set_number(hut_id, p_max_hp, 100000.0);
+        game.world.set_number(hut_id, p_hp, 100000.0);
+
+        if target_wave > 1 {
+            game.world
+                .set_number(hut_id, p_wave, (target_wave - 1) as f64);
+            game.world.set_number(hut_id, p_wave_remaining, 0.0);
+            game.world.set_number(hut_id, p_wave_pause, 0.02);
+        }
+
+        let mut seen_ids = BTreeSet::new();
+        let mut wolf_hp = 0.0_f64;
+        let mut wolf_dmg = 0.0_f64;
+        for _ in 0..2400 {
+            game.step(StepInput::empty());
+            if let Some(error) = game.code_error() {
+                panic!("ошибка Lua на волне {target_wave}: {}", error.message);
+            }
+            let cur_wave = game.world.number_like(hut_id, p_wave).unwrap().round() as i64;
+            if cur_wave > target_wave as i64 {
+                break;
+            }
+            if cur_wave == target_wave as i64 {
+                for id in game.world.ids() {
+                    if game.world.flag(id, p_wolf) {
+                        let wid = game.world.number_like(id, p_wolf_id).unwrap().round() as i64;
+                        if seen_ids.insert(wid) {
+                            wolf_hp = game.world.number_like(id, p_max_hp).unwrap();
+                            wolf_dmg = game.world.number_like(id, p_damage).unwrap();
+                        }
+                    }
+                }
+                let rem = game.world.number_like(hut_id, p_wave_remaining).unwrap();
+                if rem <= 0.0 {
+                    break;
+                }
+            }
+        }
+        assert!(
+            !seen_ids.is_empty() && wolf_hp > 0.0 && wolf_dmg > 0.0,
+            "на волне {target_wave} не заспавнились волки"
+        );
+        wave_stats.push((seen_ids.len(), wolf_hp, wolf_dmg));
+    }
+
+    for i in 0..4 {
+        let (c0, h0, d0) = wave_stats[i];
+        let (c1, h1, d1) = wave_stats[i + 1];
+        let p0 = c0 as f64 * h0 * d0;
+        let p1 = c1 as f64 * h1 * d1;
+        let ratio = p1 / p0;
+        assert!(
+            (1.30..=1.75).contains(&ratio),
+            "прирост мощности волны {} -> {} вышел за ~+50%: {ratio:.2}x (было {c0}x{h0}hp*{d0}dmg, стало {c1}x{h1}hp*{d1}dmg)",
+            i + 1,
+            i + 2
+        );
+    }
+    let first_power = wave_stats[0].0 as f64 * wave_stats[0].1 * wave_stats[0].2;
+    let last_power = wave_stats[4].0 as f64 * wave_stats[4].1 * wave_stats[4].2;
+    assert!(
+        last_power / first_power >= 4.5,
+        "5-я волна должна быть минимум в 4.5 раза мощнее 1-й (ожидается ~5x): {:.2}x ({wave_stats:?})",
+        last_power / first_power
+    );
+
+    // 3. После покупки первых улучшений (Крепкий шалаш + Увесистые камни 1) 1-я волна проходится,
+    //    а с монетной прокачкой 1-го уровня (без клыков) проходится весь 1-й уровень до 1-го клыка.
+    let (mut game, _screens, warnings, _image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+    let p_hut = prop(&game, "hut");
+    let p_coins = prop(&game, "coins");
+    let p_wave = prop(&game, "wave");
+    let p_level = prop(&game, "level");
+    let p_fangs = prop(&game, "fangs");
+    let p_cauldron = prop(&game, "cauldron");
+    let p_ready = prop(&game, "cauldron_ready");
+    let p_wolf = prop(&game, "wolf");
+    let p_tree_ui = prop(&game, "tree_ui");
+    let p_sel_index = prop(&game, "sel_index");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина не найдена");
+    let ui_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_tree_ui))
+        .expect("tree_ui не найден");
+    let cauldron_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_cauldron))
+        .expect("чугунок не найден");
+
+    let buy_node = |g: &mut Game, node_id: i64, times: usize| {
+        g.world.set_number(ui_id, p_sel_index, node_id as f64);
+        for _ in 0..times {
+            g.run_screen_function("buy_selected_upgrade", None, "test");
+            if let Some(error) = g.code_error() {
+                panic!("ошибка Lua при покупке узла {node_id}: {}", error.message);
+            }
+        }
+    };
+
+    // Покупаем Шалаш (1) + Увесистые камни 1 (25) = 60 монет и проходим 1-ю волну
+    game.world.set_number(hut_id, p_coins, 5000.0);
+    game.run_screen_function("on_enter_upgrades", None, "test");
+    buy_node(&mut game, 1, 1);
+    buy_node(&mut game, 25, 1);
+    game.run_screen_function("restart_run", None, "test");
+
+    let mut cleared_wave1_with_early_upg = false;
+    for _ in 0..2400 {
+        let in_zone = game
+            .world
+            .ids()
+            .filter(|&id| {
+                game.world.flag(id, p_wolf)
+                    && game
+                        .world
+                        .vec2(id, property::POSITION)
+                        .is_some_and(|p| p[0] <= 18.2 && p[1] >= 6.8 && p[1] <= 11.4)
+            })
+            .count();
+        if game.world.flag(cauldron_id, p_ready) && in_zone >= 3 {
+            game.run_screen_function("use_cauldron", None, "test");
+        }
+        game.step(StepInput::empty());
+        if game.world.number_like(hut_id, p_wave).unwrap().round() as i64 >= 2 {
+            cleared_wave1_with_early_upg = true;
+            break;
+        }
+    }
+    assert!(
+        cleared_wave1_with_early_upg,
+        "с «Крепким шалашом» и «Увесистыми камнями 1» 1-я волна должна стать проходимой"
+    );
+
+    // Докупаем монетные узлы 1-го уровня (без единого клыка!) и проходим все 5 волн до 2-го уровня
+    game.world.set_number(hut_id, p_coins, 10000.0);
+    buy_node(&mut game, 2, 3);
+    buy_node(&mut game, 3, 3);
+    buy_node(&mut game, 19, 3);
+    buy_node(&mut game, 20, 3);
+    buy_node(&mut game, 21, 2);
+    buy_node(&mut game, 25, 2);
+    buy_node(&mut game, 26, 3);
+    buy_node(&mut game, 27, 2);
+    buy_node(&mut game, 28, 2);
+    game.run_screen_function("restart_run", None, "test");
+
+    let mut cleared_level1 = false;
+    for _ in 0..9000 {
+        let in_zone = game
+            .world
+            .ids()
+            .filter(|&id| {
+                game.world.flag(id, p_wolf)
+                    && game
+                        .world
+                        .vec2(id, property::POSITION)
+                        .is_some_and(|p| p[0] <= 20.6 && p[1] >= 5.8 && p[1] <= 12.6)
+            })
+            .count();
+        if game.world.flag(cauldron_id, p_ready) && in_zone >= 4 {
+            game.run_screen_function("use_cauldron", None, "test");
+        }
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua при прохождении 1-го уровня: {}", error.message);
+        }
+        if game.world.number_like(hut_id, p_level).unwrap().round() as i64 >= 2 {
+            cleared_level1 = true;
+            break;
+        }
+    }
+    assert!(
+        cleared_level1,
+        "при полной монетной прокачке 1-го уровня (без клыков) все 5 волн должны быть проходимы"
+    );
+    assert_eq!(
+        game.world.number_like(hut_id, p_fangs),
+        Some(1.0),
+        "за прохождение 1-го уровня должен выдаваться 1 волчий клык"
+    );
 }

@@ -7,11 +7,15 @@ local WOLF_ATTACK_FPS = 14
 local WOLF_DEATH_FRAMES = 16
 local WOLF_DEATH_FPS = 18
 local WOLF_STRIKE_FRAME = 6
-local WOLF_DAMAGE = 5
-local WOLF_MAX_HP = 3
+local WOLF_BASE_DAMAGE = 8
+local WOLF_BASE_HP = 4
+local WOLF_BASE_COUNT = 8
+local WOLF_MAX_COUNT = 22
+local WAVE_POWER_STEP = 1.5
+local LEVEL_POWER_STEP = 3.2
 local WOLF_BASE_REWARD = 5
 local WOLF_REWARD_PER_LEVEL = 2
-local MAX_WOLVES = 10
+local MAX_WOLVES = 20
 local WAVES_PER_LEVEL = 5
 local WAVE_PAUSE_SEC = 2.0
 local LEVEL_PAUSE_SEC = 2.6
@@ -48,7 +52,7 @@ local CAULDRON_SPLASH_X = 15.35
 local CAULDRON_SPLASH_Y = 9.25
 local CAULDRON_BOIL_FRAMES = 24
 local CAULDRON_BOIL_FPS = 16
-local CAULDRON_BOIL_SOUND_INTERVAL = 0.95
+local CAULDRON_BOIL_SOUND_INTERVAL = 0.75
 local CAULDRON_FILL_FRAMES = 48
 local CAULDRON_STEAM_FRAMES = 24
 local CAULDRON_STEAM_FPS = 14
@@ -445,12 +449,27 @@ local function pick_pig_target(pig)
   return find_closest_wolf(dmg_map)
 end
 
-local function wave_wolf_count(level, wave)
-  return 2 + wave + (level - 1) * 2
+local function wave_power(level, wave)
+  local lvl = math.max(1, math.floor((level or 1) + 0.5))
+  local wv = math.max(1, math.floor((wave or 1) + 0.5))
+  return (LEVEL_POWER_STEP ^ (lvl - 1)) * (WAVE_POWER_STEP ^ (wv - 1))
 end
 
-local function wave_wolf_hp(level)
-  return WOLF_MAX_HP + math.floor((level - 1) / 2)
+local function wave_wolf_count(level, wave)
+  local p = wave_power(level, wave)
+  return math.min(WOLF_MAX_COUNT, math.floor(WOLF_BASE_COUNT * (p ^ 0.38) + 0.5))
+end
+
+local function wave_wolf_hp(level, wave)
+  local p = wave_power(level, wave)
+  local count = wave_wolf_count(level, wave)
+  local total_hp = WOLF_BASE_COUNT * WOLF_BASE_HP * (p ^ 0.78)
+  return math.max(WOLF_BASE_HP, math.floor(total_hp / count + 0.5))
+end
+
+local function wave_wolf_damage(level, wave)
+  local p = wave_power(level, wave)
+  return math.max(WOLF_BASE_DAMAGE, math.floor(WOLF_BASE_DAMAGE * (p ^ 0.24) + 0.5))
 end
 
 local function wave_wolf_reward(level)
@@ -461,8 +480,17 @@ local function wave_wolf_reward(level)
 end
 
 local function wave_spawn_interval(level, wave)
-  local base = math.max(0.65, 2.15 - (wave - 1) * 0.14 - (level - 1) * 0.10)
+  local lvl = math.max(1, math.floor((level or 1) + 0.5))
+  local wv = math.max(1, math.floor((wave or 1) + 0.5))
+  local base = math.max(0.38, 1.05 * (0.88 ^ (wv - 1)) * (0.90 ^ (lvl - 1)))
   return base * (0.85 + math.random() * 0.30)
+end
+
+local function wave_wolf_speed(level, wave)
+  local lvl = math.max(1, math.floor((level or 1) + 0.5))
+  local wv = math.max(1, math.floor((wave or 1) + 0.5))
+  local base = 3.6 + math.min(0.9, (lvl - 1) * 0.22 + (wv - 1) * 0.08)
+  return base + math.random() * 0.85
 end
 
 local function clear_battlefield()
@@ -498,7 +526,8 @@ end
 local function spawn_wolf(hut)
   local id = hut.next_id
   hut.next_id = id + 1
-  local max_hp = wave_wolf_hp(hut.level)
+  local max_hp = wave_wolf_hp(hut.level, hut.wave)
+  local damage = wave_wolf_damage(hut.level, hut.wave)
   local reward = wave_wolf_reward(hut.level)
 
   local start_x = 36.8
@@ -509,7 +538,7 @@ local function spawn_wolf(hut)
   local depth = math.random() * 0.22
   local target_x = wall_x + 0.40 + depth * 0.75
   local target_y = wall_y - 0.66 + depth * 0.65
-  local spd = 3.4 + math.random() * 0.9
+  local spd = wave_wolf_speed(hut.level, hut.wave)
   local phase = math.random() * (WOLF_RUN_FRAMES / WOLF_RUN_FPS)
 
   create({
@@ -522,6 +551,7 @@ local function spawn_wolf(hut)
     wolf_id = id,
     hp = max_hp,
     max_hp = max_hp,
+    damage = damage,
     reward = reward,
     speed = spd,
     target_x = target_x,
@@ -1263,7 +1293,8 @@ function tick_wolf(wolf)
     if frame >= WOLF_STRIKE_FRAME and wolf.strike_done == 0 then
       wolf.strike_done = 1
       if hut ~= nil and not hut.hut_collapsing then
-        hut.hp = math.max(0, hut.hp - WOLF_DAMAGE)
+        local wolf_dmg = (wolf.damage ~= nil and wolf.damage > 0) and wolf.damage or WOLF_BASE_DAMAGE
+        hut.hp = math.max(0, hut.hp - wolf_dmg)
         spawn_splinters(wolf)
         sync_hut_hp_band(hut)
         play_sound("hut_hit")

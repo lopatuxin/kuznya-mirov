@@ -272,11 +272,13 @@ function applyEqualPowerFades(samples, fadeInSec, fadeOutSec) {
 }
 
 function makeCauldronBoil(videoPath) {
-  // Чистое бульканье кипятка из начала `cauldron_pour_v2.mp4` (0.08..1.18 с, строго до скрипа
-  // верёвки на ~1.20 с). Равномощные края по 0.15 с бесшовно перекрываются при повторе раз в 0.95 с.
+  // Чистое бульканье кипятка из начала `cauldron_pour_v2.mp4` (0.10..1.00 с — с запасом до скрипа
+  // верёвки, который начинается на ~1.05 с). Двойной срез низов (<160 Гц) и верхов (>1250 Гц) до
+  // обрезки убирает фоновое шипение, гул и верхний треск, оставляя только пузырьки кипятка.
+  // Равномощные края по 0.15 с бесшовно перекрываются при повторе раз в 0.75 с.
   const raw = extractMonoFloat(videoPath, [
     "-af",
-    "atrim=start=0.08:end=1.18,asetpts=PTS-STARTPTS,highpass=f=65",
+    "highpass=f=160,highpass=f=160,lowpass=f=1250,lowpass=f=1250,atrim=start=0.10:end=1.00,asetpts=PTS-STARTPTS",
   ]);
   const normalized = shapeAndNormalize(raw, { peak: 0.055, fadeInSec: 0, fadeOutSec: 0 });
   return applyEqualPowerFades(normalized, 0.15, 0.15);

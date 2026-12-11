@@ -45,6 +45,7 @@
     "best_score": "number",
     "runs_finished": "number",
     "reward": "number",
+    "damage": "number",
     "speed": "number",
     "target_x": "number",
     "target_y": "number",
