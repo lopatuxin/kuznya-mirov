@@ -1,0 +1,11 @@
+menu.mp3 — меню, настройки и дерево улучшений
+  Название: Medieval: Market Day (Loop)
+  Автор: RandomMind
+  Источник: https://opengameart.org/content/medieval-market-day
+  Лицензия: CC0
+
+game.mp3 — бой
+  Название: Medieval: Minstrel Dance
+  Автор: RandomMind
+  Источник: https://opengameart.org/content/medieval-minstrel-dance
+  Лицензия: CC0

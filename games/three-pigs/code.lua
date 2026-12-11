@@ -18,7 +18,7 @@ local WOLF_REWARD_PER_LEVEL = 2
 local MAX_WOLVES = 20
 local WAVES_PER_LEVEL = 5
 local WAVE_PAUSE_SEC = 2.0
-local LEVEL_PAUSE_SEC = 2.6
+local LEVEL_PAUSE_SEC = 1.2
 
 local HUT_COLLAPSE_FRAMES = 42
 local HUT_COLLAPSE_DUR = 2.25
@@ -80,6 +80,8 @@ local LAUNCH_Y = 5.62
 local STONE_SIZE = 0.42
 local STONE_SPEED = 24.0
 local STONE_DAMAGE = 1
+local BOUNCE_DAMAGE_MULT = { 0.25, 0.50 }
+local BOUNCE_MAX_RANGE = { 3.2, 3.8 }
 
 local SPLINTER_FRAMES = 12
 local SPLINTER_GRAVITY = 19.5
@@ -123,7 +125,7 @@ local TREE_NODES = {
   { id = 25, key = "p1_1_stones", parent = 1, branch = "slingshot", trophy = false, max_level = 3, costs = { 35, 75, 130 }, x = 150, y = 0, icon = "ico_stones", title = "УВЕСИСТЫЕ КАМНИ", desc = "Повышает урон камней из рогатки (+1 за уровень)" },
   { id = 26, key = "p1_2_band", parent = 25, branch = "slingshot", trophy = false, max_level = 3, costs = { 50, 95, 165 }, x = 296, y = -82, icon = "ico_slingshot", title = "ТУГАЯ РЕЗИНКА", desc = "Ускоряет стрельбу поросёнка из рогатки" },
   { id = 27, key = "p1_3_push", parent = 25, branch = "slingshot", trophy = false, max_level = 2, costs = { 70, 140 }, x = 296, y = 82, icon = "ico_pushback", title = "ТОЛЧОК НАЗАД", desc = "Камни сильнее отталкивают передних волков под котёл" },
-  { id = 28, key = "p1_4_bounce", parent = 26, branch = "slingshot", trophy = false, max_level = 2, costs = { 130, 230 }, x = 452, y = -82, icon = "ico_bounce", title = "ОТСКОК КАМНЯ", desc = "Камень отскакивает в ближайшего соседнего волка" },
+  { id = 28, key = "p1_4_bounce", parent = 26, branch = "slingshot", trophy = false, max_level = 2, costs = { 130, 230 }, x = 452, y = -82, icon = "ico_bounce", title = "ОТСКОК КАМНЯ", desc = "Камень отскакивает в соседа рядом (25% / 50% урона)" },
   { id = 29, key = "p1_5_fan", parent = 28, branch = "slingshot", trophy = true, max_level = 1, costs = { 420 }, x = 616, y = -82, icon = "ico_fan_volley", title = "ВЕЕРНЫЙ ЗАЛП", desc = "Рогатка выпускает сразу три камня веером по разным целям" },
 
   { id = 30, key = "e1_piggy", parent = 1, branch = "loot", trophy = false, max_level = 3, costs = { 40, 85, 150 }, x = 0, y = 146, icon = "ico_piggy_bank", title = "СВИНЬЯ-КОПИЛКА", desc = "Увеличивает добычу монет с каждого волка (+25% за уровень)" },
@@ -248,6 +250,7 @@ local function reset_cauldron()
   end
   local cd_max = effective_cauldron_cooldown()
   c.opacity = 1
+  c.cauldron_hidden = false
   c.cauldron_ready = true
   c.cauldron_pouring = false
   c.cauldron_cooling = false
@@ -409,10 +412,12 @@ local function incoming_damage_by_wolf()
   local dmg = {}
   local stone_dmg = effective_stone_damage()
   for i = 1, #stones do
-    local wid = stones[i].target_wolf_id
+    local s = stones[i]
+    local wid = s.target_wolf_id
     if wid ~= nil and wid > 0 then
       local key = math.floor(wid + 0.5)
-      dmg[key] = (dmg[key] or 0) + stone_dmg
+      local d = (s.damage ~= nil and s.damage > 0) and s.damage or stone_dmg
+      dmg[key] = (dmg[key] or 0) + d
     end
   end
   return dmg
@@ -710,9 +715,62 @@ local function finish_run(hut)
   hut.runs_finished = finished + 1
   hut.new_record = is_record
   hut.run_over = true
+  hut.run_lost = true
+  hut.run_won = false
+  hut.run_fang_won = false
   hut.defeat_anim_time = 0
   hut.display_run_coins = 0
   hut.display_run_wolves = 0
+end
+
+local function finish_level_victory(hut)
+  local cleared = math.floor(hut.level + 0.5)
+  local got_fang = false
+  if cleared >= 1 and cleared <= 8 and cleared > math.floor((hut.highest_cleared_level or 0) + 0.5) then
+    hut.highest_cleared_level = cleared
+    hut.fangs = math.floor((hut.fangs or 0) + 0.5) + 1
+    got_fang = true
+  end
+  local run_score = cleared * 100 + WAVES_PER_LEVEL + 1
+  local prev_best = math.floor(hut.best_score + 0.5)
+  if run_score > prev_best then
+    hut.best_score = run_score
+  end
+  hut.runs_finished = math.floor(hut.runs_finished + 0.5) + 1
+  hut.cleared_level = cleared
+  hut.level = cleared + 1
+  hut.new_record = false
+  hut.run_over = true
+  hut.run_won = true
+  hut.run_lost = false
+  hut.run_fang_won = got_fang
+  hut.paused = false
+  hut.time_scale = 1
+  hut.defeat_anim_time = 0
+  hut.display_run_coins = 0
+  hut.display_run_wolves = 0
+
+  local pig = find_pig()
+  if pig ~= nil then
+    pig.anim_time = -1
+    pig.anim_frame = 0
+    pig.target_wolf_id = 0
+  end
+
+  local c = find_cauldron()
+  if c ~= nil then
+    c.cauldron_hidden = true
+    c.cauldron_ready = false
+    c.cauldron_pouring = false
+    c.cauldron_cooling = false
+    c.cauldron_cd = 0
+    c.cauldron_cd_sec = 0
+    c.image = "cauldron_boiling"
+    c.anim_frame = 0
+  end
+  set_cauldron_fx_visibility(0, 0, false)
+
+  play_sound("level_win")
 end
 
 local function tick_defeat_countup(hut)
@@ -1085,6 +1143,9 @@ function restart_run()
   clear_battlefield()
   hut.hut_collapsing = false
   hut.run_over = false
+  hut.run_lost = false
+  hut.run_won = false
+  hut.run_fang_won = false
   hut.new_record = false
   hut.paused = false
   hut.time_scale = 1
@@ -1166,17 +1227,7 @@ function tick_hut(hut)
         end
         start_wave(hut, hut.level, hut.wave + 1)
       else
-        local cleared = math.floor(hut.level + 0.5)
-        if cleared >= 1 and cleared <= 8 and cleared > math.floor((hut.highest_cleared_level or 0) + 0.5) then
-          hut.highest_cleared_level = cleared
-          hut.fangs = math.floor((hut.fangs or 0) + 0.5) + 1
-        end
-        clear_battlefield()
-        reset_cauldron()
-        hut.max_hp = effective_hut_max_hp()
-        hut.hp = hut.max_hp
-        sync_hut_hp_band(hut)
-        start_wave(hut, hut.level + 1, 1)
+        finish_level_victory(hut)
       end
     end
     return
@@ -1362,7 +1413,7 @@ function tick_wolf_shadow(shadow)
   shadow.position.y = owner.position.y + 0.45
 end
 
-local function launch_stone(target_wolf, sx, sy, bounces)
+local function launch_stone(target_wolf, sx, sy, bounces, dmg_override, is_bounce)
   local ox = sx or LAUNCH_X
   local oy = sy or LAUNCH_Y
   local tx = 22.0
@@ -1376,7 +1427,12 @@ local function launch_stone(target_wolf, sx, sy, bounces)
   local dx = tx - ox
   local dy = ty - oy
   local dist = math.sqrt(dx * dx + dy * dy)
-  local dur = math.max(0.20, dist / STONE_SPEED)
+  local dur = math.max(is_bounce and 0.14 or 0.20, dist / STONE_SPEED)
+  local initial_bounces = bounces
+  if initial_bounces == nil then
+    initial_bounces = upg("p1_4_bounce") > 0 and 1 or 0
+  end
+  local stone_dmg = dmg_override or effective_stone_damage()
 
   create({
     name = "камень",
@@ -1385,8 +1441,10 @@ local function launch_stone(target_wolf, sx, sy, bounces)
     image = "stone",
     layer = LAYER_STONE,
     stone = true,
+    is_bounce = is_bounce == true,
+    damage = stone_dmg,
     target_wolf_id = wid,
-    bounces_left = bounces or upg("p1_4_bounce"),
+    bounces_left = initial_bounces,
     start_x = ox,
     start_y = oy,
     target_x = tx,
@@ -1396,17 +1454,17 @@ local function launch_stone(target_wolf, sx, sy, bounces)
   })
 end
 
-local function find_bounce_target(origin_x, origin_y, exclude_id)
+local function find_bounce_target(origin_x, origin_y, exclude_id, max_range)
   local wolves = find({ has = { "wolf" } })
   local best = nil
-  local best_d2 = 1e9
+  local best_d2 = max_range * max_range
   for i = 1, #wolves do
     local w = wolves[i]
     if w.hp > 0 and w.wolf_id ~= exclude_id and w.position.x < 35.5 then
-      local dx = w.position.x - origin_x
-      local dy = w.position.y - origin_y
+      local dx = (w.position.x + 0.55) - origin_x
+      local dy = (w.position.y - 0.55) - origin_y
       local d2 = dx * dx + dy * dy
-      if d2 < best_d2 then
+      if d2 <= best_d2 then
         best_d2 = d2
         best = w
       end
@@ -1439,7 +1497,7 @@ end
 
 function tick_pig(pig)
   local hut = find_hut()
-  if hut ~= nil and hut.hut_collapsing then
+  if hut ~= nil and (hut.hut_collapsing or hut.run_over) then
     return
   end
 
@@ -1505,17 +1563,20 @@ function tick_stone(st)
   local u = st.flight_t / st.flight_dur
   if u >= 1 then
     local hut = find_hut()
-    local collapsing = hut ~= nil and hut.hut_collapsing
+    local collapsing = hut ~= nil and (hut.hut_collapsing or hut.run_over)
     if not collapsing and target ~= nil and target.hp > 0 then
-      target.hp = target.hp - effective_stone_damage()
+      local dmg = (st.damage ~= nil and st.damage > 0) and st.damage or effective_stone_damage()
+      target.hp = target.hp - dmg
       target.show_bar = true
       target.hit_flash = 0.12
       play_sound("wolf_hit")
-      local push_lvl = upg("p1_3_push")
-      if target.attacking then
-        target.position.x = target.position.x + 0.08 + push_lvl * 0.08
-      else
-        target.position.x = target.position.x + 0.22 + push_lvl * 0.16
+      if not st.is_bounce then
+        local push_lvl = upg("p1_3_push")
+        if target.attacking then
+          target.position.x = target.position.x + 0.08 + push_lvl * 0.08
+        else
+          target.position.x = target.position.x + 0.22 + push_lvl * 0.16
+        end
       end
       local bounces = math.floor((st.bounces_left or 0) + 0.5)
       local hit_id = target.wolf_id
@@ -1525,9 +1586,14 @@ function tick_stone(st)
         kill_wolf(target)
       end
       if bounces > 0 then
-        local next_w = find_bounce_target(hit_x, hit_y, hit_id)
-        if next_w ~= nil then
-          launch_stone(next_w, hit_x, hit_y, bounces - 1)
+        local bounce_lvl = upg("p1_4_bounce")
+        if bounce_lvl > 0 then
+          local idx = math.min(#BOUNCE_DAMAGE_MULT, bounce_lvl)
+          local next_w = find_bounce_target(hit_x, hit_y, hit_id, BOUNCE_MAX_RANGE[idx])
+          if next_w ~= nil then
+            local bounce_dmg = effective_stone_damage() * BOUNCE_DAMAGE_MULT[idx]
+            launch_stone(next_w, hit_x, hit_y, 0, bounce_dmg, true)
+          end
         end
       end
     end
@@ -1717,7 +1783,7 @@ end
 
 function tick_cauldron(c)
   local hut = find_hut()
-  if hut ~= nil and hut.hut_collapsing then
+  if hut ~= nil and (hut.hut_collapsing or hut.run_over) then
     return
   end
 

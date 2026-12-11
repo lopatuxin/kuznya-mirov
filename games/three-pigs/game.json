@@ -26,7 +26,12 @@
       "cauldron_boil": "sounds/cauldron_boil.wav",
       "cauldron_pour": "sounds/cauldron_pour.wav",
       "hut_collapse": "sounds/hut_collapse.wav",
-      "upgrade_buy": "sounds/upgrade_buy.wav"
+      "upgrade_buy": "sounds/upgrade_buy.wav",
+      "level_win": "sounds/level_win.wav"
+    },
+    "music": {
+      "menu": "music/menu.mp3",
+      "game": "music/game.mp3"
     },
     "fonts": {
       "ui": {
@@ -159,6 +164,11 @@
       "defeat_upgrades_btn": { "path": "images/ui/defeat_upgrades_btn.png", "smooth": true },
       "defeat_upgrades_btn_hover": { "path": "images/ui/defeat_upgrades_btn_hover.png", "smooth": true },
       "defeat_upgrades_btn_pressed": { "path": "images/ui/defeat_upgrades_btn_pressed.png", "smooth": true },
+      "victory_panel": { "path": "images/ui/victory_panel.png", "smooth": true },
+      "victory_fang_badge": { "path": "images/ui/victory_fang_badge.png", "smooth": true },
+      "victory_next_btn": { "path": "images/ui/victory_next_btn.png", "smooth": true },
+      "victory_next_btn_hover": { "path": "images/ui/victory_next_btn_hover.png", "smooth": true },
+      "victory_next_btn_pressed": { "path": "images/ui/victory_next_btn_pressed.png", "smooth": true },
       "upgrades_header": { "path": "images/ui/upgrades_header.png", "smooth": true },
       "tree_workbench_bg": { "path": "images/ui/tree_workbench_bg.png", "smooth": true },
       "tree_fang_plaque": { "path": "images/ui/tree_fang_plaque.png", "smooth": true },

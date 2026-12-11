@@ -324,6 +324,35 @@ function makeUpgradeBuy() {
   return shapeAndNormalize(out, { peak: 0.65, fadeInSec: 0.002, fadeOutSec: 0.04 });
 }
 
+function makeLevelWin() {
+  // Тёплая сказочная фанфара победы в уровне: мягкий барабанный удар и восходящий мажорный аккорд C5–E5–G5–C6.
+  const len = Math.round(RATE * 0.92);
+  const out = new Float64Array(len);
+  addLowThump(out, { at: 0, dur: 0.14, fStart: 150, fEnd: 78, curve: 4.5, amp: 0.28, decay: 0.045, attack: 0.003 });
+  const notes = [
+    { at: 0.02, hz: 523.25, dur: 0.24, amp: 0.34 },
+    { at: 0.13, hz: 659.25, dur: 0.24, amp: 0.36 },
+    { at: 0.24, hz: 783.99, dur: 0.28, amp: 0.40 },
+    { at: 0.36, hz: 1046.5, dur: 0.54, amp: 0.48 },
+    { at: 0.36, hz: 659.25, dur: 0.50, amp: 0.22 },
+    { at: 0.36, hz: 783.99, dur: 0.50, amp: 0.24 },
+  ];
+  for (const n of notes) {
+    const start = Math.round(n.at * RATE);
+    const count = Math.min(len - start, Math.round(n.dur * RATE));
+    for (let i = 0; i < count; i++) {
+      const t = i / RATE;
+      const env = Math.min(1, t / 0.008) * Math.exp(-t / (n.dur * 0.52));
+      const tone =
+        Math.sin(2 * Math.PI * n.hz * t) * 0.65 +
+        Math.sin(2 * Math.PI * n.hz * 2 * t) * 0.25 +
+        Math.sin(2 * Math.PI * n.hz * 3 * t) * 0.10;
+      out[start + i] += n.amp * env * tone;
+    }
+  }
+  return shapeAndNormalize(biquadLowpass(out, 5200), { peak: 0.72, fadeInSec: 0.004, fadeOutSec: 0.12 });
+}
+
 function encodeWav(samples) {
   const data = Buffer.alloc(samples.length * 2);
   for (let i = 0; i < samples.length; i++) {
@@ -359,6 +388,7 @@ const files = {
   "cauldron_pour.wav": makeCauldronPour(cauldronPourVideo),
   "hut_collapse.wav": makeHutCollapse(hutCollapseVideo),
   "upgrade_buy.wav": makeUpgradeBuy(),
+  "level_win.wav": makeLevelWin(),
 };
 
 mkdirSync(outDir, { recursive: true });

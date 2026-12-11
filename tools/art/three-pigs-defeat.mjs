@@ -346,7 +346,7 @@ async function renderPng(name, w, h, html, outFile) {
             <rect x="8.5" y="8.5" width="783" height="69" rx="13" fill="none" stroke="#b97b42" stroke-opacity="0.24" stroke-width="2.5"/>
           </svg>
           <div style="position:absolute;left:34px;top:11px;width:62px;height:66px;">${houseShieldSvg(62)}</div>
-          <div class="txt" style="position:absolute;left:122px;top:24px;font-size:30px;color:#f5e6cc;">Дошли до</div>
+          <div class="txt" style="position:absolute;left:122px;top:24px;font-size:30px;color:#f5e6cc;">Результат</div>
         </div>
 
         <!-- Строка 3: Побеждено волков -->
@@ -364,6 +364,156 @@ async function renderPng(name, w, h, html, outFile) {
     "defeat_panel.png",
   );
 }
+
+// 1б. Главная доска победы в раунде (952×760: тело 920×724 + тень)
+{
+  const PAD_X = 16;
+  const PAD_TOP = 10;
+  const PAD_BOT = 26;
+  const BW = 920;
+  const BH = 724;
+  const W = BW + PAD_X * 2;
+  const H = BH + PAD_TOP + PAD_BOT;
+
+  await renderPng(
+    "victory_panel",
+    W,
+    H,
+    wrapHtml(
+      W,
+      H,
+      `
+      <div style="position:absolute;left:${PAD_X}px;top:${PAD_TOP}px;width:${BW}px;height:${BH}px;filter:drop-shadow(0 12px 10px rgba(20,11,6,0.56));">
+        ${woodPlaqueSvg({ w: BW, h: BH, r: 34, variant: "darkWood", ironCorners: true, id: "vic_board" })}
+
+        <!-- Врезной заголовок УРОВЕНЬ ПРОЙДЕН! -->
+        <svg width="840" height="108" viewBox="0 0 840 108" style="position:absolute;left:40px;top:36px;">
+          <defs>
+            <linearGradient id="vic_hdr_bg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#35721d"/>
+              <stop offset="100%" stop-color="#1d4411"/>
+            </linearGradient>
+          </defs>
+          <rect x="3" y="3" width="834" height="102" rx="20" fill="url(#vic_hdr_bg)" stroke="#1b120e" stroke-width="5"/>
+          <rect x="10" y="10" width="820" height="88" rx="14" fill="none" stroke="#f5d259" stroke-opacity="0.48" stroke-width="3"/>
+        </svg>
+        <div style="position:absolute;left:40px;top:36px;width:840px;height:108px;">
+          ${cartoonTextSvg({ text: "УРОВЕНЬ ПРОЙДЕН!", w: 840, h: 108, fontSize: 50, y: 72, fillTop: "#fffef4", fillBot: "#ffe074", strokeW: 13, id: "vic_hdr", letterSpacing: 2 })}
+        </div>
+
+        <!-- Кованый разделитель -->
+        <svg width="840" height="22" viewBox="0 0 840 22" style="position:absolute;left:40px;top:160px;">
+          <rect x="2" y="4" width="836" height="14" rx="7" fill="#464d59" stroke="#1b120e" stroke-width="4"/>
+          <circle cx="24" cy="11" r="4.5" fill="#8b94a3" stroke="#1b120e" stroke-width="2.5"/>
+          <circle cx="816" cy="11" r="4.5" fill="#8b94a3" stroke="#1b120e" stroke-width="2.5"/>
+        </svg>
+
+        <!-- Строка 1 (главная): Добыто монет -->
+        <div style="position:absolute;left:60px;top:200px;width:800px;height:122px;">
+          <svg width="800" height="122" viewBox="0 0 800 122" style="position:absolute;inset:0;">
+            <defs>
+              <linearGradient id="vic_coin_row_bg" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#3c2210"/>
+                <stop offset="100%" stop-color="#29160a"/>
+              </linearGradient>
+            </defs>
+            <rect x="3" y="3" width="794" height="116" rx="20" fill="url(#vic_coin_row_bg)" stroke="#1b120e" stroke-width="5"/>
+            <rect x="9" y="9" width="782" height="104" rx="15" fill="none" stroke="#f5c23b" stroke-opacity="0.50" stroke-width="3"/>
+          </svg>
+          <div style="position:absolute;left:26px;top:22px;width:78px;height:78px;">${pigCoinSvg(78)}</div>
+          <div class="txt" style="position:absolute;left:122px;top:22px;font-size:34px;line-height:1.15;color:#fff8e8;">Добыто монет</div>
+        </div>
+
+        <!-- Строка 2: Пройден уровень -->
+        <div style="position:absolute;left:60px;top:352px;width:800px;height:86px;">
+          <svg width="800" height="86" viewBox="0 0 800 86" style="position:absolute;inset:0;">
+            <rect x="3" y="3" width="794" height="80" rx="18" fill="#2b170c" fill-opacity="0.88" stroke="#1b120e" stroke-width="4.5"/>
+            <rect x="8.5" y="8.5" width="783" height="69" rx="13" fill="none" stroke="#b97b42" stroke-opacity="0.24" stroke-width="2.5"/>
+          </svg>
+          <div style="position:absolute;left:34px;top:11px;width:62px;height:66px;">${houseShieldSvg(62)}</div>
+          <div class="txt" style="position:absolute;left:122px;top:24px;font-size:30px;color:#f5e6cc;">Пройден уровень</div>
+        </div>
+
+        <!-- Строка 3: Побеждено волков -->
+        <div style="position:absolute;left:60px;top:454px;width:800px;height:86px;">
+          <svg width="800" height="86" viewBox="0 0 800 86" style="position:absolute;inset:0;">
+            <rect x="3" y="3" width="794" height="80" rx="18" fill="#2b170c" fill-opacity="0.88" stroke="#1b120e" stroke-width="4.5"/>
+            <rect x="8.5" y="8.5" width="783" height="69" rx="13" fill="none" stroke="#b97b42" stroke-opacity="0.24" stroke-width="2.5"/>
+          </svg>
+          <div style="position:absolute;left:33px;top:11px;width:64px;height:64px;">${wolfBadgeSvg(64)}</div>
+          <div class="txt" style="position:absolute;left:122px;top:24px;font-size:30px;color:#f5e6cc;">Побеждено волков</div>
+        </div>
+      </div>
+      `,
+    ),
+    "victory_panel.png",
+  );
+}
+
+// 2б. Значок трофея «+1 КЛЫК» на экране победы (176×44 с тенью)
+await renderPng(
+  "victory_fang_badge",
+  176,
+  44,
+  wrapHtml(
+    176,
+    44,
+    `
+    <div style="position:absolute;left:4px;top:2px;width:168px;height:36px;filter:drop-shadow(0 3px 3px rgba(20,11,6,0.52));">
+      <svg width="168" height="36" viewBox="0 0 168 36" style="overflow:visible;">
+        <defs>
+          <linearGradient id="fg_bg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ffe159"/>
+            <stop offset="100%" stop-color="#e39414"/>
+          </linearGradient>
+        </defs>
+        <rect x="2" y="2" width="164" height="32" rx="16" fill="url(#fg_bg)" stroke="#1b120e" stroke-width="4"/>
+        <path d="M 20 8 C 28 8 33 15 30 28 C 25 24 20 19 18 11 Z" fill="#fffdf2" stroke="#1b120e" stroke-width="2.6" stroke-linejoin="round"/>
+        <text x="98" y="24.5" text-anchor="middle" font-family="RubikGame, sans-serif" font-weight="800" font-size="18" letter-spacing="1" fill="#fffdf0" stroke="#1c1008" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill">+1 КЛЫК</text>
+      </svg>
+    </div>
+    `,
+  ),
+  "victory_fang_badge.png",
+);
+
+// 3б. Второстепенная кнопка «ДАЛЬШЕ» на экране победы (316×122)
+async function renderNextBtn(fileName, { brightness = 1, shiftY = 0, id = "nb" }) {
+  const bw = 296;
+  const bh = 102;
+  const px = 10;
+  const pt = 6;
+  const pb = 14;
+  const w = bw + px * 2;
+  const h = bh + pt + pb;
+  await renderPng(
+    id,
+    w,
+    h,
+    wrapHtml(
+      w,
+      h,
+      `
+      <div style="position:absolute;left:${px}px;top:${pt + shiftY}px;width:${bw}px;height:${bh}px;filter:drop-shadow(0 ${Math.max(2, 8 - shiftY)}px 5px rgba(20,11,6,0.52));">
+        ${woodPlaqueSvg({ w: bw, h: bh, r: 22, variant: "wood", ironCorners: true, cornerMax: 30, id, brightness })}
+        <svg width="${bw}" height="${bh}" viewBox="0 0 ${bw} ${bh}" style="position:absolute;inset:0;overflow:visible;">
+          <g transform="translate(46, 33)">
+            <polygon points="2,6 26,20 2,34" fill="#1c1008" stroke="#1c1008" stroke-width="6.5" stroke-linejoin="round"/>
+            <polygon points="2,2 26,16 2,30" fill="#ffe599" stroke="#1c1008" stroke-width="4.5" stroke-linejoin="round"/>
+          </g>
+          <text x="168" y="66" text-anchor="middle" font-family="RubikGame, sans-serif" font-weight="800" font-size="34" letter-spacing="1.2" fill="#1c1008" stroke="#1c1008" stroke-width="9.5" stroke-linejoin="round" paint-order="stroke fill">ДАЛЬШЕ</text>
+          <text x="168" y="62" text-anchor="middle" font-family="RubikGame, sans-serif" font-weight="800" font-size="34" letter-spacing="1.2" fill="#fff7e2" stroke="#1c1008" stroke-width="9.5" stroke-linejoin="round" paint-order="stroke fill">ДАЛЬШЕ</text>
+        </svg>
+      </div>
+      `,
+    ),
+    fileName,
+  );
+}
+
+await renderNextBtn("victory_next_btn.png", { brightness: 1, shiftY: 0, id: "nb_norm" });
+await renderNextBtn("victory_next_btn_hover.png", { brightness: 1.12, shiftY: -1, id: "nb_hov" });
+await renderNextBtn("victory_next_btn_pressed.png", { brightness: 0.87, shiftY: 3, id: "nb_prs" });
 
 // 2. Значок «★ РЕКОРД!» (162×44 с тенью)
 await renderPng(

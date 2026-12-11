@@ -12,7 +12,7 @@ use engine::core::screens::{
     self, Element, Fill, PanelFill, ScreenState, ScreensConfig, format_text_for,
 };
 use engine::core::world_elements::{OverlayRun, compute_world_draws, overlay_runs};
-use engine::data::load::{ImageVerdict, load_rest_with_stamps, read_entry};
+use engine::data::load::{ImageVerdict, MusicVerdict, load_rest_with_stamps, read_entry};
 
 fn three_pigs_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -86,6 +86,17 @@ fn load_three_pigs_raw() -> (
         .iter()
         .map(|(name, path)| (name.clone(), fs::read(three_pigs_dir().join(path)).ok()))
         .collect();
+    let music_verdicts: Vec<(String, MusicVerdict)> = config
+        .files
+        .music
+        .iter()
+        .map(|(name, path)| {
+            let bytes = fs::read(three_pigs_dir().join(path))
+                .unwrap_or_else(|e| panic!("не смог прочитать {path}: {e}"));
+            assert!(!bytes.is_empty(), "пустой файл музыки {path}");
+            (name.clone(), MusicVerdict::Ok)
+        })
+        .collect();
     let image_names: Vec<String> = config
         .files
         .images
@@ -108,7 +119,7 @@ fn load_three_pigs_raw() -> (
         Some(&read_text("screens.json")),
         &fonts,
         &sounds,
-        &[],
+        &music_verdicts,
         &images,
         Some(&read_text("code.lua")),
         false,
@@ -151,7 +162,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 157);
+    assert_eq!(image_names.len(), 162);
 
     let cauldron_id = game
         .world
@@ -1068,7 +1079,10 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
     assert!(reached_wave2, "игра не перешла на вторую волну");
     game.world.set_number(hut_id, p_max_hp, 100.0);
 
-    // 3. Clearing final wave (Wave 5) advances to Level 2, Wave 1, restores HP, clears old corpses
+    // 3. Clearing final wave (Wave 5) shows victory screen (cleared_level=1, level=2), then clicking Next advances to Level 2, Wave 1, restores HP, clears old corpses
+    let p_run_over = prop(&game, "run_over");
+    let p_run_won = prop(&game, "run_won");
+    let p_cleared_level = prop(&game, "cleared_level");
     let live_ids: Vec<u32> = game
         .world
         .ids()
@@ -1082,7 +1096,7 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
     game.world.set_number(hut_id, p_wave_pause, 0.0);
     game.world.set_number(hut_id, p_hp, 45.0);
 
-    let mut reached_level2 = false;
+    let mut reached_victory = false;
     for step in 0..240 {
         game.step(StepInput::empty());
         if let Some(error) = game.code_error() {
@@ -1091,32 +1105,40 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
                 error.message
             );
         }
-        let level = game.world.number_like(hut_id, p_level).unwrap().round() as i64;
-        if level == 2 {
-            reached_level2 = true;
-            assert_eq!(game.world.number_like(hut_id, p_wave), Some(1.0));
-            assert_eq!(game.world.number_like(hut_id, p_hp), Some(100.0));
-            assert_eq!(
-                game.world
-                    .ids()
-                    .filter(|&id| game.world.flag(id, p_wolf_corpse))
-                    .count(),
-                0,
-                "трупы с первого уровня должны очиститься при старте второго"
-            );
-            let (_, lv, wv) = read_plaque_texts(&game);
-            assert!(lv.iter().all(|t| t == "УРОВЕНЬ 2"));
-            assert!(wv.iter().all(|t| t == "ВОЛНА 1 / 5"));
+        if game.world.flag(hut_id, p_run_won) {
+            reached_victory = true;
+            assert!(game.world.flag(hut_id, p_run_over));
+            assert_eq!(game.world.number_like(hut_id, p_cleared_level), Some(1.0));
+            assert_eq!(game.world.number_like(hut_id, p_level), Some(2.0));
             break;
         }
     }
     assert!(
-        reached_level2,
-        "после зачистки последней волны уровень не увеличился до 2"
+        reached_victory,
+        "после зачистки последней волны должен открыться экран победы"
     );
+    game.run_screen_function("restart_run", None, "test");
+    if let Some(error) = game.code_error() {
+        panic!("ошибка Lua в restart_run после победы: {}", error.message);
+    }
+    assert!(!game.world.flag(hut_id, p_run_over));
+    assert!(!game.world.flag(hut_id, p_run_won));
+    assert_eq!(game.world.number_like(hut_id, p_level), Some(2.0));
+    assert_eq!(game.world.number_like(hut_id, p_wave), Some(1.0));
+    assert_eq!(game.world.number_like(hut_id, p_hp), Some(100.0));
+    assert_eq!(
+        game.world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_wolf_corpse))
+            .count(),
+        0,
+        "трупы с первого уровня должны очиститься при старте второго"
+    );
+    let (_, lv, wv) = read_plaque_texts(&game);
+    assert!(lv.iter().all(|t| t == "УРОВЕНЬ 2"));
+    assert!(wv.iter().all(|t| t == "ВОЛНА 1 / 5"));
 
     // 4. Hut destruction on Level 2 Wave 3 plays collapse + ruins hold, shows defeat overlay, then clicking Retry resets to Level 2 Wave 1 with full HP and clean field
-    let p_run_over = prop(&game, "run_over");
     game.world.set_number(hut_id, p_wave, 3.0);
     game.world.set_number(hut_id, p_hp, 0.0);
     for _ in 0..230 {
@@ -1273,6 +1295,10 @@ fn coins_awarded_per_killed_wolf_and_displayed_on_plaque_across_levels_and_reset
         }
     }
     assert!(reached_level2, "не перешли на 2 уровень");
+    game.run_screen_function("restart_run", None, "test");
+    if let Some(error) = game.code_error() {
+        panic!("ошибка Lua при старте 2-го уровня: {}", error.message);
+    }
     let expected_at_level2 = coins_before_clear + (live_ids.len() as f64) * 5.0;
     assert_eq!(
         game.world.number_like(hut_id, p_coins),
@@ -2283,11 +2309,55 @@ fn title_menu_and_settings_screens_work_end_to_end() {
         settings_id,
         "должен открыться экран настроек"
     );
-    let slider_rect =
-        find_image_rect("settings_slider_back", &game, &state).expect("ползунок не найден");
+    let slider_rects: Vec<[f32; 4]> = {
+        let active = state.active();
+        let parts = screen_layout(
+            &screens.screens[active],
+            active,
+            &game.world,
+            &state,
+            viewport,
+        );
+        parts
+            .into_iter()
+            .filter_map(|p| {
+                let Part::Element(placed) = p else {
+                    return None;
+                };
+                if let Element::Slider {
+                    track: Some(Fill::Image { image, .. }),
+                    ..
+                } = placed.element
+                    && image_names[*image] == "settings_slider_back"
+                {
+                    Some(placed.rect)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+    assert_eq!(
+        slider_rects.len(),
+        2,
+        "в настройках должны быть два ползунка: Музыка и Звуки"
+    );
     click_at(
-        slider_rect[0] + slider_rect[2] * 0.5,
-        slider_rect[1] + slider_rect[3] * 0.5,
+        slider_rects[0][0] + slider_rects[0][2] * 0.5,
+        slider_rects[0][1] + slider_rects[0][3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(
+        state.volume(engine::core::settings::Volume::Music),
+        50,
+        "клик по середине ползунка музыки должен выставить громкость 50"
+    );
+    click_at(
+        slider_rects[1][0] + slider_rects[1][2] * 0.5,
+        slider_rects[1][1] + slider_rects[1][3] * 0.5,
         &mut queue,
         &mut mouse,
         &mut game,
@@ -2296,7 +2366,7 @@ fn title_menu_and_settings_screens_work_end_to_end() {
     assert_eq!(
         state.volume(engine::core::settings::Volume::Sound),
         50,
-        "клик по середине ползунка должен выставить громкость 50"
+        "клик по середине ползунка звуков должен выставить громкость 50"
     );
     let back_rect =
         find_image_rect("menu_back_btn", &game, &state).expect("кнопка НАЗАД не найдена");
@@ -4967,5 +5037,461 @@ fn wave_one_cannot_be_cleared_without_upgrades_and_waves_scale_by_fifty_percent(
         game.world.number_like(hut_id, p_fangs),
         Some(1.0),
         "за прохождение 1-го уровня должен выдаваться 1 волчий клык"
+    );
+}
+
+#[test]
+fn victory_screen_shows_rewards_fang_badge_sound_and_transitions_to_next_level_and_upgrades() {
+    let (mut game, screens, warnings, image_names, sound_names) = load_three_pigs_raw();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let game_id = screen_id_by_name(&screens, "game");
+    let upgrades_id = screen_id_by_name(&screens, "upgrades");
+    let viewport = [1920.0_f32, 1080.0];
+
+    let mut state = ScreenState::from_config(&screens);
+    let mut queue = UiQueue::new();
+    let mut mouse = MouseState::default();
+
+    let click_at = |x: f32,
+                    y: f32,
+                    queue: &mut UiQueue,
+                    mouse: &mut MouseState,
+                    game: &mut Game,
+                    state: &mut ScreenState| {
+        queue.push_mouse_move(x, y);
+        queue.push_mouse_down();
+        queue.push_mouse_up();
+        screens::process_ui_queue(queue, mouse, game, &screens, state, viewport);
+    };
+
+    let find_img = |name: &str, game: &Game, state: &ScreenState| -> Option<[f32; 4]> {
+        let sid = state.active();
+        let parts = screen_layout(&screens.screens[sid], sid, &game.world, state, viewport);
+        parts.into_iter().find_map(|p| {
+            let Part::Element(placed) = p else {
+                return None;
+            };
+            let matched = match placed.element {
+                Element::Panel {
+                    fill: PanelFill::Fixed(Fill::Image { image, .. }),
+                    ..
+                } => image_names[*image] == name,
+                Element::Button {
+                    fill: Fill::Image { image, .. },
+                    ..
+                } => image_names[*image] == name,
+                _ => false,
+            };
+            matched.then_some(placed.rect)
+        })
+    };
+
+    let collect_labels = |game: &Game, state: &ScreenState| -> Vec<String> {
+        let sid = state.active();
+        let parts = screen_layout(&screens.screens[sid], sid, &game.world, state, viewport);
+        parts
+            .into_iter()
+            .filter_map(|p| {
+                let Part::Element(placed) = p else {
+                    return None;
+                };
+                if let Element::Label { text, .. } = placed.element {
+                    Some(format_text_for(
+                        text,
+                        &game.world,
+                        &game.properties,
+                        placed.object,
+                    ))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+
+    // Старт игры с главного меню
+    let play_rect = find_img("menu_play_btn", &game, &state).expect("кнопка ИГРАТЬ");
+    click_at(
+        play_rect[0] + play_rect[2] * 0.5,
+        play_rect[1] + play_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), game_id);
+
+    let p_hut = prop(&game, "hut");
+    let p_wolf = prop(&game, "wolf");
+    let p_hp = prop(&game, "hp");
+    let p_level = prop(&game, "level");
+    let p_cleared_level = prop(&game, "cleared_level");
+    let p_wave = prop(&game, "wave");
+    let p_wave_remaining = prop(&game, "wave_remaining");
+    let p_wave_pause = prop(&game, "wave_pause");
+    let p_run_over = prop(&game, "run_over");
+    let p_run_won = prop(&game, "run_won");
+    let p_run_lost = prop(&game, "run_lost");
+    let p_run_fang_won = prop(&game, "run_fang_won");
+    let p_run_coins = prop(&game, "run_coins");
+    let p_run_wolves = prop(&game, "run_wolves");
+    let p_coins = prop(&game, "coins");
+    let p_fangs = prop(&game, "fangs");
+    let p_paused = prop(&game, "paused");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+
+    let level_win_sound_id = sound_names
+        .iter()
+        .position(|s| s == "level_win")
+        .expect("звук level_win должен быть объявлен в game.json");
+
+    // Имитируем завершение 5-й волны 1-го уровня с добытыми монетами и волками
+    game.world.set_number(hut_id, p_coins, 145.0);
+    game.world.set_number(hut_id, p_run_coins, 95.0);
+    game.world.set_number(hut_id, p_run_wolves, 19.0);
+    game.world.set_number(hut_id, p_wave, 5.0);
+    game.world.set_number(hut_id, p_wave_remaining, 0.0);
+    game.world.set_number(hut_id, p_wave_pause, 0.0);
+    let live_ids: Vec<u32> = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf))
+        .collect();
+    for id in live_ids {
+        game.world.set_number(id, p_hp, 0.0);
+    }
+
+    let mut saw_victory_sound = false;
+    let mut reached_victory = false;
+    for _ in 0..160 {
+        game.sound_window_mut().clear_marks();
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua на пути к победе: {}", error.message);
+        }
+        if game.sound_window().mark(level_win_sound_id) {
+            saw_victory_sound = true;
+        }
+        if game.world.flag(hut_id, p_run_won) {
+            reached_victory = true;
+            break;
+        }
+    }
+    assert!(
+        reached_victory,
+        "после 5-й волны должен открыться экран победы"
+    );
+    assert!(saw_victory_sound, "при победе должен прозвучать level_win");
+
+    // Проматываем докрутку счётчиков на экране победы
+    for _ in 0..45 {
+        game.step(StepInput::empty());
+    }
+
+    assert!(game.world.flag(hut_id, p_run_over));
+    assert!(game.world.flag(hut_id, p_run_won));
+    assert!(!game.world.flag(hut_id, p_run_lost));
+    assert!(game.world.flag(hut_id, p_run_fang_won));
+    assert_eq!(game.world.number_like(hut_id, p_cleared_level), Some(1.0));
+    assert_eq!(game.world.number_like(hut_id, p_level), Some(2.0));
+    assert_eq!(game.world.number_like(hut_id, p_fangs), Some(1.0));
+
+    // Видимые элементы: панель победы, +1 КЛЫК, ДАЛЬШЕ, УЛУЧШЕНИЯ; элементы поражения и котёл скрыты
+    assert!(find_img("victory_panel", &game, &state).is_some());
+    assert!(find_img("victory_fang_badge", &game, &state).is_some());
+    let next_rect = find_img("victory_next_btn", &game, &state).expect("кнопка ДАЛЬШЕ");
+    let upg_rect = find_img("defeat_upgrades_btn", &game, &state).expect("кнопка УЛУЧШЕНИЯ");
+    assert!(find_img("defeat_panel", &game, &state).is_none());
+    assert!(find_img("defeat_retry_btn", &game, &state).is_none());
+    assert!(find_img("defeat_record_badge", &game, &state).is_none());
+    assert!(find_img("cauldron_btn", &game, &state).is_none());
+    assert!(find_img("cauldron_btn_cd", &game, &state).is_none());
+
+    let labels = collect_labels(&game, &state);
+    assert!(labels.iter().any(|t| t == "+95"), "итог монет: {labels:?}");
+    assert!(labels.iter().any(|t| t == "Всего в копилке: 145"));
+    assert!(labels.iter().any(|t| t == "1"), "пройденный уровень 1");
+    assert!(labels.iter().any(|t| t == "19"), "побеждённые волки");
+
+    // Во время экрана победы Escape не ставит паузу
+    game.run_screen_function("toggle_pause", None, "test");
+    assert!(!game.world.flag(hut_id, p_paused));
+
+    // Клик по УЛУЧШЕНИЯ ведёт на дерево развития с кнопкой «В БОЙ · УР. 2» и клыком
+    click_at(
+        upg_rect[0] + upg_rect[2] * 0.5,
+        upg_rect[1] + upg_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), upgrades_id);
+    let upg_labels = collect_labels(&game, &state);
+    assert!(
+        upg_labels.iter().any(|t| t == "В БОЙ · УР. 2"),
+        "на экране улучшений после победы на 1-м уровне должно быть «В БОЙ · УР. 2»: {upg_labels:?}"
+    );
+    assert!(
+        find_img("tree_fang_plaque", &game, &state).is_some(),
+        "после получения клыка должна показаться плашка клыков"
+    );
+
+    // Кнопка «В БОЙ · УР. 2» запускает чистый 2-й уровень 1-ю волну
+    let battle_rect = find_img("tree_battle_btn", &game, &state).expect("кнопка В БОЙ");
+    click_at(
+        battle_rect[0] + battle_rect[2] * 0.5,
+        battle_rect[1] + battle_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), game_id);
+    assert!(!game.world.flag(hut_id, p_run_over));
+    assert_eq!(game.world.number_like(hut_id, p_level), Some(2.0));
+    assert_eq!(game.world.number_like(hut_id, p_wave), Some(1.0));
+    assert_eq!(game.world.number_like(hut_id, p_run_coins), Some(0.0));
+
+    // Победа на 2-м уровне и переход по кнопке «ДАЛЬШЕ» сразу на 3-й уровень
+    game.world.set_number(hut_id, p_wave, 5.0);
+    game.world.set_number(hut_id, p_wave_remaining, 0.0);
+    game.world.set_number(hut_id, p_wave_pause, 0.0);
+    let live2: Vec<u32> = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf))
+        .collect();
+    for id in live2 {
+        game.world.set_number(id, p_hp, 0.0);
+    }
+    for _ in 0..160 {
+        game.step(StepInput::empty());
+        if game.world.flag(hut_id, p_run_won) {
+            break;
+        }
+    }
+    assert!(game.world.flag(hut_id, p_run_won));
+    assert_eq!(game.world.number_like(hut_id, p_cleared_level), Some(2.0));
+    assert_eq!(game.world.number_like(hut_id, p_level), Some(3.0));
+    assert_eq!(game.world.number_like(hut_id, p_fangs), Some(2.0));
+
+    click_at(
+        next_rect[0] + next_rect[2] * 0.5,
+        next_rect[1] + next_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert!(!game.world.flag(hut_id, p_run_over));
+    assert_eq!(game.world.number_like(hut_id, p_level), Some(3.0));
+    assert_eq!(game.world.number_like(hut_id, p_wave), Some(1.0));
+}
+
+#[test]
+fn background_music_switches_between_menu_and_battle_and_respects_volume_setting() {
+    let (mut game, screens, warnings, _image_names, _sound_names) = load_three_pigs_raw();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let menu_id = screen_id_by_name(&screens, "menu");
+    let settings_id = screen_id_by_name(&screens, "settings");
+    let game_id = screen_id_by_name(&screens, "game");
+    let upgrades_id = screen_id_by_name(&screens, "upgrades");
+
+    let menu_music = screens.screens[menu_id]
+        .music
+        .expect("на экране menu должна быть музыка");
+    let game_music = screens.screens[game_id]
+        .music
+        .expect("на экране game должна быть музыка");
+    assert_ne!(
+        menu_music, game_music,
+        "в меню и в бою должны играть разные треки"
+    );
+    assert_eq!(screens.screens[settings_id].music, Some(menu_music));
+    assert_eq!(screens.screens[upgrades_id].music, Some(menu_music));
+
+    let mut state = ScreenState::from_config(&screens);
+    let mut queue = UiQueue::new();
+    let mut mouse = MouseState::default();
+    let viewport = [1920.0_f32, 1080.0];
+
+    screens::write_sound_frame(&mut game, &screens, &state);
+    assert!(
+        game.sound_window().sound_enabled(),
+        "звук включён по умолчанию"
+    );
+    assert_eq!(
+        game.sound_window().music(),
+        Some(menu_music),
+        "в меню играет трек menu"
+    );
+    assert_eq!(
+        game.sound_window().music_volume(),
+        100,
+        "громкость музыки по умолчанию 100"
+    );
+
+    // Переходим в бой по Enter -> играет боевой трек
+    queue.push_key_down("Enter");
+    queue.push_key_up("Enter");
+    screens::process_ui_queue(
+        &mut queue, &mut mouse, &mut game, &screens, &mut state, viewport,
+    );
+    screens::write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        Some(game_music),
+        "в бою должен включиться трек game"
+    );
+}
+
+#[test]
+fn stone_bounce_is_weakened_to_nearby_single_partial_hit_without_knockback() {
+    let (mut game, _screens, warnings, _image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_tree_ui = prop(&game, "tree_ui");
+    let p_sel_index = prop(&game, "sel_index");
+    let p_coins = prop(&game, "coins");
+    let p_wolf = prop(&game, "wolf");
+    let p_wolf_id = prop(&game, "wolf_id");
+    let p_hp = prop(&game, "hp");
+    let p_max_hp = prop(&game, "max_hp");
+    let p_speed = prop(&game, "speed");
+    let p_wave_remaining = prop(&game, "wave_remaining");
+    let p_stone = prop(&game, "stone");
+    let p_is_bounce = prop(&game, "is_bounce");
+    let p_damage = prop(&game, "damage");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    let ui_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_tree_ui))
+        .expect("tree_ui");
+
+    // Покупаем путь до «Отскок камня» 1-го уровня (center_hut, p1_1_stones=1 -> урон камня 2, p1_2_band=1, p1_4_bounce=1)
+    game.world.set_number(hut_id, p_coins, 5000.0);
+    game.run_screen_function("on_enter_upgrades", None, "test");
+    for node_id in [1, 25, 26, 28] {
+        game.world.set_number(ui_id, p_sel_index, node_id as f64);
+        game.run_screen_function("buy_selected_upgrade", None, "test");
+    }
+    game.run_screen_function("restart_run", None, "test");
+
+    // Ждём появления 3 волков, останавливаем их и расставляем:
+    // волк A на x=22.0 (цель), волк B рядом на x=24.0 (в пределах 3.2), волк C далеко на x=29.0
+    let mut wolves: Vec<u32> = Vec::new();
+    for _ in 0..300 {
+        game.step(StepInput::empty());
+        wolves = game
+            .world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_wolf))
+            .collect();
+        if wolves.len() >= 3 {
+            break;
+        }
+    }
+    assert!(wolves.len() >= 3, "не дождались 3 волков");
+    game.world.set_number(hut_id, p_wave_remaining, 0.0);
+    let (wa, wb, wc) = (wolves[0], wolves[1], wolves[2]);
+    for &id in &wolves[3..] {
+        game.world.set_number(id, p_hp, 0.0);
+    }
+    for (id, x) in [(wa, 22.0), (wb, 24.0), (wc, 29.0)] {
+        game.world.set_vec2(id, property::POSITION, [x, 9.5]);
+        game.world.set_number(id, p_speed, 0.0);
+        game.world.set_number(id, p_max_hp, 20.0);
+        game.world.set_number(id, p_hp, 20.0);
+    }
+    // Убираем уже летящие камни
+    let stray: Vec<u32> = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_stone))
+        .collect();
+    for id in stray {
+        game.world.set_number(id, p_wolf_id, 0.0);
+        game.world.set_number(id, p_damage, 0.0);
+    }
+
+    let mut saw_bounce_stone = false;
+    let mut bounce_stone_dmg = None;
+    let mut bounce_hit_wb = false;
+    for _ in 0..160 {
+        game.step(StepInput::empty());
+        if let Some(err) = game.code_error() {
+            panic!("ошибка Lua: {}", err.message);
+        }
+        for id in game.world.ids() {
+            if game.world.flag(id, p_stone) && game.world.flag(id, p_is_bounce) {
+                saw_bounce_stone = true;
+                bounce_stone_dmg = game.world.number_like(id, p_damage);
+            }
+        }
+        if game.world.number_like(wb, p_hp).unwrap() < 20.0 {
+            bounce_hit_wb = true;
+            break;
+        }
+    }
+    assert!(
+        saw_bounce_stone,
+        "камень должен отскочить в соседа рядом (2 клетки <= 3.2)"
+    );
+    assert_eq!(
+        bounce_stone_dmg,
+        Some(0.5),
+        "на 1-м уровне отскок должен наносить ровно 25% от урона камня (0.5 из 2.0)"
+    );
+    assert!(bounce_hit_wb, "отскочивший камень должен задеть волка B");
+    assert!(
+        (game.world.number_like(wb, p_hp).unwrap() - 19.5).abs() < 1e-6,
+        "волк B должен потерять ровно 0.5 HP от отскока, осталось {:?}",
+        game.world.number_like(wb, p_hp)
+    );
+    assert!(
+        (game.world.vec2(wb, property::POSITION).unwrap()[0] - 24.0).abs() < 1e-6,
+        "отскок не должен отталкивать соседа назад"
+    );
+    assert_eq!(
+        game.world.number_like(wc, p_hp),
+        Some(20.0),
+        "дальний волк C не должен получать отскок"
+    );
+
+    // Если соседа ближе 3.2 клеток нет, отскок вообще не создаётся
+    game.world.set_vec2(wa, property::POSITION, [20.0, 9.5]);
+    game.world.set_vec2(wb, property::POSITION, [26.0, 9.5]);
+    game.world.set_number(wa, p_hp, 20.0);
+    game.world.set_number(wb, p_hp, 20.0);
+    let mut saw_far_bounce = false;
+    for _ in 0..140 {
+        game.step(StepInput::empty());
+        if game
+            .world
+            .ids()
+            .any(|id| game.world.flag(id, p_stone) && game.world.flag(id, p_is_bounce))
+        {
+            saw_far_bounce = true;
+            break;
+        }
+    }
+    assert!(
+        !saw_far_bounce,
+        "при расстоянии 6 клеток (> 3.2) камень не должен отскакивать"
     );
 }
