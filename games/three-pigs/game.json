@@ -286,6 +286,86 @@
         "anchor": "bottom",
         "offset": [0.095, 0.304]
       },
+      "brute_run": {
+        "path": "images/brute_run.png",
+        "smooth": true,
+        "frames": 14,
+        "columns": 7,
+        "frame_by": "anim_frame",
+        "size": [3.10, 3.07],
+        "anchor": "bottom",
+        "offset": [-0.18, 0.04]
+      },
+      "brute_attack": {
+        "path": "images/brute_attack.png",
+        "smooth": true,
+        "frames": 15,
+        "columns": 5,
+        "frame_by": "anim_frame",
+        "size": [5.57, 3.33],
+        "anchor": "bottom",
+        "offset": [-0.70, 0.08]
+      },
+      "brute_death": {
+        "path": "images/brute_death.png",
+        "smooth": true,
+        "frames": 16,
+        "columns": 8,
+        "frame_by": "anim_frame",
+        "size": [4.04, 3.59],
+        "anchor": "bottom",
+        "offset": [0.68, 0.32]
+      },
+      "boss_walk": {
+        "path": "images/boss_walk.png",
+        "smooth": true,
+        "frames": 14,
+        "columns": 7,
+        "frame_by": "anim_frame",
+        "size": [4.15, 3.93],
+        "anchor": "bottom",
+        "offset": [-0.08, 0.09]
+      },
+      "boss_inhale": {
+        "path": "images/boss_inhale.png",
+        "smooth": true,
+        "frames": 14,
+        "columns": 7,
+        "frame_by": "anim_frame",
+        "size": [4.92, 4.07],
+        "anchor": "bottom",
+        "offset": [-0.47, 0.05]
+      },
+      "boss_blow": {
+        "path": "images/boss_blow.png",
+        "smooth": true,
+        "frames": 16,
+        "columns": 4,
+        "frame_by": "anim_frame",
+        "size": [8.97, 5.22],
+        "anchor": "bottom",
+        "offset": [-0.99, 0.63]
+      },
+      "boss_scald": {
+        "path": "images/boss_scald.png",
+        "smooth": true,
+        "frames": 16,
+        "columns": 8,
+        "frame_by": "anim_frame",
+        "size": [5.52, 4.37],
+        "anchor": "bottom",
+        "offset": [-0.41, 0.06]
+      },
+      "boss_death": {
+        "path": "images/boss_death.png",
+        "smooth": true,
+        "frames": 16,
+        "columns": 8,
+        "frame_by": "anim_frame",
+        "size": [5.58, 4.57],
+        "anchor": "bottom",
+        "offset": [0.90, 0.47]
+      },
       "stone": { "path": "images/stone.png", "smooth": true },
       "splinter_wood_a": {
         "path": "images/splinter_wood_a.png",

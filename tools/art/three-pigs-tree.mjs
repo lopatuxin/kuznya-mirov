@@ -230,11 +230,185 @@ async function renderHtmlPng(name, w, h, html, outFile) {
 }
 
 try {
-  // 0. Фон верстака и пергамента (1920×1080) из очищенного исходника
-  await sharp(join(TREE_ART, "workbench_blueprint_bg_raw.jpg"))
-    .resize(1920, 1080, { fit: "fill", kernel: "lanczos3" })
-    .png()
-    .toFile(join(OUT, "tree_workbench_bg.png"));
+  // 0. Широкий фон верстака и пергамента (2640×1080 — с запасом по +360px с каждого края под широкие окна)
+  // Центральный лист пергамента из workbench_blueprint_bg_raw.jpg остаётся точно в своих прежних координатах 1920×1080.
+  {
+    const W = 2640;
+    const H = 1080;
+    const PAD_X = 360;
+    const orig = await sharp(join(TREE_ART, "workbench_blueprint_bg_raw.jpg"))
+      .resize(1920, H, { fit: "fill", kernel: "lanczos3" })
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const wideRef = await sharp(join(TREE_ART, "workbench_blueprint_bg_wide_raw.jpg"))
+      .resize(1920, H, { fit: "fill", kernel: "lanczos3" })
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    // Чистая полоса горизонтальных дубовых досок без пергамента и без уголков из wideRef (x=1265..1765, ширина 500px)
+    const plankX0 = 1265;
+    const plankW = 500;
+    const out = Buffer.alloc(W * H * 4);
+
+    // Заполняем весь холст 2640×1080 бесшовными горизонтальными досками с плавным перехлёстом (без зеркальной симметрии!)
+    const tileStep = 400; // перекрытие 100px для плавного кроссфейда
+    const overlap = plankW - tileStep;
+    const samplePlank = (x, y) => {
+      const k = Math.floor(x / tileStep);
+      const local = x - k * tileStep;
+      const sx1 = plankX0 + local;
+      const si1 = (y * 1920 + sx1) * 4;
+      if (local < overlap && k > 0) {
+        const t = local / overlap;
+        const sx0 = plankX0 + tileStep + local;
+        const si0 = (y * 1920 + sx0) * 4;
+        return [
+          Math.round(wideRef.data[si0] * (1 - t) + wideRef.data[si1] * t),
+          Math.round(wideRef.data[si0 + 1] * (1 - t) + wideRef.data[si1 + 1] * t),
+          Math.round(wideRef.data[si0 + 2] * (1 - t) + wideRef.data[si1 + 2] * t),
+        ];
+      }
+      return [wideRef.data[si1], wideRef.data[si1 + 1], wideRef.data[si1 + 2]];
+    };
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const [r, g, b] = samplePlank(x, y);
+        const di = (y * W + x) * 4;
+        out[di] = r;
+        out[di + 1] = g;
+        out[di + 2] = b;
+        out[di + 3] = 255;
+      }
+    }
+
+    // Определяем маску старых 4 железных уголков в orig (только в угловых квадратах 160×160, не трогая пергамент)
+    const cornerMask = new Uint8Array(1920 * H);
+    const isCornerIronOrEdge = (r, g, b) => {
+      if (r > 175 && g > 155 && b > 115) return false;
+      const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+      return chroma < 24 && r < 160;
+    };
+    const qx = new Int32Array(1920 * H);
+    const qy = new Int32Array(1920 * H);
+    let qh = 0;
+    let qt = 0;
+    const seedCorner = (cx, cy) => {
+      const idx = cy * 1920 + cx;
+      if (!cornerMask[idx]) {
+        cornerMask[idx] = 1;
+        qx[qt] = cx;
+        qy[qt] = cy;
+        qt++;
+      }
+    };
+    seedCorner(0, 0);
+    seedCorner(1919, 0);
+    seedCorner(0, H - 1);
+    seedCorner(1919, H - 1);
+    const dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    while (qh < qt) {
+      const x = qx[qh];
+      const y = qy[qh];
+      qh++;
+      const inTL = x < 155 && y < 155;
+      const inTR = x >= 1920 - 155 && y < 155;
+      const inBL = x < 155 && y >= H - 155;
+      const inBR = x >= 1920 - 155 && y >= H - 155;
+      if (!inTL && !inTR && !inBL && !inBR) continue;
+      for (const [dx, dy] of dirs) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || nx >= 1920 || ny < 0 || ny >= H) continue;
+        const nInCorner =
+          (nx < 155 && ny < 155) ||
+          (nx >= 1920 - 155 && ny < 155) ||
+          (nx < 155 && ny >= H - 155) ||
+          (nx >= 1920 - 155 && ny >= H - 155);
+        if (!nInCorner) continue;
+        const nidx = ny * 1920 + nx;
+        if (cornerMask[nidx]) continue;
+        const ni = nidx * 4;
+        if (isCornerIronOrEdge(orig.data[ni], orig.data[ni + 1], orig.data[ni + 2])) {
+          cornerMask[nidx] = 1;
+          qx[qt] = nx;
+          qy[qt] = ny;
+          qt++;
+        }
+      }
+    }
+
+    // Расширим маску левых уголков с захватом их тени (~14px), но строго не залезая на светлый пергамент и его контур
+    const cornerShadow = new Uint8Array(cornerMask);
+    for (let pass = 0; pass < 14; pass++) {
+      const prev = new Uint8Array(cornerShadow);
+      for (let y = 1; y < H - 1; y++) {
+        for (let x = 1; x < 1919; x++) {
+          const idx = y * 1920 + x;
+          if (prev[idx]) continue;
+          if (prev[idx - 1] || prev[idx + 1] || prev[idx - 1920] || prev[idx + 1920]) {
+            const oi = idx * 4;
+            const r = orig.data[oi];
+            const g = orig.data[oi + 1];
+            // Не залезаем на пергамент и его близкую границу (пергамент начинается с x>=42, y>=44..1034)
+            const insidePaperBox = x >= 40 && x <= 1375 && y >= 42 && y <= 1038;
+            if (!insidePaperBox && r < 165 && g < 130) {
+              cornerShadow[idx] = 1;
+            }
+          }
+        }
+      }
+    }
+
+    // Накладываем центральную часть orig только до x=1460 (пергамент кончается на x=1365, правые старые уголки на x=1790 полностью исчезают!)
+    // с мягким переходом на доски по левому краю (x=0..38) и правому краю (x=1395..1475).
+    const rightCutStart = 1395;
+    const rightCutEnd = 1475;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < rightCutEnd; x++) {
+        const idx = y * 1920 + x;
+        if (cornerShadow[idx]) continue;
+        let alpha = 1.0;
+        if (x < 36) {
+          alpha = x / 36;
+        } else if (x >= rightCutStart) {
+          alpha = 1.0 - (x - rightCutStart) / (rightCutEnd - rightCutStart);
+        }
+        const si = idx * 4;
+        const di = (y * W + (x + PAD_X)) * 4;
+        out[di] = Math.round(out[di] * (1 - alpha) + orig.data[si] * alpha);
+        out[di + 1] = Math.round(out[di + 1] * (1 - alpha) + orig.data[si + 1] * alpha);
+        out[di + 2] = Math.round(out[di + 2] * (1 - alpha) + orig.data[si + 2] * alpha);
+        out[di + 3] = 255;
+      }
+    }
+
+    // Переносим 4 кованых уголка из orig на новые дальние углы 2640×1080
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < 1920; x++) {
+        const idx = y * 1920 + x;
+        if (!cornerMask[idx]) continue;
+        const destX = x < 960 ? x : x + PAD_X * 2;
+        const si = idx * 4;
+        const di = (y * W + destX) * 4;
+        out[di] = orig.data[si];
+        out[di + 1] = orig.data[si + 1];
+        out[di + 2] = orig.data[si + 2];
+        out[di + 3] = 255;
+      }
+    }
+
+    await sharp(out, { raw: { width: W, height: H, channels: 4 } })
+      .png()
+      .toFile(join(OUT, "tree_workbench_bg.png"));
+  }
 
   // 1. Правая деревянная карточка описания (504×756) из чистой рисованной панели досок (как на референсе)
   {

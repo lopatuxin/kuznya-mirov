@@ -7,6 +7,31 @@ local WOLF_ATTACK_FPS = 14
 local WOLF_DEATH_FRAMES = 16
 local WOLF_DEATH_FPS = 18
 local WOLF_STRIKE_FRAME = 6
+local BRUTE_RUN_FRAMES = 14
+local BRUTE_RUN_FPS = 12
+local BRUTE_ATTACK_FRAMES = 15
+local BRUTE_ATTACK_FPS = 12
+local BRUTE_DEATH_FRAMES = 16
+local BRUTE_DEATH_FPS = 15
+local BRUTE_STRIKE_FRAME = 4
+local BOSS_WALK_FRAMES = 14
+local BOSS_WALK_FPS = 9
+local BOSS_INHALE_FRAMES = 14
+local BOSS_INHALE_FPS = 5.0
+local BOSS_BLOW_FRAMES = 16
+local BOSS_BLOW_FPS = 10.5
+local BOSS_BLOW_STRIKE_A = 4
+local BOSS_BLOW_STRIKE_B = 9
+local BOSS_SCALD_FRAMES = 16
+local BOSS_SCALD_FPS = 7.2
+local BOSS_SCALD_HOP_START = 7
+local BOSS_SCALD_HOP_END = 11
+local BOSS_SCALD_HOP_SPEED = 7.6
+local BOSS_DEATH_FRAMES = 16
+local BOSS_DEATH_FPS = 18
+local BOSS_TARGET_X = 16.6
+local BOSS_TARGET_Y = 9.3
+local BOSS_MAX_X = 34.0
 local WOLF_BASE_DAMAGE = 8
 local WOLF_BASE_HP = 4
 local WOLF_BASE_COUNT = 8
@@ -399,7 +424,8 @@ local function kill_wolf(wolf)
   wolf.attacking = false
   wolf.show_bar = false
   wolf.wolf_dying = true
-  wolf.image = "wolf_death"
+  wolf.boss_state = ""
+  wolf.image = wolf.wolf_boss and "boss_death" or (wolf.wolf_brute and "brute_death" or "wolf_death")
   wolf.anim_frame = 0
   wolf.anim_time = 0
   wolf.hit_flash = 0
@@ -519,21 +545,72 @@ local function clear_battlefield()
   end
 end
 
+local function wave_brute_count(level, wave)
+  local lvl = math.max(1, math.floor((level or 1) + 0.5))
+  local wv = math.max(1, math.floor((wave or 1) + 0.5))
+  if lvl == 1 then
+    if wv <= 2 then
+      return 0
+    elseif wv == 3 then
+      return 1
+    elseif wv == 4 then
+      return 2
+    else
+      return 3
+    end
+  end
+  return math.min(6, math.max(1, math.floor((lvl - 1) + (wv - 1) * 0.75)))
+end
+
+local function should_spawn_brute(hut)
+  local brutes_rem = math.floor((hut.wave_brutes_remaining or 0) + 0.5)
+  if brutes_rem <= 0 then
+    return false
+  end
+  local rem = math.floor((hut.wave_remaining or 0) + 0.5)
+  if rem <= brutes_rem then
+    return true
+  end
+  local total_brutes = wave_brute_count(hut.level, hut.wave)
+  if total_brutes <= 0 then
+    return false
+  end
+  local total_wave = math.max(total_brutes, wave_wolf_count(hut.level, hut.wave))
+  local trigger = math.max(brutes_rem, math.floor(total_wave * (brutes_rem / (total_brutes + 1)) + 0.5))
+  return rem <= trigger
+end
+
+local function wave_boss_count(level, wave)
+  local lvl = math.max(1, math.floor((level or 1) + 0.5))
+  local wv = math.max(1, math.floor((wave or 1) + 0.5))
+  if lvl == 1 and wv == WAVES_PER_LEVEL then
+    return 1
+  end
+  return 0
+end
+
 local function start_wave(hut, level, wave)
+  local brutes = wave_brute_count(level, wave)
   hut.level = level
   hut.wave = wave
   hut.waves_total = WAVES_PER_LEVEL
-  hut.wave_remaining = wave_wolf_count(level, wave)
+  hut.wave_remaining = math.max(brutes, wave_wolf_count(level, wave))
+  hut.wave_brutes_remaining = brutes
+  hut.wave_boss_remaining = wave_boss_count(level, wave)
   hut.wave_pause = 0
   hut.spawn_timer = 0.35
 end
 
-local function spawn_wolf(hut)
+local function spawn_wolf(hut, is_brute)
   local id = hut.next_id
   hut.next_id = id + 1
-  local max_hp = wave_wolf_hp(hut.level, hut.wave)
-  local damage = wave_wolf_damage(hut.level, hut.wave)
-  local reward = wave_wolf_reward(hut.level)
+  local brute = is_brute == true
+  local base_hp = wave_wolf_hp(hut.level, hut.wave)
+  local base_dmg = wave_wolf_damage(hut.level, hut.wave)
+  local base_reward = wave_wolf_reward(hut.level)
+  local max_hp = brute and math.floor(base_hp * 3.2 + 0.5) or base_hp
+  local damage = brute and math.floor(base_dmg * 1.8 + 0.5) or base_dmg
+  local reward = brute and (base_reward * 3 + upg("e3_generous_boss") * 5) or base_reward
 
   local start_x = 36.8
   local start_y = 6.5 + math.random() * 8.8
@@ -541,18 +618,21 @@ local function spawn_wolf(hut)
   local wall_x = 11.70 + along * 2.25
   local wall_y = 9.63 - along * 0.80
   local depth = math.random() * 0.22
-  local target_x = wall_x + 0.40 + depth * 0.75
+  local target_x = wall_x + (brute and 0.65 or 0.40) + depth * 0.75
   local target_y = wall_y - 0.66 + depth * 0.65
-  local spd = wave_wolf_speed(hut.level, hut.wave)
-  local phase = math.random() * (WOLF_RUN_FRAMES / WOLF_RUN_FPS)
+  local spd = wave_wolf_speed(hut.level, hut.wave) * (brute and 0.62 or 1.0)
+  local run_frames = brute and BRUTE_RUN_FRAMES or WOLF_RUN_FRAMES
+  local run_fps = brute and BRUTE_RUN_FPS or WOLF_RUN_FPS
+  local phase = math.random() * (run_frames / run_fps)
 
   create({
-    name = "волк",
+    name = brute and "большой_волк" or "волк",
     position = { start_x, start_y },
     size = { 1.3, 0.8 },
-    image = "wolf_run",
+    image = brute and "brute_run" or "wolf_run",
     layer = LAYER_WOLF,
     wolf = true,
+    wolf_brute = brute,
     wolf_id = id,
     hp = max_hp,
     max_hp = max_hp,
@@ -569,14 +649,105 @@ local function spawn_wolf(hut)
 
   create({
     name = "тень_волка",
-    position = { start_x - 0.2, start_y + 0.45 },
-    size = { 1.65, 0.54 },
+    position = { start_x - (brute and 0.45 or 0.2), start_y + 0.45 },
+    size = brute and { 2.25, 0.72 } or { 1.65, 0.54 },
     image = "cauldron_shadow",
     opacity = 0.65,
     layer = 20,
     wolf_shadow = true,
     owner_id = id,
   })
+end
+
+local function spawn_boss(hut)
+  local id = hut.next_id
+  hut.next_id = id + 1
+  local base_hp = wave_wolf_hp(hut.level, hut.wave)
+  local base_dmg = wave_wolf_damage(hut.level, hut.wave)
+  local base_reward = wave_wolf_reward(hut.level)
+  local max_hp = math.floor(base_hp * 8.0 + 0.5)
+  local damage = math.floor(base_dmg * 2.5 + 0.5)
+  local reward = base_reward * 8 + upg("e3_generous_boss") * 12
+
+  local start_x = 36.8
+  local start_y = BOSS_TARGET_Y
+  local spd = wave_wolf_speed(hut.level, hut.wave) * 0.36
+
+  create({
+    name = "волк_босс",
+    position = { start_x, start_y },
+    size = { 1.3, 0.8 },
+    image = "boss_walk",
+    layer = LAYER_WOLF,
+    wolf = true,
+    wolf_brute = false,
+    wolf_boss = true,
+    boss_state = "walk",
+    show_bar = true,
+    wolf_id = id,
+    hp = max_hp,
+    max_hp = max_hp,
+    damage = damage,
+    reward = reward,
+    speed = spd,
+    target_x = BOSS_TARGET_X,
+    target_y = BOSS_TARGET_Y,
+    anim_frame = 0,
+    anim_time = 0,
+    hit_flash = 0,
+    strike_done = 0,
+  })
+
+  create({
+    name = "тень_волка",
+    position = { start_x - 0.70, start_y + 0.48 },
+    size = { 2.70, 0.84 },
+    image = "cauldron_shadow",
+    opacity = 0.68,
+    layer = 20,
+    wolf_shadow = true,
+    owner_id = id,
+  })
+end
+
+local function spawn_wind_straw(hut)
+  local active = find({ has = { "splinter" } })
+  local room = MAX_SPLINTERS - #active
+  if room <= 0 then
+    return
+  end
+  local count = math.min(room, 7 + math.floor(math.random() * 3))
+  local base_x = hut ~= nil and (hut.position.x + 5.6) or 12.3
+  local base_y = hut ~= nil and (hut.position.y + 4.4) or 6.6
+  for _ = 1, count do
+    local ix = base_x + (math.random() - 0.5) * 3.0
+    local iy = base_y + (math.random() - 0.5) * 3.4
+    local sz = 0.34 + math.random() * 0.22
+    local vx = -(3.8 + math.random() * 3.6)
+    local vy = -(2.2 + math.random() * 3.2)
+    local spin_mag = 18.0 + math.random() * 14.0
+    local spin = (math.random() < 0.5) and spin_mag or -spin_mag
+    local start_frame = math.floor(math.random() * SPLINTER_FRAMES) % SPLINTER_FRAMES
+    local ground_y = 9.4 + math.random() * 1.4
+    local life_max = 0.70 + math.random() * 0.30
+    create({
+      name = "солома",
+      position = { ix - sz / 2, iy - sz / 2 },
+      size = { sz, sz },
+      image = "splinter_straw",
+      opacity = 1,
+      layer = LAYER_SPLINTER,
+      splinter = true,
+      vx = vx,
+      vy = vy,
+      spin = spin,
+      life = 0,
+      life_max = life_max,
+      ground_y = ground_y,
+      anim_time = start_frame,
+      anim_frame = start_frame,
+    })
+  end
 end
 
 local function pick_splinter_image(impact_x)
@@ -1238,9 +1409,29 @@ function tick_hut(hut)
     if hut.spawn_timer <= 0 then
       local wolves = find({ has = { "wolf" } })
       if #wolves < MAX_WOLVES then
-        spawn_wolf(hut)
+        local is_brute = should_spawn_brute(hut)
+        spawn_wolf(hut, is_brute)
         hut.wave_remaining = hut.wave_remaining - 1
+        if is_brute then
+          hut.wave_brutes_remaining = math.max(0, math.floor((hut.wave_brutes_remaining or 0) + 0.5) - 1)
+        end
         hut.spawn_timer = wave_spawn_interval(hut.level, hut.wave)
+      else
+        hut.spawn_timer = 0.25
+      end
+    end
+    return
+  end
+
+  local boss_rem = math.floor((hut.wave_boss_remaining or 0) + 0.5)
+  if boss_rem > 0 then
+    hut.spawn_timer = hut.spawn_timer - DT
+    if hut.spawn_timer <= 0 then
+      local wolves = find({ has = { "wolf" } })
+      if #wolves < MAX_WOLVES then
+        spawn_boss(hut)
+        hut.wave_boss_remaining = boss_rem - 1
+        hut.spawn_timer = 0.8
       else
         hut.spawn_timer = 0.25
       end
@@ -1258,6 +1449,136 @@ function tick_hut(hut)
   end
 end
 
+local function apply_boss_wind_hit(boss, hut, dmg_amount)
+  if hut == nil or hut.hut_collapsing then
+    return
+  end
+  hut.hp = math.max(0, hut.hp - dmg_amount)
+  spawn_wind_straw(hut)
+  sync_hut_hp_band(hut)
+  play_sound("hut_hit")
+  if hut.hp <= 0 then
+    start_hut_collapse(hut)
+  end
+end
+
+local function tick_boss(boss, hut)
+  if hut ~= nil and hut.hut_collapsing then
+    if boss.hit_flash > 0 then
+      boss.hit_flash = 0
+      boss.opacity = 1
+    end
+    boss.show_bar = false
+    boss.image = "boss_inhale"
+    boss.anim_time = 0
+    boss.anim_frame = 0
+    return
+  end
+
+  if boss.hit_flash > 0 then
+    boss.hit_flash = boss.hit_flash - DT
+    if boss.hit_flash <= 0 then
+      boss.hit_flash = 0
+      boss.opacity = 1
+    else
+      boss.opacity = 0.62
+    end
+  end
+
+  local state = boss.boss_state or "walk"
+  if state == "" or state == "walk" then
+    local dx = boss.target_x - boss.position.x
+    local dy = boss.target_y - boss.position.y
+    local dist = math.sqrt(dx * dx + dy * dy)
+    local step = boss.speed * DT
+    if dist <= step + 0.08 then
+      boss.position.x = boss.target_x
+      boss.position.y = boss.target_y
+      boss.boss_state = "inhale"
+      boss.attacking = true
+      boss.image = "boss_inhale"
+      boss.anim_time = 0
+      boss.anim_frame = 0
+      boss.strike_done = 0
+    else
+      boss.position.x = boss.position.x + (dx / dist) * step
+      boss.position.y = boss.position.y + (dy / dist) * step
+      local cycle = BOSS_WALK_FRAMES / BOSS_WALK_FPS
+      boss.anim_time = (boss.anim_time + DT) % cycle
+      boss.anim_frame = math.floor(boss.anim_time * BOSS_WALK_FPS) % BOSS_WALK_FRAMES
+    end
+    return
+  end
+
+  if state == "inhale" then
+    local dur = BOSS_INHALE_FRAMES / BOSS_INHALE_FPS
+    boss.anim_time = boss.anim_time + DT
+    if boss.anim_time >= dur then
+      boss.boss_state = "blow"
+      boss.attacking = true
+      boss.image = "boss_blow"
+      boss.anim_time = 0
+      boss.anim_frame = 0
+      boss.strike_done = 0
+    else
+      local frame = math.floor(boss.anim_time * BOSS_INHALE_FPS)
+      boss.anim_frame = math.min(BOSS_INHALE_FRAMES - 1, frame)
+    end
+    return
+  end
+
+  if state == "blow" then
+    local dur = BOSS_BLOW_FRAMES / BOSS_BLOW_FPS
+    boss.anim_time = boss.anim_time + DT
+    if boss.anim_time >= dur then
+      if boss.position.x > boss.target_x + 0.15 or math.abs(boss.position.y - boss.target_y) > 0.15 then
+        boss.boss_state = "walk"
+        boss.attacking = false
+        boss.image = "boss_walk"
+      else
+        boss.boss_state = "inhale"
+        boss.attacking = true
+        boss.image = "boss_inhale"
+      end
+      boss.anim_time = 0
+      boss.anim_frame = 0
+      boss.strike_done = 0
+      return
+    end
+    local frame = math.min(BOSS_BLOW_FRAMES - 1, math.floor(boss.anim_time * BOSS_BLOW_FPS))
+    boss.anim_frame = frame
+    local total_dmg = (boss.damage ~= nil and boss.damage > 0) and boss.damage or (WOLF_BASE_DAMAGE * 3)
+    local first_half = math.floor(total_dmg / 2 + 0.5)
+    if frame >= BOSS_BLOW_STRIKE_A and boss.strike_done == 0 then
+      boss.strike_done = 1
+      apply_boss_wind_hit(boss, hut, first_half)
+    elseif frame >= BOSS_BLOW_STRIKE_B and boss.strike_done == 1 then
+      boss.strike_done = 2
+      apply_boss_wind_hit(boss, hut, math.max(1, total_dmg - first_half))
+    end
+    return
+  end
+
+  if state == "scald" then
+    local dur = BOSS_SCALD_FRAMES / BOSS_SCALD_FPS
+    boss.anim_time = boss.anim_time + DT
+    if boss.anim_time >= dur then
+      boss.boss_state = "walk"
+      boss.attacking = false
+      boss.image = "boss_walk"
+      boss.anim_time = 0
+      boss.anim_frame = 0
+      boss.strike_done = 0
+      return
+    end
+    local frame = math.min(BOSS_SCALD_FRAMES - 1, math.floor(boss.anim_time * BOSS_SCALD_FPS))
+    boss.anim_frame = frame
+    if frame >= BOSS_SCALD_HOP_START and frame < BOSS_SCALD_HOP_END then
+      boss.position.x = math.min(BOSS_MAX_X, boss.position.x + BOSS_SCALD_HOP_SPEED * DT)
+    end
+  end
+end
+
 function tick_wolf(wolf)
   if wolf.hp <= 0 then
     kill_wolf(wolf)
@@ -1265,6 +1586,18 @@ function tick_wolf(wolf)
   end
 
   local hut = find_hut()
+  if wolf.wolf_boss then
+    tick_boss(wolf, hut)
+    return
+  end
+
+  local brute = wolf.wolf_brute == true
+  local run_frames = brute and BRUTE_RUN_FRAMES or WOLF_RUN_FRAMES
+  local run_fps = brute and BRUTE_RUN_FPS or WOLF_RUN_FPS
+  local attack_frames = brute and BRUTE_ATTACK_FRAMES or WOLF_ATTACK_FRAMES
+  local attack_fps = brute and BRUTE_ATTACK_FPS or WOLF_ATTACK_FPS
+  local strike_frame = brute and BRUTE_STRIKE_FRAME or WOLF_STRIKE_FRAME
+  local attack_img = brute and "brute_attack" or "wolf_attack"
   if hut ~= nil and hut.hut_collapsing then
     if wolf.hit_flash > 0 then
       wolf.hit_flash = 0
@@ -1276,18 +1609,18 @@ function tick_wolf(wolf)
         wolf.position.x = math.max(wolf.target_x, wolf.position.x - WOLF_RECOIL_RECOVER_SPEED * DT)
       end
       if wolf.anim_frame > 0 then
-        local cycle = WOLF_ATTACK_FRAMES / WOLF_ATTACK_FPS
+        local cycle = attack_frames / attack_fps
         local next_t = wolf.anim_time + DT
         if next_t >= cycle then
           wolf.anim_time = 0
           wolf.anim_frame = 0
         else
           wolf.anim_time = next_t
-          wolf.anim_frame = math.floor(wolf.anim_time * WOLF_ATTACK_FPS) % WOLF_ATTACK_FRAMES
+          wolf.anim_frame = math.floor(wolf.anim_time * attack_fps) % attack_frames
         end
       end
     else
-      wolf.image = "wolf_attack"
+      wolf.image = attack_img
       wolf.anim_time = 0
       wolf.anim_frame = 0
     end
@@ -1314,7 +1647,7 @@ function tick_wolf(wolf)
       wolf.position.x = wolf.target_x
       wolf.position.y = wolf.target_y
       wolf.attacking = true
-      wolf.image = "wolf_attack"
+      wolf.image = attack_img
       wolf.anim_time = 0
       wolf.anim_frame = 0
       wolf.strike_done = 0
@@ -1322,26 +1655,26 @@ function tick_wolf(wolf)
       wolf.position.x = wolf.position.x + (dx / dist) * step
       wolf.position.y = wolf.position.y + (dy / dist) * step
 
-      local cycle = WOLF_RUN_FRAMES / WOLF_RUN_FPS
+      local cycle = run_frames / run_fps
       wolf.anim_time = (wolf.anim_time + DT) % cycle
-      wolf.anim_frame = math.floor(wolf.anim_time * WOLF_RUN_FPS) % WOLF_RUN_FRAMES
+      wolf.anim_frame = math.floor(wolf.anim_time * run_fps) % run_frames
     end
   else
     if wolf.position.x > wolf.target_x then
       wolf.position.x = math.max(wolf.target_x, wolf.position.x - WOLF_RECOIL_RECOVER_SPEED * DT)
     end
 
-    local cycle = WOLF_ATTACK_FRAMES / WOLF_ATTACK_FPS
+    local cycle = attack_frames / attack_fps
     local next_t = wolf.anim_time + DT
     if next_t >= cycle then
       next_t = next_t - cycle
       wolf.strike_done = 0
     end
     wolf.anim_time = next_t
-    local frame = math.floor(wolf.anim_time * WOLF_ATTACK_FPS) % WOLF_ATTACK_FRAMES
+    local frame = math.floor(wolf.anim_time * attack_fps) % attack_frames
     wolf.anim_frame = frame
 
-    if frame >= WOLF_STRIKE_FRAME and wolf.strike_done == 0 then
+    if frame >= strike_frame and wolf.strike_done == 0 then
       wolf.strike_done = 1
       if hut ~= nil and not hut.hut_collapsing then
         local wolf_dmg = (wolf.damage ~= nil and wolf.damage > 0) and wolf.damage or WOLF_BASE_DAMAGE
@@ -1367,10 +1700,12 @@ function tick_wolf(wolf)
 end
 
 function tick_wolf_dying(wolf)
+  local death_frames = wolf.wolf_boss and BOSS_DEATH_FRAMES or (wolf.wolf_brute and BRUTE_DEATH_FRAMES or WOLF_DEATH_FRAMES)
+  local death_fps = wolf.wolf_boss and BOSS_DEATH_FPS or (wolf.wolf_brute and BRUTE_DEATH_FPS or WOLF_DEATH_FPS)
   wolf.anim_time = wolf.anim_time + DT
-  local frame = math.floor(wolf.anim_time * WOLF_DEATH_FPS)
-  if frame >= WOLF_DEATH_FRAMES - 1 then
-    wolf.anim_frame = WOLF_DEATH_FRAMES - 1
+  local frame = math.floor(wolf.anim_time * death_fps)
+  if frame >= death_frames - 1 then
+    wolf.anim_frame = death_frames - 1
     wolf.wolf_dying = false
     wolf.wolf_corpse = true
     wolf.layer = LAYER_CORPSE
@@ -1388,29 +1723,50 @@ function tick_wolf_shadow(shadow)
     delete(shadow)
     return
   end
+  local boss = owner.wolf_boss == true
+  local brute = owner.wolf_brute == true
+  local w0 = boss and 2.70 or (brute and 2.25 or 1.65)
+  local w1 = boss and 4.10 or (brute and 3.30 or 2.40)
+  local h0 = boss and 0.84 or (brute and 0.72 or 0.54)
+  local h1 = boss and 0.92 or (brute and 0.78 or 0.56)
+  local ox0 = boss and -0.70 or (brute and -0.45 or -0.18)
+  local ox1 = boss and -0.24 or (brute and -0.35 or -0.42)
+  local oy0 = boss and 0.48 or 0.45
+  local oy1 = boss and 0.48 or 0.46
+  local op0 = boss and 0.68 or 0.65
+  local death_frames = boss and BOSS_DEATH_FRAMES or (brute and BRUTE_DEATH_FRAMES or WOLF_DEATH_FRAMES)
   if owner.wolf_dying then
-    local t = math.min(1, math.max(0, owner.anim_frame / (WOLF_DEATH_FRAMES - 1)))
-    local sw = 1.65 + (2.40 - 1.65) * t
-    local sh = 0.54 + (0.56 - 0.54) * t
-    shadow.size.x = sw
-    shadow.size.y = sh
-    shadow.position.x = owner.position.x - 0.18 - 0.24 * t
-    shadow.position.y = owner.position.y + 0.45 + 0.01 * t
-    shadow.opacity = 0.65 - 0.15 * t
+    local t = math.min(1, math.max(0, owner.anim_frame / (death_frames - 1)))
+    shadow.size.x = w0 + (w1 - w0) * t
+    shadow.size.y = h0 + (h1 - h0) * t
+    shadow.position.x = owner.position.x + ox0 + (ox1 - ox0) * t
+    shadow.position.y = owner.position.y + oy0 + (oy1 - oy0) * t
+    shadow.opacity = op0 - (op0 - 0.50) * t
     return
   end
   if owner.wolf_corpse then
-    shadow.size.x = 2.40
-    shadow.size.y = 0.56
-    shadow.position.x = owner.position.x - 0.42
-    shadow.position.y = owner.position.y + 0.46
+    shadow.size.x = w1
+    shadow.size.y = h1
+    shadow.position.x = owner.position.x + ox1
+    shadow.position.y = owner.position.y + oy1
     shadow.opacity = 0.50
     shadow.wolf_shadow = false
     shadow.corpse_shadow = true
     return
   end
-  shadow.position.x = owner.position.x - 0.18
-  shadow.position.y = owner.position.y + 0.45
+  shadow.size.x = w0
+  shadow.size.y = h0
+  shadow.position.x = owner.position.x + ox0
+  shadow.position.y = owner.position.y + oy0
+end
+
+local function wolf_aim_y(w)
+  if w.wolf_boss then
+    return w.position.y - 1.55
+  elseif w.wolf_brute then
+    return w.position.y - 1.10
+  end
+  return w.position.y - 0.55
 end
 
 local function launch_stone(target_wolf, sx, sy, bounces, dmg_override, is_bounce)
@@ -1421,7 +1777,7 @@ local function launch_stone(target_wolf, sx, sy, bounces, dmg_override, is_bounc
   local wid = 0
   if target_wolf ~= nil then
     tx = target_wolf.position.x + 0.55
-    ty = target_wolf.position.y - 0.55
+    ty = wolf_aim_y(target_wolf)
     wid = target_wolf.wolf_id
   end
   local dx = tx - ox
@@ -1556,7 +1912,7 @@ function tick_stone(st)
   local target = find_wolf_by_id(st.target_wolf_id)
   if target ~= nil then
     st.target_x = target.position.x + 0.55
-    st.target_y = target.position.y - 0.55
+    st.target_y = wolf_aim_y(target)
   end
 
   st.flight_t = st.flight_t + DT
@@ -1572,10 +1928,19 @@ function tick_stone(st)
       play_sound("wolf_hit")
       if not st.is_bounce then
         local push_lvl = upg("p1_3_push")
-        if target.attacking then
-          target.position.x = target.position.x + 0.08 + push_lvl * 0.08
-        else
-          target.position.x = target.position.x + 0.22 + push_lvl * 0.16
+        local push_mult = 1.0
+        if target.wolf_boss then
+          push_mult = (target.boss_state == "walk" or target.boss_state == "") and 0.25 or 0.0
+        elseif target.wolf_brute then
+          push_mult = 0.5
+        end
+        if push_mult > 0 then
+          local delta_x = target.attacking and (0.08 + push_lvl * 0.08) or (0.22 + push_lvl * 0.16)
+          local next_x = target.position.x + delta_x * push_mult
+          if target.wolf_boss then
+            next_x = math.min(BOSS_MAX_X, next_x)
+          end
+          target.position.x = next_x
         end
       end
       local bounces = math.floor((st.bounces_left or 0) + 0.5)
@@ -1709,15 +2074,31 @@ local function apply_cauldron_hit(cauldron)
   local dmg = effective_cauldron_damage()
   for i = 1, hit_count do
     local w = hit_wolves[i]
+    local boss_interrupt = w.wolf_boss and (w.boss_state == "inhale" or (w.boss_state == "blow" and (w.strike_done or 0) == 0))
+    local hit_dmg = boss_interrupt and math.floor(dmg * 1.5 + 0.5) or dmg
     sum_x = sum_x + w.position.x + 0.65
     sum_y = sum_y + w.position.y - 1.1
-    w.hp = w.hp - dmg
+    w.hp = w.hp - hit_dmg
     w.show_bar = true
     w.hit_flash = 0.22
     spawn_steam_puff(w.position.x + 0.6, w.position.y - 0.5, 0.85, 1.35, 0.78, 0.85)
+    if boss_interrupt then
+      spawn_steam_puff(w.position.x + 0.6, w.position.y - 1.9, 1.15, 1.65, 0.92, 0.95)
+    end
     if w.hp <= 0 then
       kill_wolf(w)
       kill_count = kill_count + 1
+    elseif boss_interrupt then
+      w.boss_state = "scald"
+      w.image = "boss_scald"
+      w.attacking = false
+      w.anim_time = 0
+      w.anim_frame = 0
+      w.strike_done = 0
+    elseif w.wolf_boss then
+      if w.boss_state == "walk" or w.boss_state == "" then
+        w.position.x = math.min(BOSS_MAX_X, w.position.x + 0.45)
+      end
     else
       if w.attacking then
         w.position.x = w.position.x + 0.55

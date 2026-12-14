@@ -162,7 +162,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 162);
+    assert_eq!(image_names.len(), 170);
 
     let cauldron_id = game
         .world
@@ -4015,8 +4015,12 @@ fn defeat_screen_stats_countup_record_retry_and_upgrades_stub_flow() {
             .iter()
             .any(|t| t == &format!("Всего в копилке: {run1_coins}"))
     );
-    assert!(labels1.iter().any(|t| t == &format!("{run1_wolves}")));
-    assert!(labels1.iter().any(|t| t.starts_with("Ур. 1 · Волна ")));
+    assert!(
+        labels1
+            .iter()
+            .any(|t| t == &format!("Побеждено волков: {run1_wolves}"))
+    );
+    assert!(labels1.iter().any(|t| t.starts_with("Уровень 1 · Волна ")));
 
     // Escape и Space игнорируются на экране поражения
     queue.push_key_down("Escape");
@@ -4079,7 +4083,7 @@ fn defeat_screen_stats_countup_record_retry_and_upgrades_stub_flow() {
             .iter()
             .any(|t| t == &format!("Всего в копилке: {total_after_2}"))
     );
-    assert!(labels2.iter().any(|t| t == "Ур. 1 · Волна 3 / 5"));
+    assert!(labels2.iter().any(|t| t == "Уровень 1 · Волна 3 / 5"));
 
     // Жмём «УЛУЧШЕНИЯ»: попадаем на экран дерева развития с сохранённой копилкой монет
     let upg_rect = find_button_rect(&game, &state, "defeat_upgrades_btn").unwrap();
@@ -4094,6 +4098,32 @@ fn defeat_screen_stats_countup_record_retry_and_upgrades_stub_flow() {
     assert_eq!(state.active(), upgrades_screen_id);
     assert!(has_panel_image(&game, &state, "upgrades_header"));
     assert!(has_panel_image(&game, &state, "tree_workbench_bg"));
+    let wide_viewport = [1920.0_f32, 910.0];
+    let wide_sid = state.active();
+    let wide_parts = screen_layout(
+        &screens.screens[wide_sid],
+        wide_sid,
+        &game.world,
+        &state,
+        wide_viewport,
+    );
+    let wb_rect = wide_parts
+        .into_iter()
+        .find_map(|part| match part {
+            Part::Element(placed) => match placed.element {
+                Element::Panel {
+                    fill: PanelFill::Fixed(Fill::Image { image, .. }),
+                    ..
+                } if image_names[*image] == "tree_workbench_bg" => Some(placed.rect),
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("фон верстака на широком окне браузера");
+    assert!(
+        wb_rect[0] <= 0.0 && wb_rect[0] + wb_rect[2] >= wide_viewport[0],
+        "фон экрана улучшений должен закрывать широкое окно браузера без полос по бокам: rect={wb_rect:?}, viewport={wide_viewport:?}"
+    );
     assert!(has_panel_image(&game, &state, "tree_detail_panel"));
     assert!(has_panel_image(&game, &state, "coin_plaque"));
     let upg_labels = screen_labels(&game, &state);
@@ -4148,7 +4178,7 @@ fn defeat_screen_stats_countup_record_retry_and_upgrades_stub_flow() {
             .iter()
             .any(|t| t == &format!("Всего в копилке: {total_after_2}"))
     );
-    assert!(labels3.iter().any(|t| t == "0"));
+    assert!(labels3.iter().any(|t| t == "Побеждено волков: 0"));
 }
 
 #[test]
@@ -4928,6 +4958,8 @@ fn wave_one_cannot_be_cleared_without_upgrades_and_waves_scale_by_fifty_percent(
     let p_cauldron = prop(&game, "cauldron");
     let p_ready = prop(&game, "cauldron_ready");
     let p_wolf = prop(&game, "wolf");
+    let p_wolf_boss = prop(&game, "wolf_boss");
+    let p_boss_state = prop(&game, "boss_state");
     let p_tree_ui = prop(&game, "tree_ui");
     let p_sel_index = prop(&game, "sel_index");
 
@@ -5005,7 +5037,7 @@ fn wave_one_cannot_be_cleared_without_upgrades_and_waves_scale_by_fifty_percent(
     game.run_screen_function("restart_run", None, "test");
 
     let mut cleared_level1 = false;
-    for _ in 0..9000 {
+    for _ in 0..10800 {
         let in_zone = game
             .world
             .ids()
@@ -5017,7 +5049,16 @@ fn wave_one_cannot_be_cleared_without_upgrades_and_waves_scale_by_fifty_percent(
                         .is_some_and(|p| p[0] <= 20.6 && p[1] >= 5.8 && p[1] <= 12.6)
             })
             .count();
-        if game.world.flag(cauldron_id, p_ready) && in_zone >= 4 {
+        let boss_inhaling = game.world.ids().any(|id| {
+            game.world.flag(id, p_wolf)
+                && game.world.flag(id, p_wolf_boss)
+                && game.world.text(id, p_boss_state) == Some("inhale")
+                && game
+                    .world
+                    .vec2(id, property::POSITION)
+                    .is_some_and(|p| p[0] <= 20.6 && p[1] >= 5.8 && p[1] <= 12.6)
+        });
+        if game.world.flag(cauldron_id, p_ready) && (in_zone >= 4 || boss_inhaling) {
             game.run_screen_function("use_cauldron", None, "test");
         }
         game.step(StepInput::empty());
@@ -5031,7 +5072,12 @@ fn wave_one_cannot_be_cleared_without_upgrades_and_waves_scale_by_fifty_percent(
     }
     assert!(
         cleared_level1,
-        "при полной монетной прокачке 1-го уровня (без клыков) все 5 волн должны быть проходимы"
+        "при полной монетной прокачке 1-го уровня (без клыков) все 5 волн должны быть проходимы (wave={:?}, level={:?}, hut_hp={:?}, run_lost={}, wolves={})",
+        game.world.number_like(hut_id, p_wave),
+        game.world.number_like(hut_id, p_level),
+        game.world.number_like(hut_id, prop(&game, "hp")),
+        game.world.flag(hut_id, prop(&game, "run_lost")),
+        game.world.ids().filter(|&id| game.world.flag(id, p_wolf)).count(),
     );
     assert_eq!(
         game.world.number_like(hut_id, p_fangs),
@@ -5216,8 +5262,8 @@ fn victory_screen_shows_rewards_fang_badge_sound_and_transitions_to_next_level_a
     let labels = collect_labels(&game, &state);
     assert!(labels.iter().any(|t| t == "+95"), "итог монет: {labels:?}");
     assert!(labels.iter().any(|t| t == "Всего в копилке: 145"));
-    assert!(labels.iter().any(|t| t == "1"), "пройденный уровень 1");
-    assert!(labels.iter().any(|t| t == "19"), "побеждённые волки");
+    assert!(labels.iter().any(|t| t == "Пройден уровень: 1"), "пройденный уровень 1: {labels:?}");
+    assert!(labels.iter().any(|t| t == "Побеждено волков: 19"), "побеждённые волки: {labels:?}");
 
     // Во время экрана победы Escape не ставит паузу
     game.run_screen_function("toggle_pause", None, "test");
@@ -5493,5 +5539,574 @@ fn stone_bounce_is_weakened_to_nearby_single_partial_hit_without_knockback() {
     assert!(
         !saw_far_bounce,
         "при расстоянии 6 клеток (> 3.2) камень не должен отскакивать"
+    );
+}
+
+#[test]
+fn brute_wolves_spawn_in_waves_three_to_five_with_heavy_stats_and_animations() {
+    let (mut game, _screens, warnings, image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_wolf = prop(&game, "wolf");
+    let p_brute = prop(&game, "wolf_brute");
+    let p_dying = prop(&game, "wolf_dying");
+    let p_corpse = prop(&game, "wolf_corpse");
+    let p_attacking = prop(&game, "attacking");
+    let p_wolf_id = prop(&game, "wolf_id");
+    let p_hp = prop(&game, "hp");
+    let p_max_hp = prop(&game, "max_hp");
+    let p_damage = prop(&game, "damage");
+    let p_speed = prop(&game, "speed");
+    let p_reward = prop(&game, "reward");
+    let p_wave = prop(&game, "wave");
+    let p_wave_rem = prop(&game, "wave_remaining");
+    let p_brutes_rem = prop(&game, "wave_brutes_remaining");
+    let p_wave_pause = prop(&game, "wave_pause");
+    let p_pig = prop(&game, "pig");
+    let p_shoot_cd = prop(&game, "shoot_cooldown");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    let pig_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_pig))
+        .expect("поросёнок");
+
+    // Проверяем точное число больших волков в волнах 1..=5 первого уровня: 0, 0, 1, 2, 3
+    let expected_brutes = [(1, 0usize), (2, 0), (3, 1), (4, 2), (5, 3)];
+    for (wave_num, expected) in expected_brutes {
+        // Очищаем поле и запускаем нужную волну через паузу между волнами
+        let to_del: Vec<_> = game
+            .world
+            .ids()
+            .filter(|&id| {
+                game.world.flag(id, p_wolf)
+                    || game.world.flag(id, p_dying)
+                    || game.world.flag(id, p_corpse)
+            })
+            .collect();
+        for id in to_del {
+            game.world.delete(id);
+        }
+        game.world.set_number(hut_id, p_hp, 10_000.0);
+        game.world.set_number(hut_id, p_max_hp, 10_000.0);
+        if wave_num == 1 {
+            game.world.set_number(hut_id, p_wave, 1.0);
+            game.world.set_number(hut_id, p_wave_rem, 8.0);
+            game.world.set_number(hut_id, p_brutes_rem, 0.0);
+            game.world.set_number(hut_id, p_wave_pause, 0.0);
+        } else {
+            game.world.set_number(hut_id, p_wave, (wave_num - 1) as f64);
+            game.world.set_number(hut_id, p_wave_rem, 0.0);
+            game.world.set_number(hut_id, p_brutes_rem, 0.0);
+            game.world.set_number(hut_id, p_wave_pause, 0.05);
+        }
+
+        let mut seen_brutes = BTreeSet::new();
+        let mut normal_hp = None;
+        let mut brute_hp = None;
+        let mut normal_dmg = None;
+        let mut brute_dmg = None;
+        let mut normal_spd = None;
+        let mut brute_spd = None;
+        let mut normal_reward = None;
+        let mut brute_reward = None;
+        let mut saw_brute_run = false;
+
+        for _ in 0..2400 {
+            // Замораживаем поросёнка, чтобы все волки волны успели заспавниться и не умерли
+            game.world.set_number(pig_id, p_shoot_cd, 9.0);
+            game.step(StepInput::empty());
+            if let Some(error) = game.code_error() {
+                panic!("ошибка Lua на волне {wave_num}: {}", error.message);
+            }
+            for id in game.world.ids() {
+                if !game.world.flag(id, p_wolf) {
+                    continue;
+                }
+                let wid = game.world.number_like(id, p_wolf_id).unwrap_or(0.0).round() as i64;
+                if game.world.flag(id, p_brute) {
+                    seen_brutes.insert(wid);
+                    brute_hp = brute_hp.or(game.world.number_like(id, p_max_hp));
+                    brute_dmg = brute_dmg.or(game.world.number_like(id, p_damage));
+                    brute_spd = brute_spd.or(game.world.number_like(id, p_speed));
+                    brute_reward = brute_reward.or(game.world.number_like(id, p_reward));
+                    if game
+                        .world
+                        .image(id, property::IMAGE)
+                        .is_some_and(|img| image_names[img] == "brute_run")
+                    {
+                        saw_brute_run = true;
+                    }
+                } else {
+                    normal_hp = normal_hp.or(game.world.number_like(id, p_max_hp));
+                    normal_dmg = normal_dmg.or(game.world.number_like(id, p_damage));
+                    normal_spd = normal_spd.or(game.world.number_like(id, p_speed));
+                    normal_reward = normal_reward.or(game.world.number_like(id, p_reward));
+                }
+            }
+            let cur_wave = game.world.number_like(hut_id, p_wave).unwrap_or(0.0).round() as usize;
+            let rem = game.world.number_like(hut_id, p_wave_rem).unwrap_or(1.0);
+            if cur_wave == wave_num && rem <= 0.0 {
+                break;
+            }
+        }
+
+        assert_eq!(
+            seen_brutes.len(),
+            expected,
+            "на {wave_num}-й волне 1-го уровня ожидалось {expected} больших волков, а вышло {}",
+            seen_brutes.len()
+        );
+        if expected > 0 {
+            assert!(saw_brute_run, "большой волк должен бежать со спрайтом brute_run");
+            assert!(
+                brute_hp.unwrap() >= normal_hp.unwrap() * 3.0,
+                "HP большого волка ({brute_hp:?}) должно быть >= 3x обычного ({normal_hp:?})"
+            );
+            assert!(
+                brute_dmg.unwrap() > normal_dmg.unwrap(),
+                "урон большого волка ({brute_dmg:?}) должен превышать обычный ({normal_dmg:?})"
+            );
+            assert!(
+                brute_spd.unwrap() < normal_spd.unwrap(),
+                "большой волк ({brute_spd:?}) должен идти медленнее обычного ({normal_spd:?})"
+            );
+            assert!(
+                brute_reward.unwrap() >= normal_reward.unwrap() * 3.0,
+                "награда за большого волка ({brute_reward:?}) должна быть >= 3x обычного ({normal_reward:?})"
+            );
+        }
+    }
+
+    // Доводим одного большого волка с 5-й волны до атаки и затем проверяем анимацию brute_death -> corpse
+    let brute_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_wolf) && game.world.flag(id, p_brute))
+        .expect("живой большой волк на 5-й волне");
+    let mut saw_brute_attack = false;
+    for _ in 0..1200 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+        if game.world.flag(brute_id, p_attacking)
+            && game
+                .world
+                .image(brute_id, property::IMAGE)
+                .is_some_and(|img| image_names[img] == "brute_attack")
+        {
+            saw_brute_attack = true;
+            break;
+        }
+    }
+    assert!(saw_brute_attack, "большой волк у хижины должен перейти на brute_attack");
+
+    game.world.set_number(brute_id, p_hp, 0.0);
+    let mut saw_brute_death = false;
+    let mut became_corpse = false;
+    for _ in 0..120 {
+        game.step(StepInput::empty());
+        if game.world.flag(brute_id, p_dying)
+            && game
+                .world
+                .image(brute_id, property::IMAGE)
+                .is_some_and(|img| image_names[img] == "brute_death")
+        {
+            saw_brute_death = true;
+        }
+        if game.world.flag(brute_id, p_corpse) {
+            became_corpse = true;
+            break;
+        }
+    }
+    assert!(saw_brute_death, "убитый большой волк должен проигрывать brute_death");
+    assert!(became_corpse, "после brute_death большой волк должен стать трупом");
+}
+
+#[test]
+fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
+    let (mut game, screens, warnings, image_names, sound_names) = load_three_pigs_full();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_pig = prop(&game, "pig");
+    let p_cauldron = prop(&game, "cauldron");
+    let p_ready = prop(&game, "cauldron_ready");
+    let p_wolf = prop(&game, "wolf");
+    let p_brute = prop(&game, "wolf_brute");
+    let p_boss = prop(&game, "wolf_boss");
+    let p_boss_state = prop(&game, "boss_state");
+    let p_dying = prop(&game, "wolf_dying");
+    let p_corpse = prop(&game, "wolf_corpse");
+    let p_show_bar = prop(&game, "show_bar");
+    let p_splinter = prop(&game, "splinter");
+    let p_vx = prop(&game, "vx");
+    let p_hp = prop(&game, "hp");
+    let p_max_hp = prop(&game, "max_hp");
+    let p_damage = prop(&game, "damage");
+    let p_reward = prop(&game, "reward");
+    let p_coins = prop(&game, "coins");
+    let p_fangs = prop(&game, "fangs");
+    let p_level = prop(&game, "level");
+    let p_wave = prop(&game, "wave");
+    let p_wave_rem = prop(&game, "wave_remaining");
+    let p_brutes_rem = prop(&game, "wave_brutes_remaining");
+    let p_boss_rem = prop(&game, "wave_boss_remaining");
+    let p_wave_pause = prop(&game, "wave_pause");
+    let p_run_won = prop(&game, "run_won");
+    let p_shoot_cd = prop(&game, "shoot_cooldown");
+    let p_anim_frame = prop(&game, "anim_frame");
+    let p_wolf_id = prop(&game, "wolf_id");
+
+    let hut_hit_sound = sound_names
+        .iter()
+        .position(|s| s == "hut_hit")
+        .expect("звук hut_hit");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    let pig_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_pig))
+        .expect("поросёнок");
+    let cauldron_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_cauldron))
+        .expect("чугунок");
+
+    // 1. В волнах 1..4 уровня 1 босс не назначен, а в 5-й волне выходит 3 больших волка + 1 босс
+    assert_eq!(game.world.number_like(hut_id, p_boss_rem), Some(0.0));
+    game.world.set_number(hut_id, p_max_hp, 1000.0);
+    game.world.set_number(hut_id, p_hp, 1000.0);
+    game.world.set_number(hut_id, p_wave, 4.0);
+    game.world.set_number(hut_id, p_wave_rem, 0.0);
+    game.world.set_number(hut_id, p_brutes_rem, 0.0);
+    game.world.set_number(hut_id, p_boss_rem, 0.0);
+    game.world.set_number(hut_id, p_wave_pause, 0.02);
+
+    let mut seen_brutes = BTreeSet::new();
+    let mut boss_id = None;
+    for _ in 0..2400 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua в 5-й волне: {}", error.message);
+        }
+        for id in game.world.ids() {
+            if !game.world.flag(id, p_wolf) {
+                continue;
+            }
+            if game.world.flag(id, p_brute) {
+                let wid = game.world.number_like(id, p_wolf_id).unwrap_or(0.0).round() as i64;
+                seen_brutes.insert(wid);
+            }
+            if game.world.flag(id, p_boss) {
+                boss_id = Some(id);
+            }
+        }
+        if boss_id.is_some() {
+            break;
+        }
+    }
+    let boss_id = boss_id.expect("в конце 5-й волны 1-го уровня должен появиться Волк-Сдуватель");
+    assert_eq!(seen_brutes.len(), 3, "в 5-й волне рядом с боссом должно быть 3 больших волка");
+    assert_eq!(game.world.number_like(hut_id, p_boss_rem), Some(0.0));
+    assert!(game.world.flag(boss_id, p_show_bar), "у босса сразу видна полоска здоровья");
+    assert_eq!(game.world.text(boss_id, p_boss_state), Some("walk"));
+    assert!(
+        game.world
+            .image(boss_id, property::IMAGE)
+            .is_some_and(|img| image_names[img] == "boss_walk"),
+        "при появлении босс должен идти со спрайтом boss_walk"
+    );
+    let boss_max_hp = game.world.number_like(boss_id, p_max_hp).unwrap();
+    let boss_dmg = game.world.number_like(boss_id, p_damage).unwrap();
+    let boss_reward = game.world.number_like(boss_id, p_reward).unwrap();
+    assert!(boss_max_hp >= 55.0, "босс должен иметь высокий запас HP: {boss_max_hp}");
+    assert!(boss_dmg >= 25.0, "дутьё босса должно наносить сильный урон: {boss_dmg}");
+    assert!(boss_reward >= 35.0, "награда за босса должна быть щедрой: {boss_reward}");
+
+    // Убираем остальных волков, чтобы изолированно проверить босса; уровень НЕ должен закончиться победой
+    let others: Vec<u32> = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf) && id != boss_id)
+        .collect();
+    for id in others {
+        game.world.delete(id);
+    }
+
+    // Проверяем, что над боссом рисуется именно его крупная полоска здоровья (1 полоска босса + 1 хижины)
+    let layers = LayerView::default();
+    let (bars, _, _) = compute_world_draws(
+        &game.world,
+        &game.scene,
+        &game.properties,
+        &screens.world_elements,
+        &layers,
+    );
+    let boss_bars: Vec<_> = bars.iter().filter(|b| b.object == boss_id).collect();
+    assert_eq!(boss_bars.len(), 1, "над боссом должна быть ровно одна полоска здоровья");
+    assert!(
+        boss_bars[0].fill.size[0] > 2.5,
+        "полоска босса должна быть крупнее обычных волков: {:?}",
+        boss_bars[0].fill.size
+    );
+
+    // 2. Сценарий A: босс доходит до края зоны котла -> вдох -> порыв ветра срывает солому и бьёт шалаш
+    let mut saw_inhale = false;
+    let mut saw_blow = false;
+    let mut saw_wind_straw = false;
+    let mut saw_blow_sound = false;
+    let mut returned_to_inhale = false;
+    let hut_hp_before_blow = game.world.number_like(hut_id, p_hp).unwrap();
+
+    for _ in 0..1200 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.sound_window_mut().clear_marks();
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua в цикле атаки босса: {}", error.message);
+        }
+        assert!(
+            !game.world.flag(hut_id, p_run_won),
+            "уровень не должен завершаться победой, пока жив босс"
+        );
+        let state = game.world.text(boss_id, p_boss_state).unwrap_or("");
+        if state == "inhale" {
+            if saw_blow {
+                returned_to_inhale = true;
+                break;
+            }
+            saw_inhale = true;
+            assert!(
+                game.world
+                    .image(boss_id, property::IMAGE)
+                    .is_some_and(|img| image_names[img] == "boss_inhale")
+            );
+        } else if state == "blow" {
+            saw_blow = true;
+            assert!(
+                game.world
+                    .image(boss_id, property::IMAGE)
+                    .is_some_and(|img| image_names[img] == "boss_blow")
+            );
+            if game.sound_window().mark(hut_hit_sound) {
+                saw_blow_sound = true;
+            }
+            for id in game.world.ids() {
+                if game.world.flag(id, p_splinter)
+                    && game
+                        .world
+                        .image(id, property::IMAGE)
+                        .is_some_and(|img| image_names[img] == "splinter_straw")
+                    && game.world.number_like(id, p_vx).is_some_and(|vx| vx < -2.0)
+                {
+                    saw_wind_straw = true;
+                }
+            }
+        }
+    }
+    assert!(saw_inhale, "босс у края зоны котла должен начать вдох");
+    assert!(saw_blow, "без сбивки котлом босс должен перейти к дутью");
+    assert!(saw_wind_straw, "при дутье с шалаша должна срываться солома влево по ветру");
+    assert!(saw_blow_sound, "при порыве ветра должен звучать hut_hit");
+    assert!(returned_to_inhale, "после дутья босс должен зайти на следующий вдох");
+    let hut_hp_after_blow = game.world.number_like(hut_id, p_hp).unwrap();
+    assert!(
+        (hut_hp_before_blow - hut_hp_after_blow - boss_dmg).abs() < 1e-6,
+        "за одно дутьё шалаш должен потерять ровно {boss_dmg} HP, потеряно {}",
+        hut_hp_before_blow - hut_hp_after_blow
+    );
+
+    // 3. Сценарий B: во время вдоха камни рогатки НЕ выталкивают босса из зоны котла
+    let x_at_inhale = game.world.vec2(boss_id, property::POSITION).unwrap()[0];
+    let hp_before_stone = game.world.number_like(boss_id, p_hp).unwrap();
+    game.world.set_number(pig_id, p_shoot_cd, 0.0);
+    let mut stone_hit_boss = false;
+    for _ in 0..90 {
+        game.step(StepInput::empty());
+        if game.world.number_like(boss_id, p_hp).unwrap() < hp_before_stone {
+            stone_hit_boss = true;
+            break;
+        }
+    }
+    assert!(stone_hit_boss, "камень рогатки должен попадать по боссу во время вдоха");
+    let x_after_stone = game.world.vec2(boss_id, property::POSITION).unwrap()[0];
+    assert!(
+        (x_after_stone - x_at_inhale).abs() < 1e-6,
+        "камни не должны выталкивать босса из зоны котла во время вдоха: было {x_at_inhale}, стало {x_after_stone}"
+    );
+
+    // 4. Сценарий C: кипяток во время вдоха сбивает атаку -> boss_scald + 1.5x урон + отскок назад + 0 урона шалашу
+    assert!(game.world.flag(cauldron_id, p_ready), "котёл должен быть готов");
+    let hp_before_scald = game.world.number_like(boss_id, p_hp).unwrap();
+    let hut_hp_before_scald = game.world.number_like(hut_id, p_hp).unwrap();
+    let x_before_scald = game.world.vec2(boss_id, property::POSITION).unwrap()[0];
+    game.run_screen_function("use_cauldron", None, "test");
+
+    let mut saw_scald = false;
+    let mut saw_blow_after_scald = false;
+    let mut resumed_walk = false;
+    let mut max_x_after_hop = x_before_scald;
+    for _ in 0..220 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua при сбивке босса кипятком: {}", error.message);
+        }
+        let state = game.world.text(boss_id, p_boss_state).unwrap_or("");
+        let bx = game.world.vec2(boss_id, property::POSITION).unwrap()[0];
+        if bx > max_x_after_hop {
+            max_x_after_hop = bx;
+        }
+        if state == "scald" {
+            saw_scald = true;
+            assert!(
+                game.world
+                    .image(boss_id, property::IMAGE)
+                    .is_some_and(|img| image_names[img] == "boss_scald")
+            );
+        } else if state == "blow" {
+            saw_blow_after_scald = true;
+        } else if saw_scald && state == "walk" {
+            resumed_walk = true;
+            break;
+        }
+    }
+    assert!(saw_scald, "кипяток во время вдоха должен перевести босса в boss_scald");
+    assert!(!saw_blow_after_scald, "после сбивки кипятком босс не должен дуть");
+    assert!(resumed_walk, "после сбивки босс должен снова пойти к дому");
+    assert_eq!(
+        game.world.number_like(hut_id, p_hp),
+        Some(hut_hp_before_scald),
+        "сбитая атака босса не должна нанести урона шалашу"
+    );
+    let scald_dmg = hp_before_scald - game.world.number_like(boss_id, p_hp).unwrap();
+    assert!(
+        (scald_dmg - 5.0).abs() < 1e-6,
+        "сбивка вдоха базовым котлом (3) должна наносить 1.5x (5) урона, нанесено {scald_dmg}"
+    );
+    assert!(
+        max_x_after_hop >= x_before_scald + 1.8,
+        "при сбивке кипятком босс должен отскочить назад: было {x_before_scald:.2}, макс {max_x_after_hop:.2}"
+    );
+
+    // 5. Сценарий D: кипяток во время ходьбы наносит обычный урон (3), но НЕ сбивает в scald
+    game.world.set_vec2(boss_id, property::POSITION, [17.5, 9.3]);
+    game.world.set_flag(cauldron_id, p_ready, true);
+    let hp_before_walk_pour = game.world.number_like(boss_id, p_hp).unwrap();
+    game.run_screen_function("use_cauldron", None, "test");
+    for _ in 0..35 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+    }
+    assert_eq!(
+        game.world.text(boss_id, p_boss_state),
+        Some("walk"),
+        "кипяток во время ходьбы не должен переводить босса в scald"
+    );
+    let walk_pour_dmg = hp_before_walk_pour - game.world.number_like(boss_id, p_hp).unwrap();
+    assert!(
+        (walk_pour_dmg - 3.0).abs() < 1e-6,
+        "кипяток вне вдоха должен наносить базовый урон 3, нанесено {walk_pour_dmg}"
+    );
+
+    // 6. Сценарий E: гибель босса -> boss_death -> труп -> награда монетами + победа с клыком
+    let coins_before_kill = game.world.number_like(hut_id, p_coins).unwrap();
+    game.world.set_number(boss_id, p_hp, 0.0);
+    let mut saw_boss_death = false;
+    let mut became_corpse = false;
+    let mut reached_victory = false;
+    for _ in 0..180 {
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua после гибели босса: {}", error.message);
+        }
+        if game.world.flag(boss_id, p_dying)
+            && game
+                .world
+                .image(boss_id, property::IMAGE)
+                .is_some_and(|img| image_names[img] == "boss_death")
+        {
+            saw_boss_death = true;
+        }
+        if game.world.flag(boss_id, p_corpse) {
+            became_corpse = true;
+        }
+        if game.world.flag(hut_id, p_run_won) {
+            reached_victory = true;
+            break;
+        }
+    }
+    assert!(saw_boss_death, "убитый босс должен проиграть boss_death");
+    assert!(became_corpse, "после boss_death босс должен остаться трупом");
+    assert!(
+        (game.world.number_like(hut_id, p_coins).unwrap() - coins_before_kill - boss_reward).abs() < 1e-6,
+        "за убийство босса должна начисляться его награда {boss_reward}"
+    );
+    assert!(reached_victory, "после смерти босса 1-й уровень должен завершиться победой");
+    assert_eq!(game.world.number_like(hut_id, p_fangs), Some(1.0));
+    assert_eq!(game.world.number_like(hut_id, p_level), Some(2.0));
+
+    // 7. На 2-м уровне в 5-й волне Волк-Сдуватель (босс 1-го уровня) пока не дублируется
+    game.run_screen_function("restart_run", None, "test");
+    game.world.set_number(hut_id, p_wave, 4.0);
+    game.world.set_number(hut_id, p_wave_rem, 0.0);
+    game.world.set_number(hut_id, p_wave_pause, 0.02);
+    for _ in 0..20 {
+        game.step(StepInput::empty());
+    }
+    assert_eq!(game.world.number_like(hut_id, p_wave), Some(5.0));
+    assert_eq!(
+        game.world.number_like(hut_id, p_boss_rem),
+        Some(0.0),
+        "на 2-м уровне босс 1-го уровня не должен выходить повторно"
+    );
+
+    // 8. При обрушении хижины живой босс замирает и прячет полоску здоровья
+    game.world.set_number(hut_id, p_level, 1.0);
+    game.world.set_number(hut_id, p_wave, 4.0);
+    game.world.set_number(hut_id, p_wave_rem, 0.0);
+    game.world.set_number(hut_id, p_wave_pause, 0.02);
+    for _ in 0..10 {
+        game.step(StepInput::empty());
+    }
+    game.world.set_number(hut_id, p_wave_rem, 0.0);
+    let mut boss2 = None;
+    for _ in 0..120 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+        boss2 = game
+            .world
+            .ids()
+            .find(|&id| game.world.flag(id, p_wolf) && game.world.flag(id, p_boss));
+        if boss2.is_some() {
+            break;
+        }
+    }
+    let boss2 = boss2.expect("босс 1-го уровня должен появиться повторно");
+    game.world.set_number(hut_id, p_hp, 0.0);
+    for _ in 0..10 {
+        game.step(StepInput::empty());
+    }
+    assert!(
+        !game.world.flag(boss2, p_show_bar),
+        "при обрушении хижины босс должен прятать полоску здоровья"
+    );
+    assert_eq!(
+        game.world.number_like(boss2, p_anim_frame),
+        Some(0.0),
+        "при обрушении хижины босс должен замереть на стартовом кадре стойки"
     );
 }
