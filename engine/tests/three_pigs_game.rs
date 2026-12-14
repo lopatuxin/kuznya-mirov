@@ -4941,9 +4941,10 @@ fn wave_one_cannot_be_cleared_without_upgrades_and_waves_scale_by_fifty_percent(
         let (_, hp1, p1) = wave_stats[i + 1];
         let hp_ratio = hp1 / hp0;
         let power_ratio = p1 / p0;
+        let hp_bounds = if i == 3 { 1.50..=2.40 } else { 1.20..=1.80 };
         assert!(
-            (1.20..=1.80).contains(&hp_ratio),
-            "прирост суммарного HP волны {} -> {} вышел за диапазон: {hp_ratio:.2}x (было {hp0}, стало {hp1})",
+            hp_bounds.contains(&hp_ratio),
+            "прирост суммарного HP волны {} -> {} вышел за диапазон {hp_bounds:?}: {hp_ratio:.2}x (было {hp0}, стало {hp1})",
             i + 1,
             i + 2
         );
@@ -5880,11 +5881,11 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
     let boss_dmg = game.world.number_like(boss_id, p_damage).unwrap();
     let boss_reward = game.world.number_like(boss_id, p_reward).unwrap();
     assert!(
-        boss_max_hp >= 55.0,
+        boss_max_hp >= 95.0,
         "босс должен иметь высокий запас HP: {boss_max_hp}"
     );
     assert!(
-        boss_dmg >= 25.0,
+        boss_dmg >= 32.0,
         "дутьё босса должно наносить сильный урон: {boss_dmg}"
     );
     assert!(
@@ -5923,8 +5924,9 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
         boss_bars[0].fill.size
     );
 
-    // 2. Сценарий A: босс доходит до края зоны котла -> вдох -> порыв ветра срывает солому и бьёт шалаш
+    // 2. Сценарий A: босс доходит до края зоны котла -> быстрый вдох -> порыв ветра срывает солому и бьёт шалаш
     let mut saw_inhale = false;
+    let mut inhale_steps = 0usize;
     let mut saw_blow = false;
     let mut saw_wind_straw = false;
     let mut saw_blow_sound = false;
@@ -5949,6 +5951,7 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
                 break;
             }
             saw_inhale = true;
+            inhale_steps += 1;
             assert!(
                 game.world
                     .image(boss_id, property::IMAGE)
@@ -5978,6 +5981,11 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
         }
     }
     assert!(saw_inhale, "босс у края зоны котла должен начать вдох");
+    assert!(
+        (60..=95).contains(&inhale_steps),
+        "вдох босса должен быть быстрым (~1.3 с / 60..95 шагов), фактически {inhale_steps} шагов ({:.2} с)",
+        inhale_steps as f64 / 60.0
+    );
     assert!(saw_blow, "без сбивки котлом босс должен перейти к дутью");
     assert!(
         saw_wind_straw,
@@ -6082,11 +6090,11 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
 
     // 5. Сценарий D: кипяток во время ходьбы наносит обычный урон (3), но НЕ сбивает в scald
     game.world
-        .set_vec2(boss_id, property::POSITION, [17.5, 9.3]);
+        .set_vec2(boss_id, property::POSITION, [18.0, 9.3]);
     game.world.set_flag(cauldron_id, p_ready, true);
     let hp_before_walk_pour = game.world.number_like(boss_id, p_hp).unwrap();
     game.run_screen_function("use_cauldron", None, "test");
-    for _ in 0..35 {
+    for _ in 0..30 {
         game.world.set_number(pig_id, p_shoot_cd, 9.0);
         game.step(StepInput::empty());
     }
@@ -6099,6 +6107,80 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
     assert!(
         (walk_pour_dmg - 3.0).abs() < 1e-6,
         "кипяток вне вдоха должен наносить базовый урон 3, нанесено {walk_pour_dmg}"
+    );
+
+    // 5b. Сценарий D2: кипяток в середине активного дутья (между 1-м и 2-м порывом) прерывает второй порыв
+    let p_strike_done = prop(&game, "strike_done");
+    let p_anim_time = prop(&game, "anim_time");
+    game.world
+        .set_vec2(boss_id, property::POSITION, [16.6, 9.3]);
+    game.world
+        .set_text(boss_id, p_boss_state, "blow".to_string());
+    game.world.set_number(boss_id, p_anim_time, 0.0);
+    game.world.set_number(boss_id, p_anim_frame, 0.0);
+    game.world.set_number(boss_id, p_strike_done, 0.0);
+    // Ждём первого удара ветром (strike_done = 1), затем сразу выливаем котёл
+    let hut_before_mid_blow = game.world.number_like(hut_id, p_hp).unwrap();
+    let mut first_hit_seen = false;
+    for _ in 0..45 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+        if game.world.number_like(boss_id, p_strike_done) == Some(1.0) {
+            first_hit_seen = true;
+            break;
+        }
+    }
+    assert!(first_hit_seen, "должен пройти первый порыв ветра");
+    let hut_after_first_hit = game.world.number_like(hut_id, p_hp).unwrap();
+    assert!(
+        hut_after_first_hit < hut_before_mid_blow,
+        "первый порыв ветра должен нанести половину урона"
+    );
+    game.world.set_flag(cauldron_id, p_ready, true);
+    game.run_screen_function("use_cauldron", None, "test");
+    let mut mid_blow_scalded = false;
+    for _ in 0..35 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+        if game.world.text(boss_id, p_boss_state) == Some("scald") {
+            mid_blow_scalded = true;
+            break;
+        }
+    }
+    assert!(
+        mid_blow_scalded,
+        "кипяток между первым и вторым порывом должен сбивать босса в scald"
+    );
+    assert_eq!(
+        game.world.number_like(hut_id, p_hp),
+        Some(hut_after_first_hit),
+        "после сбивки в середине дутья второй порыв не должен пройти"
+    );
+
+    // 5c. Отрицательный случай: после завершения обоих порывов (strike_done == 2) котёл не переводит в scald
+    game.world
+        .set_vec2(boss_id, property::POSITION, [16.6, 9.3]);
+    game.world
+        .set_text(boss_id, p_boss_state, "blow".to_string());
+    game.world.set_number(boss_id, p_anim_time, 0.90);
+    game.world.set_number(boss_id, p_anim_frame, 9.0);
+    game.world.set_number(boss_id, p_strike_done, 2.0);
+    game.world.set_flag(cauldron_id, p_ready, true);
+    let hp_before_post_blow = game.world.number_like(boss_id, p_hp).unwrap();
+    game.run_screen_function("use_cauldron", None, "test");
+    for _ in 0..30 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+    }
+    assert_ne!(
+        game.world.text(boss_id, p_boss_state),
+        Some("scald"),
+        "после окончания порыва ветра кипяток не должен сбивать в scald"
+    );
+    let post_blow_dmg = hp_before_post_blow - game.world.number_like(boss_id, p_hp).unwrap();
+    assert!(
+        (post_blow_dmg - 3.0).abs() < 1e-6,
+        "кипяток после завершения выдоха должен наносить базовый урон 3, нанесено {post_blow_dmg}"
     );
 
     // 6. Сценарий E: гибель босса -> boss_death -> труп -> награда монетами + победа с клыком
@@ -6438,6 +6520,9 @@ fn level_one_wave_five_is_clearable_with_human_cauldron_timing_and_without_bounc
 
         let mut pending: Option<usize> = None;
         let mut won = false;
+        let mut prev_boss_state = String::new();
+        let mut boss_inhales = 0usize;
+        let mut boss_scalds = 0usize;
         for _ in 0..12_000 {
             let in_zone = game
                 .world
@@ -6450,10 +6535,23 @@ fn level_one_wave_five_is_clearable_with_human_cauldron_timing_and_without_bounc
                             .is_some_and(|p| p[0] <= 20.6 && p[1] >= 5.8 && p[1] <= 12.6)
                 })
                 .count();
-            let boss_inhaling = game.world.ids().any(|id| {
-                game.world.flag(id, p_wolf)
-                    && game.world.flag(id, p_wolf_boss)
-                    && game.world.text(id, p_boss_state) == Some("inhale")
+            let boss_obj = game
+                .world
+                .ids()
+                .find(|&id| game.world.flag(id, p_wolf) && game.world.flag(id, p_wolf_boss));
+            if let Some(bid) = boss_obj {
+                let st = game.world.text(bid, p_boss_state).unwrap_or("");
+                if st != prev_boss_state {
+                    if st == "inhale" {
+                        boss_inhales += 1;
+                    } else if st == "scald" {
+                        boss_scalds += 1;
+                    }
+                    prev_boss_state = st.to_string();
+                }
+            }
+            let boss_inhaling = boss_obj.is_some_and(|id| {
+                game.world.text(id, p_boss_state) == Some("inhale")
                     && game
                         .world
                         .vec2(id, property::POSITION)
@@ -6495,6 +6593,97 @@ fn level_one_wave_five_is_clearable_with_human_cauldron_timing_and_without_bounc
             "сценарий {label} должен проходить все 5 волн 1-го уровня (wave={:?}, hp={:?})",
             game.world.number_like(hut_id, p_wave),
             game.world.number_like(hut_id, p_hp),
+        );
+        assert!(
+            boss_inhales >= 3 && boss_scalds >= 2,
+            "босс в сценарии {label} должен успеть минимум 3 вдоха и 2 сбивки (inhales={boss_inhales}, scalds={boss_scalds})"
+        );
+    }
+
+    // Отрицательный сценарий: если при полной монетной прокачке НЕ поливать босса котлом, босс ломает дом
+    {
+        let (mut game, _screens, warnings, _image_names) = load_three_pigs();
+        assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+        let p_hut = prop(&game, "hut");
+        let p_coins = prop(&game, "coins");
+        let p_level = prop(&game, "level");
+        let p_cauldron = prop(&game, "cauldron");
+        let p_ready = prop(&game, "cauldron_ready");
+        let p_wolf = prop(&game, "wolf");
+        let p_wolf_boss = prop(&game, "wolf_boss");
+        let p_tree_ui = prop(&game, "tree_ui");
+        let p_sel_index = prop(&game, "sel_index");
+        let p_collapsing = prop(&game, "hut_collapsing");
+
+        let hut_id = game
+            .world
+            .ids()
+            .find(|&id| game.world.flag(id, p_hut))
+            .expect("хижина");
+        let ui_id = game
+            .world
+            .ids()
+            .find(|&id| game.world.flag(id, p_tree_ui))
+            .expect("tree_ui");
+        let cauldron_id = game
+            .world
+            .ids()
+            .find(|&id| game.world.flag(id, p_cauldron))
+            .expect("чугунок");
+
+        game.world.set_number(hut_id, p_coins, 10_000.0);
+        game.run_screen_function("on_enter_upgrades", None, "test");
+        for &(node_id, times) in full_l1 {
+            game.world.set_number(ui_id, p_sel_index, node_id as f64);
+            for _ in 0..times {
+                game.run_screen_function("buy_selected_upgrade", None, "test");
+            }
+        }
+        game.run_screen_function("restart_run", None, "test");
+
+        let mut pending: Option<usize> = None;
+        let mut hut_collapsed = false;
+        let mut won = false;
+        for _ in 0..12_000 {
+            let non_boss_in_zone = game
+                .world
+                .ids()
+                .filter(|&id| {
+                    game.world.flag(id, p_wolf)
+                        && !game.world.flag(id, p_wolf_boss)
+                        && game
+                            .world
+                            .vec2(id, property::POSITION)
+                            .is_some_and(|p| p[0] <= 20.6 && p[1] >= 5.8 && p[1] <= 12.6)
+                })
+                .count();
+            if game.world.flag(cauldron_id, p_ready) && non_boss_in_zone >= 3 && pending.is_none() {
+                pending = Some(24);
+            }
+            if let Some(left) = pending {
+                if left == 0 {
+                    if game.world.flag(cauldron_id, p_ready) {
+                        game.run_screen_function("use_cauldron", None, "test");
+                    }
+                    pending = None;
+                } else {
+                    pending = Some(left - 1);
+                }
+            }
+            game.step(StepInput::empty());
+            if game.world.flag(hut_id, p_collapsing) {
+                hut_collapsed = true;
+                break;
+            }
+            if game.world.number_like(hut_id, p_level).unwrap().round() as i64 >= 2 {
+                won = true;
+                break;
+            }
+        }
+        assert!(
+            hut_collapsed && !won,
+            "без сбивки вдохов котлом босс должен разрушить дом, а не проиграть одной рогатке"
         );
     }
 }

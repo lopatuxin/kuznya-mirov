@@ -362,9 +362,9 @@
         "frames": 16,
         "columns": 8,
         "frame_by": "anim_frame",
-        "size": [5.58, 4.57],
+        "size": [5.99, 4.73],
         "anchor": "bottom",
-        "offset": [0.90, 0.47]
+        "offset": [0.69, 0.55]
       },
       "stone": { "path": "images/stone.png", "smooth": true },
       "splinter_wood_a": {

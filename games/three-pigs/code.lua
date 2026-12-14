@@ -15,9 +15,9 @@ local BRUTE_DEATH_FRAMES = 16
 local BRUTE_DEATH_FPS = 15
 local BRUTE_STRIKE_FRAME = 4
 local BOSS_WALK_FRAMES = 14
-local BOSS_WALK_FPS = 9
+local BOSS_WALK_FPS = 11
 local BOSS_INHALE_FRAMES = 14
-local BOSS_INHALE_FPS = 5.0
+local BOSS_INHALE_FPS = 10.5
 local BOSS_BLOW_FRAMES = 16
 local BOSS_BLOW_FPS = 10.5
 local BOSS_BLOW_STRIKE_A = 4
@@ -28,7 +28,7 @@ local BOSS_SCALD_HOP_START = 7
 local BOSS_SCALD_HOP_END = 11
 local BOSS_SCALD_HOP_SPEED = 7.6
 local BOSS_DEATH_FRAMES = 16
-local BOSS_DEATH_FPS = 18
+local BOSS_DEATH_FPS = 15
 local BOSS_TARGET_X = 16.6
 local BOSS_TARGET_Y = 9.3
 local BOSS_MAX_X = 34.0
@@ -709,13 +709,13 @@ local function spawn_boss(hut)
   local base_hp = wave_wolf_hp(hut.level, hut.wave)
   local base_dmg = wave_wolf_damage(hut.level, hut.wave)
   local base_reward = wave_wolf_reward(hut.level)
-  local max_hp = math.floor(base_hp * 7.0 + 0.5)
-  local damage = math.floor(base_dmg * 2.2 + 0.5)
+  local max_hp = math.floor(base_hp * 12.5 + 0.5)
+  local damage = math.floor(base_dmg * 2.8 + 0.5)
   local reward = base_reward * 8 + upg("e3_generous_boss") * 12
 
   local start_x = 36.8
   local start_y = BOSS_TARGET_Y
-  local spd = wave_wolf_speed(hut.level, hut.wave) * 0.36
+  local spd = wave_wolf_speed(hut.level, hut.wave) * 0.46
 
   create({
     name = "волк_босс",
@@ -1778,7 +1778,7 @@ function tick_wolf_shadow(shadow)
   local h0 = boss and 0.84 or (brute and 0.72 or 0.54)
   local h1 = boss and 0.92 or (brute and 0.78 or 0.56)
   local ox0 = boss and -0.70 or (brute and -0.45 or -0.18)
-  local ox1 = boss and -0.24 or (brute and -0.35 or -0.42)
+  local ox1 = boss and -0.35 or (brute and -0.35 or -0.42)
   local oy0 = boss and 0.48 or 0.45
   local oy1 = boss and 0.48 or 0.46
   local op0 = boss and 0.68 or 0.65
@@ -1979,7 +1979,7 @@ function tick_stone(st)
         local push_lvl = upg("p1_3_push")
         local push_mult = 1.0
         if target.wolf_boss then
-          push_mult = (target.boss_state == "walk" or target.boss_state == "") and 0.25 or 0.0
+          push_mult = 0.0
         elseif target.wolf_brute then
           push_mult = 0.5
         end
@@ -2123,7 +2123,7 @@ local function apply_cauldron_hit(cauldron)
   local dmg = effective_cauldron_damage()
   for i = 1, hit_count do
     local w = hit_wolves[i]
-    local boss_interrupt = w.wolf_boss and (w.boss_state == "inhale" or (w.boss_state == "blow" and (w.strike_done or 0) == 0))
+    local boss_interrupt = w.wolf_boss and (w.boss_state == "inhale" or (w.boss_state == "blow" and (w.strike_done or 0) < 2))
     local hit_dmg = boss_interrupt and math.floor(dmg * 1.5 + 0.5) or dmg
     sum_x = sum_x + w.position.x + 0.65
     sum_y = sum_y + w.position.y - 1.1
