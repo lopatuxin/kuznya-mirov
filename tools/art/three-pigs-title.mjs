@@ -12,8 +12,154 @@ import sharp from "./node_modules/sharp/lib/index.js";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../..");
 const KIT = resolve(ROOT, "art/three-pigs/ui/kit");
+const TITLE_ART = resolve(ROOT, "art/three-pigs/title");
+const TREE_KIT = resolve(ROOT, "art/three-pigs/tree/kit");
 const OUT = resolve(ROOT, "games/three-pigs/images/ui");
 const CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe";
+
+function bufDataUri(buf, mime = "image/png") {
+  return `data:${mime};base64,${buf.toString("base64")}`;
+}
+
+function findBands(hasPixel, mergeGap) {
+  const raw = [];
+  for (let i = 0; i < hasPixel.length; i++) {
+    if (hasPixel[i] && (i === 0 || !hasPixel[i - 1])) {
+      raw.push([i, i]);
+    } else if (hasPixel[i]) {
+      raw[raw.length - 1][1] = i;
+    }
+  }
+  const merged = [];
+  for (const band of raw) {
+    if (merged.length > 0 && band[0] - merged[merged.length - 1][1] <= mergeGap) {
+      merged[merged.length - 1][1] = band[1];
+    } else {
+      merged.push([...band]);
+    }
+  }
+  return merged.filter(([a, b]) => b - a >= 12);
+}
+
+async function tightTrim(buf, alphaMin = 12, pad = 2) {
+  const { data, info } = await sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let minX = info.width;
+  let maxX = -1;
+  let minY = info.height;
+  let maxY = -1;
+  for (let y = 0; y < info.height; y++) {
+    for (let x = 0; x < info.width; x++) {
+      if (data[(y * info.width + x) * 4 + 3] >= alphaMin) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  const left = Math.max(0, minX - pad);
+  const top = Math.max(0, minY - pad);
+  const right = Math.min(info.width - 1, maxX + pad);
+  const bottom = Math.min(info.height - 1, maxY + pad);
+  return sharp(buf)
+    .extract({ left, top, width: right - left + 1, height: bottom - top + 1 })
+    .png()
+    .toBuffer();
+}
+
+async function sliceSheetByRows(filePath, expectedColsPerRow, { rowGap = 20, colGap = 24, alphaMin = 12 } = {}) {
+  const { data, info } = await sharp(filePath).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { width: w, height: h } = info;
+  const rowHas = new Uint8Array(h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (data[(y * w + x) * 4 + 3] >= alphaMin) {
+        rowHas[y] = 1;
+        break;
+      }
+    }
+  }
+  const yBands = findBands(rowHas, rowGap);
+  if (yBands.length !== expectedColsPerRow.length) {
+    throw new Error(`${filePath}: expected ${expectedColsPerRow.length} rows, got ${yBands.length}`);
+  }
+  const items = [];
+  for (let r = 0; r < yBands.length; r++) {
+    const [y0, y1] = yBands[r];
+    const colHas = new Uint8Array(w);
+    for (let x = 0; x < w; x++) {
+      for (let y = y0; y <= y1; y++) {
+        if (data[(y * w + x) * 4 + 3] >= alphaMin) {
+          colHas[x] = 1;
+          break;
+        }
+      }
+    }
+    const xBands = findBands(colHas, colGap);
+    if (xBands.length !== expectedColsPerRow[r]) {
+      throw new Error(`${filePath} row ${r}: expected ${expectedColsPerRow[r]} cols, got ${xBands.length}`);
+    }
+    for (const [x0, x1] of xBands) {
+      const cell = await sharp(filePath)
+        .extract({ left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 })
+        .png()
+        .toBuffer();
+      items.push(await tightTrim(cell, alphaMin, 2));
+    }
+  }
+  return items;
+}
+
+async function fitButton9Slice(buf, canvasW, canvasH, { padX = 2, padY = 3, shiftY = 0, brightness = 1, capRatio = 0.24 } = {}) {
+  const maxW = Math.max(1, canvasW - padX * 2);
+  const maxH = Math.max(1, canvasH - padY * 2);
+  let basePipe = sharp(buf).resize({ height: maxH, kernel: "lanczos3" });
+  if (brightness !== 1) {
+    basePipe = basePipe.modulate({ brightness });
+  }
+  const byH = await basePipe.png().toBuffer();
+  const meta = await sharp(byH).metadata();
+  let finalBuf;
+  if (meta.width >= maxW) {
+    finalBuf = await sharp(byH).resize(maxW, maxH, { fit: "inside", kernel: "lanczos3" }).png().toBuffer();
+  } else {
+    const cap = Math.min(Math.floor(meta.width * capRatio), Math.floor(maxW / 2) - 2);
+    const midSrcW = meta.width - cap * 2;
+    const midDstW = maxW - cap * 2;
+    const leftPart = await sharp(byH).extract({ left: 0, top: 0, width: cap, height: meta.height }).png().toBuffer();
+    const midPart = await sharp(byH)
+      .extract({ left: cap, top: 0, width: midSrcW, height: meta.height })
+      .resize(midDstW, meta.height, { fit: "fill", kernel: "lanczos3" })
+      .png()
+      .toBuffer();
+    const rightPart = await sharp(byH)
+      .extract({ left: meta.width - cap, top: 0, width: cap, height: meta.height })
+      .png()
+      .toBuffer();
+    finalBuf = await sharp({
+      create: { width: maxW, height: meta.height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .composite([
+        { input: leftPart, left: 0, top: 0 },
+        { input: midPart, left: cap, top: 0 },
+        { input: rightPart, left: cap + midDstW, top: 0 },
+      ])
+      .png()
+      .toBuffer();
+  }
+  const fm = await sharp(finalBuf).metadata();
+  const left = Math.round((canvasW - fm.width) / 2);
+  const top = Math.max(0, Math.min(canvasH - fm.height, Math.round((canvasH - fm.height) / 2 + shiftY)));
+  return sharp({
+    create: { width: canvasW, height: canvasH, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+  })
+    .composite([{ input: finalBuf, left, top }])
+    .png()
+    .toBuffer();
+}
+
+const [crestRaw, roundTitleRaw, titlePlaqueRaw] = await sliceSheetByRows(join(TITLE_ART, "title_kit_v2.png"), [2, 1]);
+const [, , , wideGreenRaw] = await sliceSheetByRows(join(TREE_KIT, "raw_buttons_sheet_v3.png"), [2, 2], { rowGap: 28, colGap: 32 });
 
 const SS = 8;
 const ROUND_BTN_SIZE = 104;
@@ -232,7 +378,9 @@ await renderChrome(
   false,
 );
 
-// 2. Центральный герб «ТРИ ПОРОСЁНКА» (1160×690, прозрачный PNG)
+// 2. Центральный герб «ТРИ ПОРОСЁНКА» (1160×690, прозрачный PNG — из рисованного title_kit_v2.png)
+const crestBuf = await sharp(crestRaw).resize(552, 552, { fit: "inside", kernel: "lanczos3" }).png().toBuffer();
+const titlePlaqueBuf = await fitButton9Slice(titlePlaqueRaw, 920, 168, { padX: 4, padY: 4, capRatio: 0.14 });
 await renderChrome(
   "title_emblem",
   1160,
@@ -241,28 +389,7 @@ await renderChrome(
     1160,
     690,
     `
-    <svg width="560" height="560" viewBox="0 0 560 560" style="position:absolute;left:300px;top:14px;filter:drop-shadow(0 14px 16px rgba(20,11,6,0.48));">
-      <defs>
-        <radialGradient id="crestBg" cx="50%" cy="38%" r="58%">
-          <stop offset="0%" stop-color="#fff4b8"/>
-          <stop offset="70%" stop-color="#f0bd56"/>
-          <stop offset="100%" stop-color="#c98126"/>
-        </radialGradient>
-        <linearGradient id="crestRim" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#69717e"/>
-          <stop offset="50%" stop-color="#454c57"/>
-          <stop offset="100%" stop-color="#282c34"/>
-        </linearGradient>
-      </defs>
-      <circle cx="280" cy="280" r="264" fill="url(#crestRim)" stroke="#1b120e" stroke-width="10"/>
-      <circle cx="280" cy="280" r="228" fill="url(#crestBg)" stroke="#1b120e" stroke-width="8"/>
-      ${Array.from({ length: 12 }, (_, i) => {
-        const ang = (i * 30 * Math.PI) / 180;
-        const rx = 280 + Math.cos(ang) * 246;
-        const ry = 280 + Math.sin(ang) * 246;
-        return `<circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="7" fill="#8b94a3" stroke="#1b120e" stroke-width="3"/>`;
-      }).join("")}
-    </svg>
+    <img src="${bufDataUri(crestBuf)}" style="position:absolute;left:304px;top:18px;width:552px;height:552px;filter:drop-shadow(0 12px 14px rgba(20,11,6,0.42));"/>
 
     <img src="${assets.wolf}" style="position:absolute;left:118px;top:270px;width:270px;transform:scaleX(-1) rotate(-6deg);filter:drop-shadow(0 10px 8px rgba(20,11,6,0.45));"/>
     <img src="${assets.wolf}" style="position:absolute;right:118px;top:270px;width:270px;transform:rotate(-6deg);filter:drop-shadow(0 10px 8px rgba(20,11,6,0.45));"/>
@@ -274,30 +401,26 @@ await renderChrome(
     <img src="${assets.steam}" style="position:absolute;left:670px;top:228px;width:72px;opacity:0.78;"/>
     <img src="${assets.steam}" style="position:absolute;left:420px;top:240px;width:62px;opacity:0.72;"/>
 
-    <div style="position:absolute;left:120px;top:492px;width:920px;height:168px;">
-      ${woodPlaqueSvg({ w: 920, h: 168, r: 30, variant: "darkWood", ironCorners: true, id: "emblem_plaque" })}
-      <svg width="140" height="32" viewBox="0 0 140 32" style="position:absolute;top:-12px;left:50%;transform:translateX(-50%);">
-        <rect x="3" y="3" width="134" height="26" rx="10" fill="#4b515c" stroke="#1b120e" stroke-width="5"/>
-        <circle cx="24" cy="16" r="5" fill="#8c95a3" stroke="#1b120e" stroke-width="2.5"/>
-        <circle cx="116" cy="16" r="5" fill="#8c95a3" stroke="#1b120e" stroke-width="2.5"/>
-      </svg>
-      <div style="position:absolute;inset:0;">
-        ${cartoonTextSvg({ text: "ТРИ ПОРОСЁНКА", w: 920, h: 168, fontSize: 80, y: 113, fillTop: "#fffef5", fillBot: "#ffd45c", strokeW: 16, id: "emblem_txt", letterSpacing: 2 })}
-      </div>
+    <div style="position:absolute;left:120px;top:492px;width:920px;height:168px;filter:drop-shadow(0 10px 10px rgba(20,11,6,0.45));">
+      <img src="${bufDataUri(titlePlaqueBuf)}" style="position:absolute;left:0;top:0;width:920px;height:168px;"/>
+      <div style="
+        position:absolute;inset:0;
+        display:flex;align-items:center;justify-content:center;
+        font-size:74px;font-weight:800;letter-spacing:2px;color:#fff8e8;
+        -webkit-text-stroke:12px #1c1008;paint-order:stroke fill;
+        text-shadow:0 5px 0 #1c1008;
+      ">ТРИ ПОРОСЁНКА</div>
     </div>
     `,
   ),
   join(OUT, "title_emblem.png"),
 );
 
-// 3. Главная кнопка «▶ ИГРАТЬ» (510×138 — обычная / наведение / нажатие)
-async function renderPlayBtn(fileName, { brightness = 1, shiftY = 0, arrowFill = "#ffe97a", id = "pb" }) {
+// 3. Главная кнопка «▶ ИГРАТЬ» (510×138 — из единого набора raw_buttons_sheet_v3.png)
+async function renderPlayBtn(fileName, { brightness = 1, shiftY = 0 }) {
   const w = 510;
   const h = 138;
-  const cy = Math.round(h * 0.67) + shiftY;
-  const textX = Math.round(w * 0.55);
-  const triX = Math.round(w * 0.55 - 6 * 62 * 0.34 - 44);
-  const triY = Math.round(h * 0.5 - 22) + shiftY;
+  const fitted = await fitButton9Slice(wideGreenRaw, w, h, { padX: 3, padY: 4, brightness, shiftY, capRatio: 0.24 });
   await renderChrome(
     fileName,
     w,
@@ -306,31 +429,29 @@ async function renderPlayBtn(fileName, { brightness = 1, shiftY = 0, arrowFill =
       w,
       h,
       `
-      ${woodPlaqueSvg({ w, h, r: 28, variant: "green", ironCorners: true, id, brightness })}
-      <svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="position:absolute;inset:0;overflow:visible">
-        <defs>
-          <linearGradient id="${id}_tg" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#ffffff"/>
-            <stop offset="60%" stop-color="#f7ffea"/>
-            <stop offset="100%" stop-color="#d6ffa8"/>
-          </linearGradient>
-        </defs>
-        <g transform="translate(${triX}, ${triY})">
-          <polygon points="4,8 34,25 4,42" fill="#1c1008" stroke="#1c1008" stroke-width="7" stroke-linejoin="round"/>
-          <polygon points="4,4 34,21 4,38" fill="${arrowFill}" stroke="#1c1008" stroke-width="6" stroke-linejoin="round"/>
-        </g>
-        <text x="${textX}" y="${cy + 5}" text-anchor="middle" font-family="RubikGame, sans-serif" font-weight="800" font-size="62" letter-spacing="3" fill="#1c1008" stroke="#1c1008" stroke-width="13" stroke-linejoin="round" paint-order="stroke fill">ИГРАТЬ</text>
-        <text x="${textX}" y="${cy}" text-anchor="middle" font-family="RubikGame, sans-serif" font-weight="800" font-size="62" letter-spacing="3" fill="url(#${id}_tg)" stroke="#1c1008" stroke-width="13" stroke-linejoin="round" paint-order="stroke fill">ИГРАТЬ</text>
-      </svg>
+      <img src="${bufDataUri(fitted)}" style="position:absolute;left:0;top:0;width:${w}px;height:${h}px;"/>
+      <div style="
+        position:absolute;left:0;top:${Math.round(shiftY - 1)}px;width:${w}px;height:${h}px;
+        display:flex;align-items:center;justify-content:center;gap:18px;
+      ">
+        <svg width="42" height="42" viewBox="0 0 36 36" style="flex-shrink:0;overflow:visible;">
+          <polygon points="6,4 31,18 6,32" fill="#fffdf2" stroke="#1c1008" stroke-width="5" stroke-linejoin="round"/>
+        </svg>
+        <span style="
+          font-size:60px;font-weight:800;letter-spacing:2.5px;color:#fffdf2;
+          -webkit-text-stroke:10px #1c1008;paint-order:stroke fill;
+          text-shadow:0 4px 0 #1c1008;
+        ">ИГРАТЬ</span>
+      </div>
       `,
     ),
     join(OUT, fileName),
   );
 }
 
-await renderPlayBtn("menu_play_btn.png", { brightness: 1, shiftY: 0, arrowFill: "#ffe97a", id: "pb_norm" });
-await renderPlayBtn("menu_play_btn_hover.png", { brightness: 1.11, shiftY: -1, arrowFill: "#fff5ad", id: "pb_hov" });
-await renderPlayBtn("menu_play_btn_pressed.png", { brightness: 0.87, shiftY: 3, arrowFill: "#e8ca58", id: "pb_prs" });
+await renderPlayBtn("menu_play_btn.png", { brightness: 1, shiftY: 0 });
+await renderPlayBtn("menu_play_btn_hover.png", { brightness: 1.11, shiftY: -1 });
+await renderPlayBtn("menu_play_btn_pressed.png", { brightness: 0.87, shiftY: 3 });
 
 // 4. Кнопка «НАЗАД» для окна настроек (340×94 — обычная / наведение / нажатие)
 async function renderBackBtn(fileName, { brightness = 1, shiftY = 0, id = "bb" }) {
@@ -436,11 +557,29 @@ async function buildRoundBtn(kind, opts, outFile) {
     .png()
     .toBuffer();
 
-  let base = sharp(join(KIT, "round_button.png")).resize(ROUND_BTN_SIZE, ROUND_BTN_SIZE, { kernel: "lanczos3" });
+  let base = sharp(roundTitleRaw).resize(ROUND_BTN_SIZE, ROUND_BTN_SIZE, { fit: "inside", kernel: "lanczos3" });
   if (opts.brightness && opts.brightness !== 1) {
     base = base.modulate({ brightness: opts.brightness });
   }
-  const baseBuf = await base.png().toBuffer();
+  const scaled = await base.png().toBuffer();
+  const meta = await sharp(scaled).metadata();
+  const baseBuf = await sharp({
+    create: {
+      width: ROUND_BTN_SIZE,
+      height: ROUND_BTN_SIZE,
+      channels: 4,
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    },
+  })
+    .composite([
+      {
+        input: scaled,
+        left: Math.round((ROUND_BTN_SIZE - meta.width) / 2),
+        top: Math.round((ROUND_BTN_SIZE - meta.height) / 2),
+      },
+    ])
+    .png()
+    .toBuffer();
 
   await sharp(baseBuf)
     .composite([{ input: iconPng, left: 0, top: 0 }])
@@ -448,11 +587,11 @@ async function buildRoundBtn(kind, opts, outFile) {
     .toFile(join(OUT, outFile));
 }
 
-await buildRoundBtn("sound_on", { brightness: 1 }, "sound_on_btn.png");
-await buildRoundBtn("sound_off", { brightness: 0.80 }, "sound_off_btn.png");
-await buildRoundBtn("settings", { brightness: 1 }, "settings_btn.png");
-await buildRoundBtn("settings", { brightness: 1.12, topColor: "#fffbe6", botColor: "#f8e2a0" }, "settings_btn_hover.png");
-await buildRoundBtn("settings", { brightness: 0.88, topColor: "#ebd79b", botColor: "#d9bc73", shiftY: 2.0 }, "settings_btn_pressed.png");
+await buildRoundBtn("sound_on", { brightness: 1, topColor: "#f7ebd2", botColor: "#ebd4a4" }, "sound_on_btn.png");
+await buildRoundBtn("sound_off", { brightness: 0.82 }, "sound_off_btn.png");
+await buildRoundBtn("settings", { brightness: 1, topColor: "#f7ebd2", botColor: "#ebd4a4" }, "settings_btn.png");
+await buildRoundBtn("settings", { brightness: 1.12, topColor: "#fff8e6", botColor: "#f5dfb0" }, "settings_btn_hover.png");
+await buildRoundBtn("settings", { brightness: 0.88, topColor: "#e6d2a4", botColor: "#d4b882", shiftY: 2.0 }, "settings_btn_pressed.png");
 
 // 7. Ползунок громкости и переключатель «Во весь экран» для окна настроек (sharp 8×)
 async function svgToPng(svg, w, h, outFile) {

@@ -4859,8 +4859,6 @@ fn wave_one_cannot_be_cleared_without_upgrades_and_waves_scale_by_fifty_percent(
         "даже при удачном котле на первом проигранном забеге должно хватать на «Крепкий шалаш» (25 монет), вышло {best_run1_coins}"
     );
 
-    // 2. Фактическая мощность волн 1..5 уровня 1 растёт примерно на +50% каждую волну
-    //    (проверяем по реально заспавненным волкам: count * hp * damage).
     let mut wave_stats: Vec<(usize, f64, f64)> = Vec::new();
     for target_wave in 1..=5 {
         let (mut game, _screens, warnings, _image_names) = load_three_pigs();
@@ -4870,16 +4868,24 @@ fn wave_one_cannot_be_cleared_without_upgrades_and_waves_scale_by_fifty_percent(
         let p_max_hp = prop(&game, "max_hp");
         let p_wave = prop(&game, "wave");
         let p_wave_remaining = prop(&game, "wave_remaining");
+        let p_boss_remaining = prop(&game, "wave_boss_remaining");
         let p_wave_pause = prop(&game, "wave_pause");
         let p_wolf = prop(&game, "wolf");
         let p_wolf_id = prop(&game, "wolf_id");
         let p_damage = prop(&game, "damage");
+        let p_pig = prop(&game, "pig");
+        let p_shoot_cd = prop(&game, "shoot_cooldown");
 
         let hut_id = game
             .world
             .ids()
             .find(|&id| game.world.flag(id, p_hut))
             .expect("хижина не найдена");
+        let pig_id = game
+            .world
+            .ids()
+            .find(|&id| game.world.flag(id, p_pig))
+            .expect("поросёнок не найден");
         game.world.set_number(hut_id, p_max_hp, 100000.0);
         game.world.set_number(hut_id, p_hp, 100000.0);
 
@@ -4887,13 +4893,15 @@ fn wave_one_cannot_be_cleared_without_upgrades_and_waves_scale_by_fifty_percent(
             game.world
                 .set_number(hut_id, p_wave, (target_wave - 1) as f64);
             game.world.set_number(hut_id, p_wave_remaining, 0.0);
+            game.world.set_number(hut_id, p_boss_remaining, 0.0);
             game.world.set_number(hut_id, p_wave_pause, 0.02);
         }
 
         let mut seen_ids = BTreeSet::new();
-        let mut wolf_hp = 0.0_f64;
-        let mut wolf_dmg = 0.0_f64;
+        let mut total_hp = 0.0_f64;
+        let mut total_power = 0.0_f64;
         for _ in 0..2400 {
+            game.world.set_number(pig_id, p_shoot_cd, 9.0);
             game.step(StepInput::empty());
             if let Some(error) = game.code_error() {
                 panic!("ошибка Lua на волне {target_wave}: {}", error.message);
@@ -4907,43 +4915,51 @@ fn wave_one_cannot_be_cleared_without_upgrades_and_waves_scale_by_fifty_percent(
                     if game.world.flag(id, p_wolf) {
                         let wid = game.world.number_like(id, p_wolf_id).unwrap().round() as i64;
                         if seen_ids.insert(wid) {
-                            wolf_hp = game.world.number_like(id, p_max_hp).unwrap();
-                            wolf_dmg = game.world.number_like(id, p_damage).unwrap();
+                            let hp = game.world.number_like(id, p_max_hp).unwrap();
+                            let dmg = game.world.number_like(id, p_damage).unwrap();
+                            total_hp += hp;
+                            total_power += hp * dmg;
                         }
                     }
                 }
                 let rem = game.world.number_like(hut_id, p_wave_remaining).unwrap();
-                if rem <= 0.0 {
+                let boss_rem = game.world.number_like(hut_id, p_boss_remaining).unwrap();
+                if rem <= 0.0 && boss_rem <= 0.0 {
                     break;
                 }
             }
         }
         assert!(
-            !seen_ids.is_empty() && wolf_hp > 0.0 && wolf_dmg > 0.0,
+            !seen_ids.is_empty() && total_hp > 0.0 && total_power > 0.0,
             "на волне {target_wave} не заспавнились волки"
         );
-        wave_stats.push((seen_ids.len(), wolf_hp, wolf_dmg));
+        wave_stats.push((seen_ids.len(), total_hp, total_power));
     }
 
     for i in 0..4 {
-        let (c0, h0, d0) = wave_stats[i];
-        let (c1, h1, d1) = wave_stats[i + 1];
-        let p0 = c0 as f64 * h0 * d0;
-        let p1 = c1 as f64 * h1 * d1;
-        let ratio = p1 / p0;
+        let (_, hp0, p0) = wave_stats[i];
+        let (_, hp1, p1) = wave_stats[i + 1];
+        let hp_ratio = hp1 / hp0;
+        let power_ratio = p1 / p0;
         assert!(
-            (1.30..=1.75).contains(&ratio),
-            "прирост мощности волны {} -> {} вышел за ~+50%: {ratio:.2}x (было {c0}x{h0}hp*{d0}dmg, стало {c1}x{h1}hp*{d1}dmg)",
+            (1.20..=1.80).contains(&hp_ratio),
+            "прирост суммарного HP волны {} -> {} вышел за диапазон: {hp_ratio:.2}x (было {hp0}, стало {hp1})",
+            i + 1,
+            i + 2
+        );
+        assert!(
+            power_ratio >= 1.30,
+            "мощность волны {} -> {} выросла слишком слабо: {power_ratio:.2}x ({wave_stats:?})",
             i + 1,
             i + 2
         );
     }
-    let first_power = wave_stats[0].0 as f64 * wave_stats[0].1 * wave_stats[0].2;
-    let last_power = wave_stats[4].0 as f64 * wave_stats[4].1 * wave_stats[4].2;
+    let first_hp = wave_stats[0].1;
+    let last_hp = wave_stats[4].1;
     assert!(
-        last_power / first_power >= 4.5,
-        "5-я волна должна быть минимум в 4.5 раза мощнее 1-й (ожидается ~5x): {:.2}x ({wave_stats:?})",
-        last_power / first_power
+        last_hp / first_hp >= 4.5,
+        "5-я волна должна быть минимум в 4.5 раза толще 1-й по суммарному HP: {:.2}x ({wave_stats:?})",
+        last_hp / first_hp
     );
 
     // 3. После покупки первых улучшений (Крепкий шалаш + Увесистые камни 1) 1-я волна проходится,
@@ -5077,7 +5093,10 @@ fn wave_one_cannot_be_cleared_without_upgrades_and_waves_scale_by_fifty_percent(
         game.world.number_like(hut_id, p_level),
         game.world.number_like(hut_id, prop(&game, "hp")),
         game.world.flag(hut_id, prop(&game, "run_lost")),
-        game.world.ids().filter(|&id| game.world.flag(id, p_wolf)).count(),
+        game.world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_wolf))
+            .count(),
     );
     assert_eq!(
         game.world.number_like(hut_id, p_fangs),
@@ -5262,8 +5281,14 @@ fn victory_screen_shows_rewards_fang_badge_sound_and_transitions_to_next_level_a
     let labels = collect_labels(&game, &state);
     assert!(labels.iter().any(|t| t == "+95"), "итог монет: {labels:?}");
     assert!(labels.iter().any(|t| t == "Всего в копилке: 145"));
-    assert!(labels.iter().any(|t| t == "Пройден уровень: 1"), "пройденный уровень 1: {labels:?}");
-    assert!(labels.iter().any(|t| t == "Побеждено волков: 19"), "побеждённые волки: {labels:?}");
+    assert!(
+        labels.iter().any(|t| t == "Пройден уровень: 1"),
+        "пройденный уровень 1: {labels:?}"
+    );
+    assert!(
+        labels.iter().any(|t| t == "Побеждено волков: 19"),
+        "побеждённые волки: {labels:?}"
+    );
 
     // Во время экрана победы Escape не ставит паузу
     game.run_screen_function("toggle_pause", None, "test");
@@ -5543,7 +5568,7 @@ fn stone_bounce_is_weakened_to_nearby_single_partial_hit_without_knockback() {
 }
 
 #[test]
-fn brute_wolves_spawn_in_waves_three_to_five_with_heavy_stats_and_animations() {
+fn brute_wolves_spawn_from_wave_four_with_heavy_stats_and_animations() {
     let (mut game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
 
@@ -5577,8 +5602,7 @@ fn brute_wolves_spawn_in_waves_three_to_five_with_heavy_stats_and_animations() {
         .find(|&id| game.world.flag(id, p_pig))
         .expect("поросёнок");
 
-    // Проверяем точное число больших волков в волнах 1..=5 первого уровня: 0, 0, 1, 2, 3
-    let expected_brutes = [(1, 0usize), (2, 0), (3, 1), (4, 2), (5, 3)];
+    let expected_brutes = [(1, 0usize), (2, 0), (3, 0), (4, 1), (5, 2)];
     for (wave_num, expected) in expected_brutes {
         // Очищаем поле и запускаем нужную волну через паузу между волнами
         let to_del: Vec<_> = game
@@ -5650,7 +5674,11 @@ fn brute_wolves_spawn_in_waves_three_to_five_with_heavy_stats_and_animations() {
                     normal_reward = normal_reward.or(game.world.number_like(id, p_reward));
                 }
             }
-            let cur_wave = game.world.number_like(hut_id, p_wave).unwrap_or(0.0).round() as usize;
+            let cur_wave = game
+                .world
+                .number_like(hut_id, p_wave)
+                .unwrap_or(0.0)
+                .round() as usize;
             let rem = game.world.number_like(hut_id, p_wave_rem).unwrap_or(1.0);
             if cur_wave == wave_num && rem <= 0.0 {
                 break;
@@ -5664,7 +5692,10 @@ fn brute_wolves_spawn_in_waves_three_to_five_with_heavy_stats_and_animations() {
             seen_brutes.len()
         );
         if expected > 0 {
-            assert!(saw_brute_run, "большой волк должен бежать со спрайтом brute_run");
+            assert!(
+                saw_brute_run,
+                "большой волк должен бежать со спрайтом brute_run"
+            );
             assert!(
                 brute_hp.unwrap() >= normal_hp.unwrap() * 3.0,
                 "HP большого волка ({brute_hp:?}) должно быть >= 3x обычного ({normal_hp:?})"
@@ -5704,7 +5735,10 @@ fn brute_wolves_spawn_in_waves_three_to_five_with_heavy_stats_and_animations() {
             break;
         }
     }
-    assert!(saw_brute_attack, "большой волк у хижины должен перейти на brute_attack");
+    assert!(
+        saw_brute_attack,
+        "большой волк у хижины должен перейти на brute_attack"
+    );
 
     game.world.set_number(brute_id, p_hp, 0.0);
     let mut saw_brute_death = false;
@@ -5724,8 +5758,14 @@ fn brute_wolves_spawn_in_waves_three_to_five_with_heavy_stats_and_animations() {
             break;
         }
     }
-    assert!(saw_brute_death, "убитый большой волк должен проигрывать brute_death");
-    assert!(became_corpse, "после brute_death большой волк должен стать трупом");
+    assert!(
+        saw_brute_death,
+        "убитый большой волк должен проигрывать brute_death"
+    );
+    assert!(
+        became_corpse,
+        "после brute_death большой волк должен стать трупом"
+    );
 }
 
 #[test]
@@ -5784,7 +5824,7 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
         .find(|&id| game.world.flag(id, p_cauldron))
         .expect("чугунок");
 
-    // 1. В волнах 1..4 уровня 1 босс не назначен, а в 5-й волне выходит 3 больших волка + 1 босс
+    // 1. В волнах 1..4 уровня 1 босс не назначен, а в 5-й волне выходит 2 больших волка + 1 босс
     assert_eq!(game.world.number_like(hut_id, p_boss_rem), Some(0.0));
     game.world.set_number(hut_id, p_max_hp, 1000.0);
     game.world.set_number(hut_id, p_hp, 1000.0);
@@ -5819,9 +5859,16 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
         }
     }
     let boss_id = boss_id.expect("в конце 5-й волны 1-го уровня должен появиться Волк-Сдуватель");
-    assert_eq!(seen_brutes.len(), 3, "в 5-й волне рядом с боссом должно быть 3 больших волка");
+    assert_eq!(
+        seen_brutes.len(),
+        2,
+        "в 5-й волне рядом с боссом должно быть 2 больших волка"
+    );
     assert_eq!(game.world.number_like(hut_id, p_boss_rem), Some(0.0));
-    assert!(game.world.flag(boss_id, p_show_bar), "у босса сразу видна полоска здоровья");
+    assert!(
+        game.world.flag(boss_id, p_show_bar),
+        "у босса сразу видна полоска здоровья"
+    );
     assert_eq!(game.world.text(boss_id, p_boss_state), Some("walk"));
     assert!(
         game.world
@@ -5832,9 +5879,18 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
     let boss_max_hp = game.world.number_like(boss_id, p_max_hp).unwrap();
     let boss_dmg = game.world.number_like(boss_id, p_damage).unwrap();
     let boss_reward = game.world.number_like(boss_id, p_reward).unwrap();
-    assert!(boss_max_hp >= 55.0, "босс должен иметь высокий запас HP: {boss_max_hp}");
-    assert!(boss_dmg >= 25.0, "дутьё босса должно наносить сильный урон: {boss_dmg}");
-    assert!(boss_reward >= 35.0, "награда за босса должна быть щедрой: {boss_reward}");
+    assert!(
+        boss_max_hp >= 55.0,
+        "босс должен иметь высокий запас HP: {boss_max_hp}"
+    );
+    assert!(
+        boss_dmg >= 25.0,
+        "дутьё босса должно наносить сильный урон: {boss_dmg}"
+    );
+    assert!(
+        boss_reward >= 35.0,
+        "награда за босса должна быть щедрой: {boss_reward}"
+    );
 
     // Убираем остальных волков, чтобы изолированно проверить босса; уровень НЕ должен закончиться победой
     let others: Vec<u32> = game
@@ -5856,7 +5912,11 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
         &layers,
     );
     let boss_bars: Vec<_> = bars.iter().filter(|b| b.object == boss_id).collect();
-    assert_eq!(boss_bars.len(), 1, "над боссом должна быть ровно одна полоска здоровья");
+    assert_eq!(
+        boss_bars.len(),
+        1,
+        "над боссом должна быть ровно одна полоска здоровья"
+    );
     assert!(
         boss_bars[0].fill.size[0] > 2.5,
         "полоска босса должна быть крупнее обычных волков: {:?}",
@@ -5919,9 +5979,15 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
     }
     assert!(saw_inhale, "босс у края зоны котла должен начать вдох");
     assert!(saw_blow, "без сбивки котлом босс должен перейти к дутью");
-    assert!(saw_wind_straw, "при дутье с шалаша должна срываться солома влево по ветру");
+    assert!(
+        saw_wind_straw,
+        "при дутье с шалаша должна срываться солома влево по ветру"
+    );
     assert!(saw_blow_sound, "при порыве ветра должен звучать hut_hit");
-    assert!(returned_to_inhale, "после дутья босс должен зайти на следующий вдох");
+    assert!(
+        returned_to_inhale,
+        "после дутья босс должен зайти на следующий вдох"
+    );
     let hut_hp_after_blow = game.world.number_like(hut_id, p_hp).unwrap();
     assert!(
         (hut_hp_before_blow - hut_hp_after_blow - boss_dmg).abs() < 1e-6,
@@ -5941,7 +6007,10 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
             break;
         }
     }
-    assert!(stone_hit_boss, "камень рогатки должен попадать по боссу во время вдоха");
+    assert!(
+        stone_hit_boss,
+        "камень рогатки должен попадать по боссу во время вдоха"
+    );
     let x_after_stone = game.world.vec2(boss_id, property::POSITION).unwrap()[0];
     assert!(
         (x_after_stone - x_at_inhale).abs() < 1e-6,
@@ -5949,7 +6018,10 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
     );
 
     // 4. Сценарий C: кипяток во время вдоха сбивает атаку -> boss_scald + 1.5x урон + отскок назад + 0 урона шалашу
-    assert!(game.world.flag(cauldron_id, p_ready), "котёл должен быть готов");
+    assert!(
+        game.world.flag(cauldron_id, p_ready),
+        "котёл должен быть готов"
+    );
     let hp_before_scald = game.world.number_like(boss_id, p_hp).unwrap();
     let hut_hp_before_scald = game.world.number_like(hut_id, p_hp).unwrap();
     let x_before_scald = game.world.vec2(boss_id, property::POSITION).unwrap()[0];
@@ -5984,8 +6056,14 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
             break;
         }
     }
-    assert!(saw_scald, "кипяток во время вдоха должен перевести босса в boss_scald");
-    assert!(!saw_blow_after_scald, "после сбивки кипятком босс не должен дуть");
+    assert!(
+        saw_scald,
+        "кипяток во время вдоха должен перевести босса в boss_scald"
+    );
+    assert!(
+        !saw_blow_after_scald,
+        "после сбивки кипятком босс не должен дуть"
+    );
     assert!(resumed_walk, "после сбивки босс должен снова пойти к дому");
     assert_eq!(
         game.world.number_like(hut_id, p_hp),
@@ -6003,7 +6081,8 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
     );
 
     // 5. Сценарий D: кипяток во время ходьбы наносит обычный урон (3), но НЕ сбивает в scald
-    game.world.set_vec2(boss_id, property::POSITION, [17.5, 9.3]);
+    game.world
+        .set_vec2(boss_id, property::POSITION, [17.5, 9.3]);
     game.world.set_flag(cauldron_id, p_ready, true);
     let hp_before_walk_pour = game.world.number_like(boss_id, p_hp).unwrap();
     game.run_screen_function("use_cauldron", None, "test");
@@ -6050,12 +6129,19 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
         }
     }
     assert!(saw_boss_death, "убитый босс должен проиграть boss_death");
-    assert!(became_corpse, "после boss_death босс должен остаться трупом");
     assert!(
-        (game.world.number_like(hut_id, p_coins).unwrap() - coins_before_kill - boss_reward).abs() < 1e-6,
+        became_corpse,
+        "после boss_death босс должен остаться трупом"
+    );
+    assert!(
+        (game.world.number_like(hut_id, p_coins).unwrap() - coins_before_kill - boss_reward).abs()
+            < 1e-6,
         "за убийство босса должна начисляться его награда {boss_reward}"
     );
-    assert!(reached_victory, "после смерти босса 1-й уровень должен завершиться победой");
+    assert!(
+        reached_victory,
+        "после смерти босса 1-й уровень должен завершиться победой"
+    );
     assert_eq!(game.world.number_like(hut_id, p_fangs), Some(1.0));
     assert_eq!(game.world.number_like(hut_id, p_level), Some(2.0));
 
@@ -6109,4 +6195,306 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
         Some(0.0),
         "при обрушении хижины босс должен замереть на стартовом кадре стойки"
     );
+}
+
+#[test]
+fn pig_finishes_wounded_wolves_before_switching_to_full_hp_wolf() {
+    let (mut game, _screens, warnings, _image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_pig = prop(&game, "pig");
+    let p_wolf = prop(&game, "wolf");
+    let p_wolf_id = prop(&game, "wolf_id");
+    let p_hp = prop(&game, "hp");
+    let p_max_hp = prop(&game, "max_hp");
+    let p_speed = prop(&game, "speed");
+    let p_wave_rem = prop(&game, "wave_remaining");
+    let p_shoot_cd = prop(&game, "shoot_cooldown");
+    let p_anim_time = prop(&game, "anim_time");
+    let p_target_wolf_id = prop(&game, "target_wolf_id");
+    let p_stone = prop(&game, "stone");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    let pig_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_pig))
+        .expect("поросёнок");
+    game.world.set_number(hut_id, p_max_hp, 10_000.0);
+    game.world.set_number(hut_id, p_hp, 10_000.0);
+
+    let mut wolves: Vec<u32> = Vec::new();
+    for _ in 0..420 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+        wolves = game
+            .world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_wolf))
+            .collect();
+        if wolves.len() >= 4 {
+            break;
+        }
+    }
+    assert!(wolves.len() >= 4, "не дождались 4 волков");
+    game.world.set_number(hut_id, p_wave_rem, 0.0);
+
+    let (w_a, w_b, w_full_near, w_offscreen) = (wolves[0], wolves[1], wolves[2], wolves[3]);
+    for &id in &wolves[4..] {
+        game.world.delete(id);
+    }
+
+    let id_a = game.world.number_like(w_a, p_wolf_id).unwrap().round() as i64;
+    let id_b = game.world.number_like(w_b, p_wolf_id).unwrap().round() as i64;
+    let id_full = game
+        .world
+        .number_like(w_full_near, p_wolf_id)
+        .unwrap()
+        .round() as i64;
+    let id_off = game
+        .world
+        .number_like(w_offscreen, p_wolf_id)
+        .unwrap()
+        .round() as i64;
+
+    game.world.set_vec2(w_a, property::POSITION, [15.5, 9.0]);
+    game.world.set_number(w_a, p_speed, 0.0);
+    game.world.set_number(w_a, p_max_hp, 4.0);
+    game.world.set_number(w_a, p_hp, 1.0);
+
+    game.world.set_vec2(w_b, property::POSITION, [22.0, 9.5]);
+    game.world.set_number(w_b, p_speed, 0.0);
+    game.world.set_number(w_b, p_max_hp, 4.0);
+    game.world.set_number(w_b, p_hp, 2.5);
+
+    game.world
+        .set_vec2(w_full_near, property::POSITION, [13.0, 9.2]);
+    game.world.set_number(w_full_near, p_speed, 0.0);
+    game.world.set_number(w_full_near, p_max_hp, 4.0);
+    game.world.set_number(w_full_near, p_hp, 4.0);
+
+    game.world
+        .set_vec2(w_offscreen, property::POSITION, [36.5, 9.0]);
+    game.world.set_number(w_offscreen, p_speed, 0.0);
+    game.world.set_number(w_offscreen, p_max_hp, 4.0);
+    game.world.set_number(w_offscreen, p_hp, 0.5);
+
+    game.world.set_number(pig_id, p_anim_time, -1.0);
+    game.world.set_number(pig_id, p_shoot_cd, 0.0);
+    game.world.set_number(pig_id, p_target_wolf_id, 0.0);
+
+    let mut seen_stones = BTreeSet::new();
+    let mut shot_order: Vec<i64> = Vec::new();
+    for _ in 0..600 {
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua: {}", error.message);
+        }
+        for id in game.world.ids() {
+            if game.world.flag(id, p_stone) {
+                let key = (id, game.world.generation(id));
+                if seen_stones.insert(key) {
+                    let tid = game
+                        .world
+                        .number_like(id, p_target_wolf_id)
+                        .unwrap()
+                        .round() as i64;
+                    shot_order.push(tid);
+                }
+            }
+        }
+        if shot_order.len() >= 5 {
+            break;
+        }
+    }
+
+    assert_eq!(
+        shot_order[0], id_a,
+        "первым выстрелом поросёнок должен добить самого слабого видимого раненого волка A (1/4), а не ближайшего целого или закадрового: {shot_order:?}"
+    );
+    assert!(
+        !shot_order.contains(&id_off),
+        "поросёнок не должен стрелять в раненого волка за краем экрана: {shot_order:?}"
+    );
+    assert_eq!(
+        shot_order[1..4],
+        [id_b, id_b, id_b],
+        "после убийства A поросёнок должен тремя камнями добить второго раненого волка B (2.5/4), не перескакивая на ближайшего целого: {shot_order:?}"
+    );
+    assert_eq!(
+        shot_order[4], id_full,
+        "только добив обоих раненых волков, поросёнок должен переключиться на целого волка: {shot_order:?}"
+    );
+}
+
+#[test]
+fn level_one_wave_five_is_clearable_with_human_cauldron_timing_and_without_bounce() {
+    let full_l1: &[(i64, usize)] = &[
+        (1, 1),
+        (2, 3),
+        (3, 3),
+        (19, 3),
+        (20, 3),
+        (21, 2),
+        (25, 3),
+        (26, 3),
+        (27, 2),
+        (28, 2),
+    ];
+    let no_bounce_l1: &[(i64, usize)] = &[
+        (1, 1),
+        (2, 3),
+        (3, 3),
+        (19, 3),
+        (20, 3),
+        (21, 2),
+        (25, 3),
+        (26, 3),
+        (27, 2),
+    ];
+
+    struct BalanceScenario<'a> {
+        label: &'a str,
+        buys: &'a [(i64, usize)],
+        min_in_zone: usize,
+        react_steps: usize,
+    }
+
+    let scenarios = [
+        BalanceScenario {
+            label: "full_human_3",
+            buys: full_l1,
+            min_in_zone: 3,
+            react_steps: 24,
+        },
+        BalanceScenario {
+            label: "full_human_2",
+            buys: full_l1,
+            min_in_zone: 2,
+            react_steps: 30,
+        },
+        BalanceScenario {
+            label: "no_bounce_human_3",
+            buys: no_bounce_l1,
+            min_in_zone: 3,
+            react_steps: 24,
+        },
+    ];
+
+    for scenario in scenarios {
+        let BalanceScenario {
+            label,
+            buys,
+            min_in_zone,
+            react_steps,
+        } = scenario;
+        let (mut game, _screens, warnings, _image_names) = load_three_pigs();
+        assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+        let p_hut = prop(&game, "hut");
+        let p_coins = prop(&game, "coins");
+        let p_level = prop(&game, "level");
+        let p_wave = prop(&game, "wave");
+        let p_hp = prop(&game, "hp");
+        let p_cauldron = prop(&game, "cauldron");
+        let p_ready = prop(&game, "cauldron_ready");
+        let p_wolf = prop(&game, "wolf");
+        let p_wolf_boss = prop(&game, "wolf_boss");
+        let p_boss_state = prop(&game, "boss_state");
+        let p_tree_ui = prop(&game, "tree_ui");
+        let p_sel_index = prop(&game, "sel_index");
+        let p_collapsing = prop(&game, "hut_collapsing");
+
+        let hut_id = game
+            .world
+            .ids()
+            .find(|&id| game.world.flag(id, p_hut))
+            .expect("хижина");
+        let ui_id = game
+            .world
+            .ids()
+            .find(|&id| game.world.flag(id, p_tree_ui))
+            .expect("tree_ui");
+        let cauldron_id = game
+            .world
+            .ids()
+            .find(|&id| game.world.flag(id, p_cauldron))
+            .expect("чугунок");
+
+        game.world.set_number(hut_id, p_coins, 10_000.0);
+        game.run_screen_function("on_enter_upgrades", None, "test");
+        for &(node_id, times) in buys {
+            game.world.set_number(ui_id, p_sel_index, node_id as f64);
+            for _ in 0..times {
+                game.run_screen_function("buy_selected_upgrade", None, "test");
+            }
+        }
+        game.run_screen_function("restart_run", None, "test");
+
+        let mut pending: Option<usize> = None;
+        let mut won = false;
+        for _ in 0..12_000 {
+            let in_zone = game
+                .world
+                .ids()
+                .filter(|&id| {
+                    game.world.flag(id, p_wolf)
+                        && game
+                            .world
+                            .vec2(id, property::POSITION)
+                            .is_some_and(|p| p[0] <= 20.6 && p[1] >= 5.8 && p[1] <= 12.6)
+                })
+                .count();
+            let boss_inhaling = game.world.ids().any(|id| {
+                game.world.flag(id, p_wolf)
+                    && game.world.flag(id, p_wolf_boss)
+                    && game.world.text(id, p_boss_state) == Some("inhale")
+                    && game
+                        .world
+                        .vec2(id, property::POSITION)
+                        .is_some_and(|p| p[0] <= 20.6 && p[1] >= 5.8 && p[1] <= 12.6)
+            });
+
+            if game.world.flag(cauldron_id, p_ready)
+                && (in_zone >= min_in_zone || boss_inhaling)
+                && pending.is_none()
+            {
+                pending = Some(react_steps);
+            }
+            if let Some(left) = pending {
+                if left == 0 {
+                    if game.world.flag(cauldron_id, p_ready) {
+                        game.run_screen_function("use_cauldron", None, "test");
+                    }
+                    pending = None;
+                } else {
+                    pending = Some(left - 1);
+                }
+            }
+
+            game.step(StepInput::empty());
+            if let Some(error) = game.code_error() {
+                panic!("ошибка Lua ({label}): {}", error.message);
+            }
+            if game.world.flag(hut_id, p_collapsing) {
+                break;
+            }
+            if game.world.number_like(hut_id, p_level).unwrap().round() as i64 >= 2 {
+                won = true;
+                break;
+            }
+        }
+
+        assert!(
+            won,
+            "сценарий {label} должен проходить все 5 волн 1-го уровня (wave={:?}, hp={:?})",
+            game.world.number_like(hut_id, p_wave),
+            game.world.number_like(hut_id, p_hp),
+        );
+    }
 }

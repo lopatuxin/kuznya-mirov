@@ -449,23 +449,51 @@ local function incoming_damage_by_wolf()
   return dmg
 end
 
+local function remaining_hp(wolf, dmg_map)
+  if wolf == nil or wolf.hp <= 0 then
+    return 0
+  end
+  local key = math.floor(wolf.wolf_id + 0.5)
+  return wolf.hp - (dmg_map[key] or 0)
+end
+
 local function needs_more_hits(wolf, dmg_map)
+  return remaining_hp(wolf, dmg_map) > 1e-6
+end
+
+local function is_wolf_wounded(wolf, dmg_map)
   if wolf == nil or wolf.hp <= 0 then
     return false
   end
   local key = math.floor(wolf.wolf_id + 0.5)
-  return wolf.hp - (dmg_map[key] or 0) > 0
+  return wolf.hp < wolf.max_hp - 1e-6 or (dmg_map[key] or 0) > 1e-6
 end
 
-local function find_closest_wolf(dmg_map)
+local function wolf_target_better(a, b, dmg_map)
+  local wa = is_wolf_wounded(a, dmg_map)
+  local wb = is_wolf_wounded(b, dmg_map)
+  if wa ~= wb then
+    return wa
+  end
+  if wa then
+    local ra = remaining_hp(a, dmg_map)
+    local rb = remaining_hp(b, dmg_map)
+    if math.abs(ra - rb) > 1e-6 then
+      return ra < rb
+    end
+  end
+  return a.position.x < b.position.x
+end
+
+local function find_best_wolf(dmg_map)
   local wolves = find({ has = { "wolf" } })
   local best = nil
-  local best_x = 1e9
   for i = 1, #wolves do
     local w = wolves[i]
-    if w.position.x < 35.2 and w.position.x < best_x and needs_more_hits(w, dmg_map) then
-      best_x = w.position.x
-      best = w
+    if w.position.x < 35.2 and needs_more_hits(w, dmg_map) then
+      if best == nil or wolf_target_better(w, best, dmg_map) then
+        best = w
+      end
     end
   end
   return best
@@ -475,9 +503,16 @@ local function pick_pig_target(pig)
   local dmg_map = incoming_damage_by_wolf()
   local current = find_wolf_by_id(pig.target_wolf_id)
   if needs_more_hits(current, dmg_map) then
+    if is_wolf_wounded(current, dmg_map) then
+      return current
+    end
+    local best = find_best_wolf(dmg_map)
+    if best ~= nil and is_wolf_wounded(best, dmg_map) then
+      return best
+    end
     return current
   end
-  return find_closest_wolf(dmg_map)
+  return find_best_wolf(dmg_map)
 end
 
 local function wave_power(level, wave)
@@ -549,17 +584,34 @@ local function wave_brute_count(level, wave)
   local lvl = math.max(1, math.floor((level or 1) + 0.5))
   local wv = math.max(1, math.floor((wave or 1) + 0.5))
   if lvl == 1 then
-    if wv <= 2 then
+    if wv <= 3 then
       return 0
-    elseif wv == 3 then
-      return 1
     elseif wv == 4 then
-      return 2
+      return 1
     else
-      return 3
+      return 2
     end
   end
   return math.min(6, math.max(1, math.floor((lvl - 1) + (wv - 1) * 0.75)))
+end
+
+local function wave_boss_count(level, wave)
+  local lvl = math.max(1, math.floor((level or 1) + 0.5))
+  local wv = math.max(1, math.floor((wave or 1) + 0.5))
+  if lvl == 1 and wv == WAVES_PER_LEVEL then
+    return 1
+  end
+  return 0
+end
+
+local function wave_pack_count(level, wave)
+  local brutes = wave_brute_count(level, wave)
+  local bosses = wave_boss_count(level, wave)
+  local count = wave_wolf_count(level, wave)
+  if bosses > 0 then
+    count = math.max(brutes + 4, count - 7)
+  end
+  return math.max(brutes, count)
 end
 
 local function should_spawn_brute(hut)
@@ -575,28 +627,20 @@ local function should_spawn_brute(hut)
   if total_brutes <= 0 then
     return false
   end
-  local total_wave = math.max(total_brutes, wave_wolf_count(hut.level, hut.wave))
+  local total_wave = wave_pack_count(hut.level, hut.wave)
   local trigger = math.max(brutes_rem, math.floor(total_wave * (brutes_rem / (total_brutes + 1)) + 0.5))
   return rem <= trigger
 end
 
-local function wave_boss_count(level, wave)
-  local lvl = math.max(1, math.floor((level or 1) + 0.5))
-  local wv = math.max(1, math.floor((wave or 1) + 0.5))
-  if lvl == 1 and wv == WAVES_PER_LEVEL then
-    return 1
-  end
-  return 0
-end
-
 local function start_wave(hut, level, wave)
   local brutes = wave_brute_count(level, wave)
+  local bosses = wave_boss_count(level, wave)
   hut.level = level
   hut.wave = wave
   hut.waves_total = WAVES_PER_LEVEL
-  hut.wave_remaining = math.max(brutes, wave_wolf_count(level, wave))
+  hut.wave_remaining = wave_pack_count(level, wave)
   hut.wave_brutes_remaining = brutes
-  hut.wave_boss_remaining = wave_boss_count(level, wave)
+  hut.wave_boss_remaining = bosses
   hut.wave_pause = 0
   hut.spawn_timer = 0.35
 end
@@ -608,8 +652,8 @@ local function spawn_wolf(hut, is_brute)
   local base_hp = wave_wolf_hp(hut.level, hut.wave)
   local base_dmg = wave_wolf_damage(hut.level, hut.wave)
   local base_reward = wave_wolf_reward(hut.level)
-  local max_hp = brute and math.floor(base_hp * 3.2 + 0.5) or base_hp
-  local damage = brute and math.floor(base_dmg * 1.8 + 0.5) or base_dmg
+  local max_hp = brute and math.floor(base_hp * 3.0 + 0.5) or base_hp
+  local damage = brute and math.floor(base_dmg * 1.6 + 0.5) or base_dmg
   local reward = brute and (base_reward * 3 + upg("e3_generous_boss") * 5) or base_reward
 
   local start_x = 36.8
@@ -665,8 +709,8 @@ local function spawn_boss(hut)
   local base_hp = wave_wolf_hp(hut.level, hut.wave)
   local base_dmg = wave_wolf_damage(hut.level, hut.wave)
   local base_reward = wave_wolf_reward(hut.level)
-  local max_hp = math.floor(base_hp * 8.0 + 0.5)
-  local damage = math.floor(base_dmg * 2.5 + 0.5)
+  local max_hp = math.floor(base_hp * 7.0 + 0.5)
+  local damage = math.floor(base_dmg * 2.2 + 0.5)
   local reward = base_reward * 8 + upg("e3_generous_boss") * 12
 
   local start_x = 36.8
@@ -1415,7 +1459,11 @@ function tick_hut(hut)
         if is_brute then
           hut.wave_brutes_remaining = math.max(0, math.floor((hut.wave_brutes_remaining or 0) + 0.5) - 1)
         end
-        hut.spawn_timer = wave_spawn_interval(hut.level, hut.wave)
+        if hut.wave_remaining == 0 and math.floor((hut.wave_boss_remaining or 0) + 0.5) > 0 then
+          hut.spawn_timer = 1.6
+        else
+          hut.spawn_timer = wave_spawn_interval(hut.level, hut.wave)
+        end
       else
         hut.spawn_timer = 0.25
       end
@@ -1834,17 +1882,18 @@ local function launch_pig_volley(primary_target)
   if upg("p1_5_fan") <= 0 then
     return
   end
+  local dmg_map = incoming_damage_by_wolf()
   local primary_id = primary_target ~= nil and primary_target.wolf_id or 0
   local wolves = find({ has = { "wolf" } })
   local extras = {}
   for i = 1, #wolves do
     local w = wolves[i]
-    if w.hp > 0 and w.wolf_id ~= primary_id and w.position.x < 35.2 then
+    if w.wolf_id ~= primary_id and w.position.x < 35.2 and needs_more_hits(w, dmg_map) then
       extras[#extras + 1] = w
     end
   end
   table.sort(extras, function(a, b)
-    return a.position.x < b.position.x
+    return wolf_target_better(a, b, dmg_map)
   end)
   for i = 1, math.min(2, #extras) do
     launch_stone(extras[i])

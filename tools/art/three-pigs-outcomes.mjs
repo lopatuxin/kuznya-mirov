@@ -146,6 +146,54 @@ async function fitOnCanvas(buf, canvasW, canvasH, { padX = 0, padY = 0, shiftY =
     .toBuffer();
 }
 
+async function fitButton9Slice(buf, canvasW, canvasH, { padX = 2, padY = 2, shiftY = 0, brightness = 1, capRatio = 0.25 } = {}) {
+  const maxW = Math.max(1, canvasW - padX * 2);
+  const maxH = Math.max(1, canvasH - padY * 2);
+  let basePipe = sharp(buf).resize({ height: maxH, kernel: "lanczos3" });
+  if (brightness !== 1) {
+    basePipe = basePipe.modulate({ brightness });
+  }
+  const byH = await basePipe.png().toBuffer();
+  const meta = await sharp(byH).metadata();
+  let finalBuf;
+  if (meta.width >= maxW) {
+    finalBuf = await sharp(byH).resize(maxW, maxH, { fit: "inside", kernel: "lanczos3" }).png().toBuffer();
+  } else {
+    const cap = Math.min(Math.floor(meta.width * capRatio), Math.floor(maxW / 2) - 2);
+    const midSrcW = meta.width - cap * 2;
+    const midDstW = maxW - cap * 2;
+    const leftPart = await sharp(byH).extract({ left: 0, top: 0, width: cap, height: meta.height }).png().toBuffer();
+    const midPart = await sharp(byH)
+      .extract({ left: cap, top: 0, width: midSrcW, height: meta.height })
+      .resize(midDstW, meta.height, { fit: "fill", kernel: "lanczos3" })
+      .png()
+      .toBuffer();
+    const rightPart = await sharp(byH)
+      .extract({ left: meta.width - cap, top: 0, width: cap, height: meta.height })
+      .png()
+      .toBuffer();
+    finalBuf = await sharp({
+      create: { width: maxW, height: meta.height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .composite([
+        { input: leftPart, left: 0, top: 0 },
+        { input: midPart, left: cap, top: 0 },
+        { input: rightPart, left: cap + midDstW, top: 0 },
+      ])
+      .png()
+      .toBuffer();
+  }
+  const fMeta = await sharp(finalBuf).metadata();
+  const left = Math.round((canvasW - fMeta.width) / 2);
+  const top = Math.round((canvasH - fMeta.height) / 2 + shiftY);
+  return sharp({
+    create: { width: canvasW, height: canvasH, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+  })
+    .composite([{ input: finalBuf, left, top }])
+    .png()
+    .toBuffer();
+}
+
 const work = mkdtempSync(join(tmpdir(), "three-pigs-outcomes-"));
 const profileDir = join(work, "chrome-profile");
 
@@ -267,9 +315,9 @@ try {
     join(OUT, "defeat_record_badge.png"),
   );
 
-  // 4. Кнопки из того же набора дерева улучшений (raw_buttons_sheet.png)
-  const buttons = await sliceSheetByRows(join(TREE_KIT, "raw_buttons_sheet.png"), [2, 2], { rowGap: 28, colGap: 32 });
-  const [buyGreenRaw, , buyGoldRaw] = buttons;
+  // 4. Кнопки из единого набора дерева улучшений (raw_buttons_sheet_v3.png)
+  const buttons = await sliceSheetByRows(join(TREE_KIT, "raw_buttons_sheet_v3.png"), [2, 2], { rowGap: 28, colGap: 32 });
+  const [, buyGoldRaw, , wideGreenRaw] = buttons;
 
   async function renderActionBtn(baseName, rawBtn, w, h, iconSvg, label, fontSize) {
     for (const [suffix, brightness, shiftY] of [
@@ -277,7 +325,7 @@ try {
       ["_hover", 1.11, -1],
       ["_pressed", 0.87, 2],
     ]) {
-      const fitted = await fitOnCanvas(rawBtn, w, h, { padX: 2, padY: 2, brightness, shiftY });
+      const fitted = await fitButton9Slice(rawBtn, w, h, { padX: 2, padY: 2, brightness, shiftY, capRatio: 0.25 });
       const bgUri = bufDataUri(fitted);
       await renderHtmlPng(
         `${baseName}${suffix}`,
@@ -322,7 +370,7 @@ try {
 
   await renderActionBtn("victory_next_btn", buyGoldRaw, 300, 94, playIconSvg, "ДАЛЬШЕ", 31);
   await renderActionBtn("defeat_retry_btn", buyGoldRaw, 300, 94, retryIconSvg, "ЕЩЁ РАЗ", 30);
-  await renderActionBtn("defeat_upgrades_btn", buyGreenRaw, 420, 102, upArrowSvg, "УЛУЧШЕНИЯ", 29);
+  await renderActionBtn("defeat_upgrades_btn", wideGreenRaw, 420, 102, upArrowSvg, "УЛУЧШЕНИЯ", 29);
 
   // 5. Измеряем точные координаты 3 иконок в итоговых 1020×840 панелях (от центра 510, 420)
   async function measureFinal(buf, name) {

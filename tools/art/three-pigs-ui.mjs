@@ -345,11 +345,52 @@ await sharp(join(KIT, "house_bar_frame.png"))
   .png()
   .toFile(join(OUT, "hut_bar_frame.png"));
 
-// 1б. Верхняя плашка волн и уровня
-await sharp(join(KIT, "wave_plaque.png"))
-  .resize(WAVE_PLAQUE_W, WAVE_PLAQUE_H, { kernel: "lanczos3" })
-  .png()
-  .toFile(join(OUT, "wave_plaque.png"));
+// 1б. Верхняя плашка волн и уровня (из обновлённого исходника wave_plaque_v2.png с единым кованым металлом)
+{
+  const srcPath = join(KIT, "wave_plaque_v2.png");
+  const { data, info } = await sharp(srcPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let minX = info.width;
+  let maxX = -1;
+  let minY = info.height;
+  let maxY = -1;
+  for (let y = 0; y < info.height; y++) {
+    for (let x = 0; x < info.width; x++) {
+      if (data[(y * info.width + x) * 4 + 3] >= 12) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  const left = Math.max(0, minX - 2);
+  const top = Math.max(0, minY - 2);
+  const right = Math.min(info.width - 1, maxX + 2);
+  const bottom = Math.min(info.height - 1, maxY + 2);
+  const resized = await sharp(srcPath)
+    .extract({ left, top, width: right - left + 1, height: bottom - top + 1 })
+    .resize(WAVE_PLAQUE_W, WAVE_PLAQUE_H, { fit: "inside", kernel: "lanczos3" })
+    .png()
+    .toBuffer();
+  const meta = await sharp(resized).metadata();
+  await sharp({
+    create: {
+      width: WAVE_PLAQUE_W,
+      height: WAVE_PLAQUE_H,
+      channels: 4,
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    },
+  })
+    .composite([
+      {
+        input: resized,
+        left: Math.round((WAVE_PLAQUE_W - meta.width) / 2),
+        top: Math.round((WAVE_PLAQUE_H - meta.height) / 2),
+      },
+    ])
+    .png()
+    .toFile(join(OUT, "wave_plaque.png"));
+}
 
 // 1в. Верхняя плашка монет (с чеканной эмблемой поросёнка на золотой монете)
 await buildCoinPlaque(join(OUT, "coin_plaque.png"));

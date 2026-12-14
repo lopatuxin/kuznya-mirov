@@ -1222,7 +1222,7 @@
         {
           "kind": "panel",
           "anchor": "center",
-          "offset": [-594, -464],
+          "offset": [-260, -464],
           "size": [496, 100],
           "image": "upgrades_header"
         },

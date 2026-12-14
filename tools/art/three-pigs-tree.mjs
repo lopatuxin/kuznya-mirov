@@ -168,6 +168,54 @@ async function fitOnCanvas(buf, canvasW, canvasH, { padX = 0, padY = 0, shiftY =
     .toBuffer();
 }
 
+async function fitButton9Slice(buf, canvasW, canvasH, { padX = 2, padY = 3, shiftY = 0, brightness = 1, capRatio = 0.26 } = {}) {
+  const maxW = Math.max(1, canvasW - padX * 2);
+  const maxH = Math.max(1, canvasH - padY * 2);
+  let basePipe = sharp(buf).resize({ height: maxH, kernel: "lanczos3" });
+  if (brightness !== 1) {
+    basePipe = basePipe.modulate({ brightness });
+  }
+  const byH = await basePipe.png().toBuffer();
+  const meta = await sharp(byH).metadata();
+  let finalBuf;
+  if (meta.width >= maxW) {
+    finalBuf = await sharp(byH).resize(maxW, maxH, { fit: "inside", kernel: "lanczos3" }).png().toBuffer();
+  } else {
+    const cap = Math.min(Math.floor(meta.width * capRatio), Math.floor(maxW / 2) - 2);
+    const midSrcW = meta.width - cap * 2;
+    const midDstW = maxW - cap * 2;
+    const leftPart = await sharp(byH).extract({ left: 0, top: 0, width: cap, height: meta.height }).png().toBuffer();
+    const midPart = await sharp(byH)
+      .extract({ left: cap, top: 0, width: midSrcW, height: meta.height })
+      .resize(midDstW, meta.height, { fit: "fill", kernel: "lanczos3" })
+      .png()
+      .toBuffer();
+    const rightPart = await sharp(byH)
+      .extract({ left: meta.width - cap, top: 0, width: cap, height: meta.height })
+      .png()
+      .toBuffer();
+    finalBuf = await sharp({
+      create: { width: maxW, height: meta.height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .composite([
+        { input: leftPart, left: 0, top: 0 },
+        { input: midPart, left: cap, top: 0 },
+        { input: rightPart, left: cap + midDstW, top: 0 },
+      ])
+      .png()
+      .toBuffer();
+  }
+  const fMeta = await sharp(finalBuf).metadata();
+  const left = Math.round((canvasW - fMeta.width) / 2);
+  const top = Math.max(0, Math.min(canvasH - fMeta.height, Math.round((canvasH - fMeta.height) / 2 + shiftY)));
+  return sharp({
+    create: { width: canvasW, height: canvasH, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+  })
+    .composite([{ input: finalBuf, left, top }])
+    .png()
+    .toBuffer();
+}
+
 async function svgToBuffer(svg, w, h) {
   return sharp(Buffer.from(svg), { density: 288 })
     .resize(w, h, { kernel: "lanczos3" })
@@ -419,6 +467,31 @@ try {
       .toFile(join(OUT, "tree_detail_panel.png"));
   }
 
+  // 1б. Верхняя деревянная табличка «УЛУЧШЕНИЯ» (496×100) из рисованной плашки raw_upgrades_header_v2.png
+  {
+    const trimmed = await tightTrim(readFileSync(join(KIT, "raw_upgrades_header_v2.png")), 12, 2);
+    const fitted = await fitButton9Slice(trimmed, 496, 100, { padX: 4, padY: 3, capRatio: 0.16 });
+    const bgUri = bufDataUri(fitted);
+    await renderHtmlPng(
+      "upgrades_header",
+      496,
+      100,
+      wrapHtml(
+        496,
+        100,
+        `<img src="${bgUri}" style="position:absolute;left:0;top:0;width:496px;height:100px;"/>
+         <div style="
+           position:absolute;left:0;top:-1px;width:496px;height:100px;
+           display:flex;align-items:center;justify-content:center;
+           font-size:44px;font-weight:800;letter-spacing:1.4px;color:#fff8e8;
+           -webkit-text-stroke:7px #1c1008;paint-order:stroke fill;
+           text-shadow:0 3px 0 #1c1008;
+         ">УЛУЧШЕНИЯ</div>`,
+      ),
+      "upgrades_header.png",
+    );
+  }
+
   // 2. Плашка клыков, мини-иконки цены, капсулы уровня и круглые кованые кнопки +, −, ⌖
   const controls = await sliceSheetByRows("raw_controls_sheet.png", [4, 3], { rowGap: 24, colGap: 28 });
   const [fangPlaqueRaw, miniFangRaw, miniCoinRaw, levelPillRaw, zoomInRaw, zoomOutRaw, centerBtnRaw] = controls;
@@ -454,12 +527,12 @@ try {
       .toFile(join(OUT, `${baseName}_pressed.png`));
   }
 
-  // 3. Кнопки КУПИТЬ / ИЗУЧЕНО (332×102) и В БОЙ (432×114) под естественные пропорции спрайтов без пустых боковых полей
-  const buttons = await sliceSheetByRows("raw_buttons_sheet.png", [2, 2], { rowGap: 28, colGap: 32 });
-  const [buyGreenRaw, buyLockedRaw, buyGoldRaw, battleGreenRaw] = buttons;
+  // 3. Кнопки КУПИТЬ / ИЗУЧЕНО (332×102) и В БОЙ (432×114) из единого набора raw_buttons_sheet_v3.png
+  const buttons = await sliceSheetByRows("raw_buttons_sheet_v3.png", [2, 2], { rowGap: 28, colGap: 32 });
+  const [buyGreenRaw, buyGoldRaw, buyLockedRaw, battleGreenRaw] = buttons;
 
   async function renderLabeledButton(outFile, rawBtn, label, { textColor = "#fffdf2", brightness = 1, shiftY = 0 }) {
-    const fitted = await fitOnCanvas(rawBtn, 332, 102, { padX: 2, padY: 3, brightness, shiftY });
+    const fitted = await fitButton9Slice(rawBtn, 332, 102, { padX: 2, padY: 3, brightness, shiftY, capRatio: 0.26 });
     const bgUri = bufDataUri(fitted);
     await renderHtmlPng(
       outFile.replace(".png", ""),
@@ -495,15 +568,30 @@ try {
     shiftY: 0,
   });
 
-  await sharp(await fitOnCanvas(battleGreenRaw, 432, 114, { padX: 2, padY: 3 }))
-    .png()
-    .toFile(join(OUT, "tree_battle_btn.png"));
-  await sharp(await fitOnCanvas(battleGreenRaw, 432, 114, { padX: 2, padY: 3, brightness: 1.11, shiftY: -1 }))
-    .png()
-    .toFile(join(OUT, "tree_battle_btn_hover.png"));
-  await sharp(await fitOnCanvas(battleGreenRaw, 432, 114, { padX: 2, padY: 3, brightness: 0.87, shiftY: 2 }))
-    .png()
-    .toFile(join(OUT, "tree_battle_btn_pressed.png"));
+  async function renderBattleButton(outFile, { brightness = 1, shiftY = 0 }) {
+    const w = 432;
+    const h = 114;
+    const fitted = await fitButton9Slice(battleGreenRaw, w, h, { padX: 2, padY: 3, brightness, shiftY, capRatio: 0.24 });
+    const bgUri = bufDataUri(fitted);
+    await renderHtmlPng(
+      outFile.replace(".png", ""),
+      w,
+      h,
+      wrapHtml(
+        w,
+        h,
+        `<img src="${bgUri}" style="position:absolute;left:0;top:0;width:${w}px;height:${h}px;"/>
+         <svg width="34" height="34" viewBox="0 0 36 36" style="position:absolute;left:86px;top:${Math.round(40 + shiftY)}px;overflow:visible;">
+           <polygon points="6,4 31,18 6,32" fill="#fffdf2" stroke="#1c1008" stroke-width="5.2" stroke-linejoin="round"/>
+         </svg>`,
+      ),
+      outFile,
+    );
+  }
+
+  await renderBattleButton("tree_battle_btn.png", { brightness: 1.0, shiftY: 0 });
+  await renderBattleButton("tree_battle_btn_hover.png", { brightness: 1.11, shiftY: -1 });
+  await renderBattleButton("tree_battle_btn_pressed.png", { brightness: 0.87, shiftY: 2 });
 
   // 4. Медальоны всех веток и трофейные щиты с лентами (224×224 без мыла в правой карточке и при зуме)
   const frames = await sliceSheetByRows("raw_frames_sheet.png", [3, 3, 3], { rowGap: 24, colGap: 4 });
