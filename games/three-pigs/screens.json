@@ -224,6 +224,78 @@
       "font_size": 0.56,
       "color": "#ffe672",
       "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["crit_popup"] },
+      "anchor": "center",
+      "offset": [-0.032, -0.032],
+      "size": [2.2, 0.64],
+      "text": "×2",
+      "font": "ui",
+      "font_size": 0.54,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["crit_popup"] },
+      "anchor": "center",
+      "offset": [0.032, -0.032],
+      "size": [2.2, 0.64],
+      "text": "×2",
+      "font": "ui",
+      "font_size": 0.54,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["crit_popup"] },
+      "anchor": "center",
+      "offset": [-0.032, 0.032],
+      "size": [2.2, 0.64],
+      "text": "×2",
+      "font": "ui",
+      "font_size": 0.54,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["crit_popup"] },
+      "anchor": "center",
+      "offset": [0.032, 0.032],
+      "size": [2.2, 0.64],
+      "text": "×2",
+      "font": "ui",
+      "font_size": 0.54,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["crit_popup"] },
+      "anchor": "center",
+      "offset": [0, 0.048],
+      "size": [2.2, 0.64],
+      "text": "×2",
+      "font": "ui",
+      "font_size": 0.54,
+      "color": "#1c1008",
+      "align": "center"
+    },
+    {
+      "kind": "label",
+      "for": { "has": ["crit_popup"] },
+      "anchor": "center",
+      "offset": [0, 0],
+      "size": [2.2, 0.64],
+      "text": "×2",
+      "font": "ui",
+      "font_size": 0.54,
+      "color": "#ffdd4a",
+      "align": "center"
     }
   ],
   "screens": [
@@ -1137,7 +1209,7 @@
           "zoom": [0.55, 1.45],
           "default_zoom": 1.0,
           "default_pan": [-90, -110],
-          "pan_bounds": [-980, -1140, 680, 330],
+          "pan_bounds": [-980, -1140, 1080, 330],
           "grid": {
             "step": 128,
             "color": "#8f714934",

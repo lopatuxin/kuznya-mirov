@@ -162,7 +162,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 170);
+    assert_eq!(image_names.len(), 197);
 
     let cauldron_id = game
         .world
@@ -1522,6 +1522,7 @@ fn slingshot_stretch_shoot_and_wolf_hit_sounds_trigger_in_order_and_respect_edge
     let s_hut_hit = idx("hut_hit");
 
     let p_pig = prop(&game, "pig");
+    let p_pig_stance = prop(&game, "pig_stance");
     let p_anim_frame = prop(&game, "anim_frame");
     let p_stone = prop(&game, "stone");
     let p_target_wolf_id = prop(&game, "target_wolf_id");
@@ -1608,10 +1609,14 @@ fn slingshot_stretch_shoot_and_wolf_hit_sounds_trigger_in_order_and_respect_edge
         }
         prev_wolf_hp = cur_wolf_hp;
 
+        let pig_down = game.world.text(pig_id, p_pig_stance) == Some("down");
+        let expected_stretch_frame = if pig_down { 8 } else { 7 };
+        let expected_release_frame = if pig_down { 20 } else { 15 };
+
         if stretch {
             assert_eq!(
-                pig_frame, 7,
-                "натяжение рогатки сработало не на 7-м кадре (шаг {step}, кадр {pig_frame})"
+                pig_frame, expected_stretch_frame,
+                "натяжение рогатки сработало не на ожидаемом кадре (шаг {step}, кадр {pig_frame}, down={pig_down})"
             );
             stretch_steps.push(step);
         }
@@ -1623,8 +1628,8 @@ fn slingshot_stretch_shoot_and_wolf_hit_sounds_trigger_in_order_and_respect_edge
         );
         if shoot {
             assert_eq!(
-                pig_frame, 15,
-                "выстрел рогатки сработал не на 15-м кадре (шаг {step}, кадр {pig_frame})"
+                pig_frame, expected_release_frame,
+                "выстрел рогатки сработал не на ожидаемом кадре (шаг {step}, кадр {pig_frame}, down={pig_down})"
             );
             shoot_steps.push(step);
         }
@@ -4377,7 +4382,7 @@ fn upgrade_tree_radial_discovery_buying_pan_zoom_fangs_and_combat_effects() {
             )
         })
         .collect();
-    assert_eq!(all_nodes.len(), 32, "в дереве должно быть ровно 32 узла");
+    assert_eq!(all_nodes.len(), 35, "в дереве должно быть ровно 35 узлов");
     for i in 0..all_nodes.len() {
         for j in (i + 1)..all_nodes.len() {
             let dx = all_nodes[i].1 - all_nodes[j].1;
@@ -6686,4 +6691,1543 @@ fn level_one_wave_five_is_clearable_with_human_cauldron_timing_and_without_bounc
             "без сбивки вдохов котлом босс должен разрушить дом, а не проиграть одной рогатке"
         );
     }
+}
+
+#[test]
+fn dense_walls_upgrade_updates_hut_sill_and_pole_sprites_across_levels_and_collapse() {
+    let (mut game, _screens, warnings, image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_sill = prop(&game, "sill");
+    let p_pole = prop(&game, "pole_tip");
+    let p_coins = prop(&game, "coins");
+    let p_hp = prop(&game, "hp");
+    let p_tree_ui = prop(&game, "tree_ui");
+    let p_sel_index = prop(&game, "sel_index");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    let sill_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_sill))
+        .expect("подоконник");
+    let pole_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_pole))
+        .expect("кончик ветки");
+    let ui_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_tree_ui))
+        .expect("tree_ui");
+
+    let img_name = |g: &Game, id| {
+        g.world
+            .image(id, property::IMAGE)
+            .map(|i| image_names[i].as_str())
+    };
+
+    assert_eq!(img_name(&game, hut_id), Some("straw_hut"));
+    assert_eq!(img_name(&game, sill_id), Some("straw_hut_sill"));
+    assert_eq!(img_name(&game, pole_id), Some("straw_hut_pole_tip"));
+
+    game.world.set_number(hut_id, p_coins, 5000.0);
+    game.run_screen_function("on_enter_upgrades", None, "test");
+    game.world.set_number(ui_id, p_sel_index, 1.0);
+    game.run_screen_function("buy_selected_upgrade", None, "test");
+
+    let expected = [
+        ("straw_hut_w1", "straw_hut_w1_sill", "straw_hut_w1_pole_tip"),
+        ("straw_hut_w2", "straw_hut_w2_sill", "straw_hut_w2_pole_tip"),
+        ("straw_hut_w3", "straw_hut_w3_sill", "straw_hut_w3_pole_tip"),
+    ];
+    for (hut_img, sill_img, pole_img) in expected {
+        game.world.set_number(ui_id, p_sel_index, 2.0);
+        game.run_screen_function("buy_selected_upgrade", None, "test");
+        assert_eq!(img_name(&game, hut_id), Some(hut_img));
+        assert_eq!(img_name(&game, sill_id), Some(sill_img));
+        assert_eq!(img_name(&game, pole_id), Some(pole_img));
+    }
+
+    game.run_screen_function("restart_run", None, "test");
+    assert_eq!(img_name(&game, hut_id), Some("straw_hut_w3"));
+    assert_eq!(img_name(&game, sill_id), Some("straw_hut_w3_sill"));
+    assert_eq!(img_name(&game, pole_id), Some("straw_hut_w3_pole_tip"));
+
+    game.world.set_number(hut_id, p_hp, 0.0);
+    game.step(StepInput::empty());
+    assert_eq!(img_name(&game, hut_id), Some("straw_hut_collapse"));
+    assert_eq!(
+        game.world.number_like(sill_id, property::OPACITY),
+        Some(0.0)
+    );
+
+    game.run_screen_function("restart_run", None, "test");
+    assert_eq!(img_name(&game, hut_id), Some("straw_hut_w3"));
+    assert_eq!(
+        game.world.number_like(sill_id, property::OPACITY),
+        Some(1.0)
+    );
+}
+
+#[test]
+fn stakes_upgrade_shows_three_visual_levels_and_damages_and_kills_approaching_wolves() {
+    let (mut game, _screens, warnings, image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_pig = prop(&game, "pig");
+    let p_stakes = prop(&game, "stakes");
+    let p_coins = prop(&game, "coins");
+    let p_run_wolves = prop(&game, "run_wolves");
+    let p_hp = prop(&game, "hp");
+    let p_max_hp = prop(&game, "max_hp");
+    let p_tree_ui = prop(&game, "tree_ui");
+    let p_sel_index = prop(&game, "sel_index");
+    let p_shoot_cd = prop(&game, "shoot_cooldown");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    let pig_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_pig))
+        .expect("поросёнок");
+    let stakes_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_stakes))
+        .expect("колья");
+    let ui_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_tree_ui))
+        .expect("tree_ui");
+
+    assert_eq!(
+        game.world.number_like(stakes_id, property::OPACITY),
+        Some(0.0)
+    );
+
+    game.world.set_number(hut_id, p_coins, 5000.0);
+    game.run_screen_function("on_enter_upgrades", None, "test");
+    for (node, times) in [(1.0, 1), (2.0, 1)] {
+        game.world.set_number(ui_id, p_sel_index, node);
+        for _ in 0..times {
+            game.run_screen_function("buy_selected_upgrade", None, "test");
+        }
+    }
+
+    for (lvl, expected_img) in [(1, "stakes_1"), (2, "stakes_2"), (3, "stakes_3")] {
+        game.world.set_number(ui_id, p_sel_index, 9.0);
+        game.run_screen_function("buy_selected_upgrade", None, "test");
+        let img = game
+            .world
+            .image(stakes_id, property::IMAGE)
+            .map(|i| image_names[i].as_str());
+        assert_eq!(img, Some(expected_img), "уровень кольев {lvl}");
+        assert_eq!(
+            game.world.number_like(stakes_id, property::OPACITY),
+            Some(1.0)
+        );
+    }
+
+    game.run_screen_function("restart_run", None, "test");
+    game.world.set_number(hut_id, p_max_hp, 10_000.0);
+    game.world.set_number(hut_id, p_hp, 10_000.0);
+
+    for _ in 0..1200 {
+        game.world.set_number(pig_id, p_shoot_cd, 99.0);
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua: {}", error.message);
+        }
+    }
+
+    let killed = game.world.number_like(hut_id, p_run_wolves).unwrap_or(0.0);
+    assert!(
+        killed >= 3.0,
+        "колья 3-го уровня должны сами ранить и убивать подходящих волков без выстрелов рогатки, убито={killed}"
+    );
+}
+
+#[test]
+fn bear_trap_upgrade_snaps_damages_holds_rearms_and_scales_across_three_levels() {
+    let (mut game, _screens, warnings, image_names, sound_names) = load_three_pigs_full();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let s_snap = sound_names
+        .iter()
+        .position(|n| n == "trap_snap")
+        .expect("звук trap_snap не найден");
+
+    let p_hut = prop(&game, "hut");
+    let p_pig = prop(&game, "pig");
+    let p_trap = prop(&game, "bear_trap");
+    let p_trap_front = prop(&game, "bear_trap_front");
+    let p_trap_armed = prop(&game, "trap_armed");
+    let p_trap_state = prop(&game, "trap_state");
+    let p_anim_frame = prop(&game, "anim_frame");
+    let p_trap_hold_wolf_id = prop(&game, "trap_hold_wolf_id");
+    let p_wolf = prop(&game, "wolf");
+    let p_wolf_id = prop(&game, "wolf_id");
+    let p_trap_hold_timer = prop(&game, "trap_hold_timer");
+    let p_coins = prop(&game, "coins");
+    let p_hp = prop(&game, "hp");
+    let p_max_hp = prop(&game, "max_hp");
+    let p_tree_ui = prop(&game, "tree_ui");
+    let p_sel_index = prop(&game, "sel_index");
+    let p_shoot_cd = prop(&game, "shoot_cooldown");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    let pig_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_pig))
+        .expect("поросёнок");
+    let trap_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_trap))
+        .expect("капкан");
+    let trap_front_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_trap_front))
+        .expect("капкан_перед");
+    let ui_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_tree_ui))
+        .expect("tree_ui");
+
+    assert_eq!(
+        game.world.number_like(trap_id, property::OPACITY),
+        Some(0.0)
+    );
+    assert_eq!(
+        game.world.number_like(trap_front_id, property::OPACITY),
+        Some(0.0)
+    );
+
+    game.world.set_number(hut_id, p_coins, 5000.0);
+    game.run_screen_function("on_enter_upgrades", None, "test");
+    for node in [1.0, 2.0, 9.0] {
+        game.world.set_number(ui_id, p_sel_index, node);
+        game.run_screen_function("buy_selected_upgrade", None, "test");
+    }
+
+    for (lvl, expected_back, expected_front) in [
+        (1, "trap_1_back", "trap_1_front"),
+        (2, "trap_2_back", "trap_2_front"),
+        (3, "trap_3_back", "trap_3_front"),
+    ] {
+        game.world.set_number(ui_id, p_sel_index, 10.0);
+        game.run_screen_function("buy_selected_upgrade", None, "test");
+        let back_img = game
+            .world
+            .image(trap_id, property::IMAGE)
+            .map(|i| image_names[i].as_str());
+        let front_img = game
+            .world
+            .image(trap_front_id, property::IMAGE)
+            .map(|i| image_names[i].as_str());
+        assert_eq!(
+            back_img,
+            Some(expected_back),
+            "задний слой капкана ур. {lvl}"
+        );
+        assert_eq!(
+            front_img,
+            Some(expected_front),
+            "передний слой капкана ур. {lvl}"
+        );
+        assert_eq!(
+            game.world.number_like(trap_id, property::OPACITY),
+            Some(1.0)
+        );
+        assert_eq!(
+            game.world.number_like(trap_front_id, property::OPACITY),
+            Some(1.0)
+        );
+        assert_eq!(game.world.text(trap_id, p_trap_state), Some("open"));
+        assert_eq!(game.world.number_like(trap_id, p_anim_frame), Some(0.0));
+        assert_eq!(
+            game.world.number_like(trap_front_id, p_anim_frame),
+            Some(0.0)
+        );
+    }
+
+    game.run_screen_function("restart_run", None, "test");
+    game.world.set_number(hut_id, p_max_hp, 10_000.0);
+    game.world.set_number(hut_id, p_hp, 10_000.0);
+
+    // Отрицательный случай: волк на том же X, но далеко ниже капкана по Y не должен его срабатывать
+    for _ in 0..180 {
+        game.world.set_number(pig_id, p_shoot_cd, 99.0);
+        game.step(StepInput::empty());
+        if game.world.ids().any(|id| game.world.flag(id, p_wolf)) {
+            break;
+        }
+    }
+    let test_wolf = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_wolf))
+        .expect("волк для отрицательной проверки");
+    game.world
+        .set_vec2(test_wolf, property::POSITION, [15.3, 12.2]);
+    game.sound_window_mut().clear_marks();
+    game.world.set_number(pig_id, p_shoot_cd, 99.0);
+    game.step(StepInput::empty());
+    assert_eq!(
+        game.world.text(trap_id, p_trap_state),
+        Some("open"),
+        "капкан не должен срабатывать на волка, идущего в стороне по Y"
+    );
+    assert!(
+        !game.sound_window().mark(s_snap),
+        "звук капкана не должен звучать при проходе волка мимо"
+    );
+
+    game.run_screen_function("restart_run", None, "test");
+    game.world.set_number(hut_id, p_max_hp, 10_000.0);
+    game.world.set_number(hut_id, p_hp, 10_000.0);
+
+    let mut snap_count = 0usize;
+    let mut closing_frames = BTreeSet::new();
+    let mut opening_frames = BTreeSet::new();
+    let mut saw_closed_state = false;
+    let mut saw_cooldown_state = false;
+    let mut saw_wolf_held = false;
+    let mut open_ticks_between_snaps = 0usize;
+    let mut max_open_ticks_after_rearm = 0usize;
+    let mut held_prev_x: Option<(i64, f64)> = None;
+    let mut held_stationary_steps = 0usize;
+    let mut prev_state = String::from("open");
+
+    for _ in 0..1800 {
+        game.world.set_number(pig_id, p_shoot_cd, 99.0);
+        let wolf_ids: Vec<_> = game
+            .world
+            .ids()
+            .filter(|&id| {
+                game.world.flag(id, p_wolf)
+                    && game.world.number_like(id, p_hp).is_some_and(|hp| hp < 25.0)
+            })
+            .collect();
+        for id in wolf_ids {
+            game.world.set_number(id, p_max_hp, 30.0);
+            game.world.set_number(id, p_hp, 30.0);
+        }
+        game.sound_window_mut().clear_marks();
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua: {}", error.message);
+        }
+
+        let trap_img = game
+            .world
+            .image(trap_id, property::IMAGE)
+            .map(|i| image_names[i].as_str());
+        let front_img = game
+            .world
+            .image(trap_front_id, property::IMAGE)
+            .map(|i| image_names[i].as_str());
+        assert_eq!(trap_img, Some("trap_3_back"));
+        assert_eq!(front_img, Some("trap_3_front"));
+
+        let state = game
+            .world
+            .text(trap_id, p_trap_state)
+            .unwrap_or("")
+            .to_string();
+        let frame = game
+            .world
+            .number_like(trap_id, p_anim_frame)
+            .unwrap_or(-1.0)
+            .round() as i64;
+        let front_frame = game
+            .world
+            .number_like(trap_front_id, p_anim_frame)
+            .unwrap_or(-1.0)
+            .round() as i64;
+        assert_eq!(
+            front_frame, frame,
+            "передняя дуга капкана рассинхронизировалась с задней"
+        );
+        let armed = game.world.flag(trap_id, p_trap_armed);
+
+        if game.sound_window().mark(s_snap) {
+            snap_count += 1;
+            assert!(
+                state == "closing" || state == "closed",
+                "звук захлопывания должен звучать при смыкании челюстей, state={state}, frame={frame}"
+            );
+            assert!(
+                frame >= 3,
+                "звук захлопывания должен совпадать с кадром удара челюстей (>=3), frame={frame}"
+            );
+        }
+
+        match state.as_str() {
+            "open" => {
+                assert!(armed, "в состоянии open капкан должен быть взведён");
+                assert_eq!(frame, 0, "в состоянии open должен быть кадр 0");
+                if snap_count > 0 {
+                    open_ticks_between_snaps += 1;
+                    max_open_ticks_after_rearm =
+                        max_open_ticks_after_rearm.max(open_ticks_between_snaps);
+                }
+            }
+            "closing" => {
+                assert!(
+                    !armed,
+                    "при закрытии капкан уже не должен считаться открытым"
+                );
+                assert!((1..=4).contains(&frame), "кадр закрытия вне 1..=4: {frame}");
+                if prev_state == "opening" {
+                    panic!("капкан сработал прямо из состояния opening, не успев открыться");
+                }
+                closing_frames.insert(frame);
+                open_ticks_between_snaps = 0;
+            }
+            "closed" => {
+                assert!(!armed);
+                assert_eq!(frame, 4, "в состоянии closed должен быть кадр 4");
+                saw_closed_state = true;
+            }
+            "cooldown" => {
+                assert!(!armed);
+                assert_eq!(
+                    frame, 4,
+                    "во время перезарядки капкан лежит закрытым (кадр 4)"
+                );
+                saw_cooldown_state = true;
+            }
+            "opening" => {
+                assert!(!armed, "во время раскрытия капкан ещё не готов срабатывать");
+                assert!(
+                    (0..=3).contains(&frame),
+                    "кадр раскрытия вне 0..=3: {frame}"
+                );
+                opening_frames.insert(frame);
+            }
+            other => panic!("неожиданное состояние капкана: {other}"),
+        }
+        prev_state = state;
+
+        let hold_id = game
+            .world
+            .number_like(trap_id, p_trap_hold_wolf_id)
+            .unwrap_or(0.0)
+            .round() as i64;
+        if hold_id > 0 {
+            saw_wolf_held = true;
+            if let Some(wid_obj) = game.world.ids().find(|&id| {
+                game.world.flag(id, p_wolf)
+                    && game
+                        .world
+                        .number_like(id, p_wolf_id)
+                        .is_some_and(|v| v.round() as i64 == hold_id)
+            }) {
+                assert_eq!(
+                    engine::core::scene::draw_order(&game.world, &game.scene, trap_id, wid_obj),
+                    std::cmp::Ordering::Less,
+                    "задняя дуга капкана должна рисоваться позади пойманного волка"
+                );
+                assert_eq!(
+                    engine::core::scene::draw_order(
+                        &game.world,
+                        &game.scene,
+                        wid_obj,
+                        trap_front_id
+                    ),
+                    std::cmp::Ordering::Less,
+                    "передняя дуга капкана должна рисоваться поверх пойманного волка"
+                );
+                assert!(
+                    game.world
+                        .number_like(wid_obj, p_trap_hold_timer)
+                        .unwrap_or(0.0)
+                        >= 0.0
+                );
+                let x = game.world.vec2(wid_obj, property::POSITION).unwrap()[0];
+                if let Some((prev_id, prev_x)) = held_prev_x
+                    && prev_id == hold_id
+                    && (x - prev_x).abs() < 1e-6
+                {
+                    held_stationary_steps += 1;
+                }
+                held_prev_x = Some((hold_id, x));
+            }
+        } else {
+            held_prev_x = None;
+        }
+    }
+
+    assert!(
+        snap_count >= 2,
+        "капкан должен захлопнуться и после полного раскрытия поймать ещё волка, snaps={snap_count}"
+    );
+    assert!(
+        closing_frames.contains(&1) && closing_frames.contains(&2) && closing_frames.contains(&3),
+        "анимация закрытия должна пройти через промежуточные кадры 1, 2, 3: {closing_frames:?}"
+    );
+    assert!(
+        opening_frames.contains(&3) && opening_frames.contains(&2) && opening_frames.contains(&1),
+        "анимация раскрытия должна пройти через промежуточные кадры 3, 2, 1: {opening_frames:?}"
+    );
+    assert!(saw_closed_state, "капкан не перешёл в состояние closed");
+    assert!(saw_cooldown_state, "капкан не перешёл в состояние cooldown");
+    assert!(
+        saw_wolf_held && held_stationary_steps >= 60,
+        "капкан не удержал пойманного волка на месте (steps={held_stationary_steps})"
+    );
+    assert!(
+        max_open_ticks_after_rearm >= 24,
+        "после раскрытия капкан должен отчётливо полежать открытым (>= 0.40 с), тиков={max_open_ticks_after_rearm}"
+    );
+}
+
+#[test]
+fn marksman_shot_replaces_pushback_and_triggers_double_damage_crit_every_fourth_or_third_shot() {
+    let (mut game, screens, warnings, _image_names, sound_names) = load_three_pigs_full();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let s_crit = sound_names
+        .iter()
+        .position(|n| n == "crit_hit")
+        .expect("звук crit_hit не найден");
+
+    let p_hut = prop(&game, "hut");
+    let p_coins = prop(&game, "coins");
+    let p_hp = prop(&game, "hp");
+    let p_max_hp = prop(&game, "max_hp");
+    let p_tree_ui = prop(&game, "tree_ui");
+    let p_sel_index = prop(&game, "sel_index");
+    let p_sel_title = prop(&game, "sel_title");
+    let p_sel_icon = prop(&game, "sel_icon");
+    let p_stone = prop(&game, "stone");
+    let p_is_crit = prop(&game, "is_crit");
+    let p_damage = prop(&game, "damage");
+    let p_crit_popup = prop(&game, "crit_popup");
+    let p_wolf = prop(&game, "wolf");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    let ui_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_tree_ui))
+        .expect("tree_ui");
+
+    game.world.set_number(hut_id, p_coins, 5000.0);
+    game.run_screen_function("on_enter_upgrades", None, "test");
+    for node in [1.0, 25.0] {
+        game.world.set_number(ui_id, p_sel_index, node);
+        game.run_screen_function("buy_selected_upgrade", None, "test");
+    }
+
+    game.world.set_number(ui_id, p_sel_index, 27.0);
+    game.run_screen_function("buy_selected_upgrade", None, "test");
+    assert_eq!(game.world.text(ui_id, p_sel_title), Some("МЕТКИЙ ВЫСТРЕЛ"));
+    assert_eq!(game.world.text(ui_id, p_sel_icon), Some("ico_marksman"));
+
+    let check_crit_period = |g: &mut Game, expected_period: usize| {
+        g.run_screen_function("restart_run", None, "test");
+        g.world.set_number(hut_id, p_max_hp, 10_000.0);
+        g.world.set_number(hut_id, p_hp, 10_000.0);
+        let mut seen_stones = BTreeSet::new();
+        let mut shot_flags: Vec<(bool, f64)> = Vec::new();
+        let mut saw_crit_sound = false;
+        let mut saw_crit_label = false;
+        let layers = LayerView::default();
+
+        for _ in 0..1400 {
+            let wolf_ids: Vec<_> = g
+                .world
+                .ids()
+                .filter(|&id| {
+                    g.world.flag(id, p_wolf)
+                        && g.world.number_like(id, p_hp).is_some_and(|hp| hp < 40.0)
+                })
+                .collect();
+            for id in wolf_ids {
+                g.world.set_number(id, p_max_hp, 50.0);
+                g.world.set_number(id, p_hp, 50.0);
+            }
+            g.sound_window_mut().clear_marks();
+            g.step(StepInput::empty());
+            if let Some(error) = g.code_error() {
+                panic!("ошибка Lua: {}", error.message);
+            }
+            if g.sound_window().mark(s_crit) {
+                saw_crit_sound = true;
+            }
+            for id in g.world.ids() {
+                if g.world.flag(id, p_stone) {
+                    let key = (id, g.world.generation(id));
+                    if seen_stones.insert(key) {
+                        let is_crit = g.world.flag(id, p_is_crit);
+                        let dmg = g.world.number_like(id, p_damage).unwrap_or(0.0);
+                        shot_flags.push((is_crit, dmg));
+                    }
+                }
+            }
+            if g.world.ids().any(|id| g.world.flag(id, p_crit_popup)) {
+                let (_bars, labels, _imgs) = compute_world_draws(
+                    &g.world,
+                    &g.scene,
+                    &g.properties,
+                    &screens.world_elements,
+                    &layers,
+                );
+                if labels.iter().any(|l| l.text == "×2") {
+                    saw_crit_label = true;
+                }
+            }
+            if shot_flags.len() >= expected_period * 3 {
+                break;
+            }
+        }
+
+        assert!(
+            shot_flags.len() >= expected_period * 2,
+            "слишком мало выстрелов для проверки ритма критов: {}",
+            shot_flags.len()
+        );
+        for (idx, &(is_crit, dmg)) in shot_flags.iter().enumerate() {
+            let shot_no = idx + 1;
+            let expected_crit = shot_no % expected_period == 0;
+            assert_eq!(
+                is_crit, expected_crit,
+                "выстрел #{shot_no} при периоде {expected_period}: crit={is_crit}"
+            );
+            let expected_dmg = if expected_crit { 4.0 } else { 2.0 };
+            assert!(
+                (dmg - expected_dmg).abs() < 1e-6,
+                "выстрел #{shot_no}: урон {dmg}, ожидалось {expected_dmg}"
+            );
+        }
+        assert!(saw_crit_sound, "критический удар не проиграл звук crit_hit");
+        assert!(
+            saw_crit_label,
+            "критический удар не показал всплывающую надпись ×2"
+        );
+    };
+
+    check_crit_period(&mut game, 4);
+
+    game.run_screen_function("on_enter_upgrades", None, "test");
+    game.world.set_number(ui_id, p_sel_index, 27.0);
+    game.run_screen_function("buy_selected_upgrade", None, "test");
+    check_crit_period(&mut game, 3);
+}
+
+#[test]
+fn pig_leans_over_sill_to_shoot_close_wolves_downward_and_stands_back_up_for_far_wolves() {
+    let (mut game, _screens, warnings, image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_pig = prop(&game, "pig");
+    let p_stance = prop(&game, "pig_stance");
+    let p_anim_frame = prop(&game, "anim_frame");
+    let p_wolf = prop(&game, "wolf");
+    let p_hp = prop(&game, "hp");
+    let p_max_hp = prop(&game, "max_hp");
+    let p_stone = prop(&game, "stone");
+    let p_is_down_shot = prop(&game, "is_down_shot");
+    let p_start_y = prop(&game, "start_y");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    let pig_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_pig))
+        .expect("поросёнок");
+
+    game.world.set_number(hut_id, p_max_hp, 10_000.0);
+    game.world.set_number(hut_id, p_hp, 10_000.0);
+
+    // 1. По дальнему волку поросёнок стреляет ровно из окна (pig_shoot, layer 41)
+    let mut saw_far_shot = false;
+    for _ in 0..240 {
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua: {}", error.message);
+        }
+        if let Some(st) = game.world.ids().find(|&id| game.world.flag(id, p_stone)) {
+            assert_eq!(game.world.text(pig_id, p_stance), Some("up"));
+            assert_eq!(
+                game.world
+                    .image(pig_id, property::IMAGE)
+                    .map(|i| image_names[i].as_str()),
+                Some("pig_shoot")
+            );
+            assert_eq!(game.world.layer(pig_id, property::LAYER), Some(41));
+            assert!(!game.world.flag(st, p_is_down_shot));
+            saw_far_shot = true;
+            break;
+        }
+    }
+    assert!(saw_far_shot, "поросёнок не выстрелил по дальнему волку");
+
+    // 2. Ставим волка прямо у стены — поросёнок должен плавно наклониться и сделать два выстрела вниз подряд
+    let wolf_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_wolf))
+        .expect("волк");
+    game.world.set_number(wolf_id, p_max_hp, 50.0);
+    game.world.set_number(wolf_id, p_hp, 50.0);
+    game.world
+        .set_vec2(wolf_id, property::POSITION, [12.7, 8.8]);
+
+    let mut lean_down_frames = BTreeSet::new();
+    let mut down_stones_seen = BTreeSet::new();
+    let mut stood_up_between_close_shots = false;
+    let mut min_stone_y = f64::INFINITY;
+
+    for _ in 0..420 {
+        // Держим волка у стены живым на пару выстрелов
+        if game.world.flag(wolf_id, p_wolf) {
+            game.world
+                .set_vec2(wolf_id, property::POSITION, [12.7, 8.8]);
+            game.world.set_number(wolf_id, p_hp, 50.0);
+        }
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua: {}", error.message);
+        }
+        let stance = game.world.text(pig_id, p_stance).unwrap_or("");
+        let img = game
+            .world
+            .image(pig_id, property::IMAGE)
+            .map(|i| image_names[i].as_str());
+        let frame = game
+            .world
+            .number_like(pig_id, p_anim_frame)
+            .unwrap_or(-1.0)
+            .round() as i64;
+        if stance == "leaning_down" {
+            assert_eq!(img, Some("pig_lean"));
+            assert_eq!(game.world.layer(pig_id, property::LAYER), Some(43));
+            lean_down_frames.insert(frame);
+        } else if stance == "down" {
+            assert_eq!(img, Some("pig_shoot_down"));
+            assert_eq!(game.world.layer(pig_id, property::LAYER), Some(43));
+        } else if stance == "standing_up" && down_stones_seen.len() == 1 {
+            stood_up_between_close_shots = true;
+        }
+        for id in game.world.ids() {
+            if game.world.flag(id, p_stone) && game.world.flag(id, p_is_down_shot) {
+                down_stones_seen.insert((id, game.world.generation(id)));
+                let sy = game.world.number_like(id, p_start_y).unwrap_or(0.0);
+                assert!(
+                    (sy - 6.32).abs() < 0.05,
+                    "выстрел вниз должен вылетать из опущенной рогатки, start_y={sy}"
+                );
+                let pos = game.world.vec2(id, property::POSITION).unwrap();
+                min_stone_y = min_stone_y.min(pos[1]);
+            }
+        }
+        if down_stones_seen.len() >= 2 {
+            break;
+        }
+    }
+
+    assert!(
+        lean_down_frames.contains(&0)
+            && lean_down_frames.contains(&5)
+            && lean_down_frames.contains(&9),
+        "не прошёл плавный наклон pig_lean: {lean_down_frames:?}"
+    );
+    assert!(
+        down_stones_seen.len() >= 2,
+        "поросёнок не сделал два выстрела вниз по волку у стены: {}",
+        down_stones_seen.len()
+    );
+    assert!(
+        !stood_up_between_close_shots,
+        "поросёнок не должен дёргаться обратно вверх между двумя выстрелами по ближним волкам"
+    );
+    assert!(
+        min_stone_y >= 5.90,
+        "камень при стрельбе вниз не должен подлетать высокой дугой вверх (min_y={min_stone_y:.2})"
+    );
+
+    // 3. Отодвигаем всех волков вдаль — поросёнок должен плавно выпрямиться обратно
+    let mut stand_up_frames = BTreeSet::new();
+    let mut returned_up = false;
+    for _ in 0..240 {
+        let all_wolves: Vec<_> = game
+            .world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_wolf))
+            .collect();
+        for wid in all_wolves {
+            game.world.set_vec2(wid, property::POSITION, [26.0, 9.0]);
+        }
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua: {}", error.message);
+        }
+        let stance = game.world.text(pig_id, p_stance).unwrap_or("");
+        let img = game
+            .world
+            .image(pig_id, property::IMAGE)
+            .map(|i| image_names[i].as_str());
+        let frame = game
+            .world
+            .number_like(pig_id, p_anim_frame)
+            .unwrap_or(-1.0)
+            .round() as i64;
+        if stance == "standing_up" {
+            assert_eq!(img, Some("pig_lean"));
+            stand_up_frames.insert(frame);
+        } else if stance == "up" && !stand_up_frames.is_empty() {
+            assert_eq!(img, Some("pig_shoot"));
+            assert_eq!(game.world.layer(pig_id, property::LAYER), Some(41));
+            returned_up = true;
+            break;
+        }
+    }
+    assert!(
+        stand_up_frames.contains(&9)
+            && stand_up_frames.contains(&5)
+            && stand_up_frames.contains(&1),
+        "не прошёл плавный возврат в прямую стойку: {stand_up_frames:?}"
+    );
+    assert!(
+        returned_up,
+        "поросёнок не вернулся в прямую стойку pig_shoot"
+    );
+
+    // 4. Перезапуск боя всегда сбрасывает стойку в прямую
+    game.run_screen_function("restart_run", None, "test");
+    assert_eq!(game.world.text(pig_id, p_stance), Some("up"));
+    assert_eq!(
+        game.world
+            .image(pig_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("pig_shoot")
+    );
+    assert_eq!(game.world.layer(pig_id, property::LAYER), Some(41));
+}
+
+#[test]
+fn hunting_bow_replaces_weapon_unlocks_branch_and_fires_piercing_and_multi_arrows() {
+    let (mut game, _screens, warnings, image_names, sound_names) = load_three_pigs_full();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_pig = prop(&game, "pig");
+    let p_stance = prop(&game, "pig_stance");
+    let p_anim_frame = prop(&game, "anim_frame");
+    let p_wolf = prop(&game, "wolf");
+    let p_wolf_id = prop(&game, "wolf_id");
+    let p_hp = prop(&game, "hp");
+    let p_max_hp = prop(&game, "max_hp");
+    let p_coins = prop(&game, "coins");
+    let p_fangs = prop(&game, "fangs");
+    let p_stone = prop(&game, "stone");
+    let p_is_arrow = prop(&game, "is_arrow");
+    let p_is_down_shot = prop(&game, "is_down_shot");
+    let p_is_crit = prop(&game, "is_crit");
+    let p_crit_popup = prop(&game, "crit_popup");
+    let p_target_wolf_id = prop(&game, "target_wolf_id");
+    let p_start_x = prop(&game, "start_x");
+    let p_start_y = prop(&game, "start_y");
+    let p_tree_ui = prop(&game, "tree_ui");
+    let p_sel_index = prop(&game, "sel_index");
+    let p_sel_title = prop(&game, "sel_title");
+    let p_sel_icon = prop(&game, "sel_icon");
+    let p_sel_cost_trophy = prop(&game, "sel_cost_trophy");
+    let p_sel_cost_coins_only = prop(&game, "sel_cost_coins_only");
+    let p_sel_cant_buy = prop(&game, "sel_cant_buy");
+    let p_tree_node = prop(&game, "tree_node");
+    let p_node_id = prop(&game, "node_id");
+    let p_node_visible = prop(&game, "node_visible");
+    let p_node_frame = prop(&game, "node_frame");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    let pig_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_pig))
+        .expect("поросёнок");
+    let ui_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_tree_ui))
+        .expect("tree_ui");
+
+    let visible_nodes = |g: &Game| -> BTreeSet<i64> {
+        g.world
+            .ids()
+            .filter(|&id| g.world.flag(id, p_tree_node) && g.world.flag(id, p_node_visible))
+            .map(|id| g.world.number_like(id, p_node_id).unwrap().round() as i64)
+            .collect()
+    };
+
+    // 1. Дерево улучшений: открываем ветку до узла 29 (Охотничий лук), проверяем клык, иконку и скрытость продолжения
+    game.world.set_number(hut_id, p_coins, 20_000.0);
+    game.world.set_number(hut_id, p_fangs, 0.0);
+    game.run_screen_function("on_enter_upgrades", None, "test");
+
+    let trophy_nodes_count = game
+        .world
+        .ids()
+        .filter(|&id| {
+            game.world.flag(id, p_tree_node)
+                && game
+                    .world
+                    .text(id, p_node_frame)
+                    .is_some_and(|f| f.starts_with("node_shield_"))
+        })
+        .count();
+    assert_eq!(
+        trophy_nodes_count, 8,
+        "в дереве должно оставаться ровно 8 трофейных узлов за клыки"
+    );
+
+    for node_id in [1_i64, 25, 26, 28] {
+        game.world.set_number(ui_id, p_sel_index, node_id as f64);
+        game.run_screen_function("buy_selected_upgrade", None, "test");
+    }
+
+    let vis_before_bow = visible_nodes(&game);
+    assert!(vis_before_bow.contains(&29));
+    assert!(!vis_before_bow.contains(&33));
+    assert!(!vis_before_bow.contains(&34));
+    assert!(!vis_before_bow.contains(&35));
+
+    // Выбираем узел 29: Охотничий лук требует 1 клык + 420 монет и без клыка не покупается
+    let node29_obj = game
+        .world
+        .ids()
+        .find(|&id| {
+            game.world.flag(id, p_tree_node)
+                && game.world.number_like(id, p_node_id).unwrap().round() as i64 == 29
+        })
+        .expect("узел 29");
+    game.run_screen_function("click_tree_node", Some(node29_obj), "test");
+    assert_eq!(game.world.text(ui_id, p_sel_title), Some("ОХОТНИЧИЙ ЛУК"));
+    assert_eq!(game.world.text(ui_id, p_sel_icon), Some("ico_hunting_bow"));
+    assert!(game.world.flag(ui_id, p_sel_cost_trophy));
+    assert!(game.world.flag(ui_id, p_sel_cant_buy));
+
+    // Выдаём 1 клык и покупаем лук: поросёнок сразу переключается на лук, открываются Острые наконечники (33), но 34 и 35 ещё скрыты
+    game.world.set_number(hut_id, p_fangs, 1.0);
+    game.run_screen_function("on_enter_upgrades", None, "test");
+    let coins_before_bow = game.world.number_like(hut_id, p_coins).unwrap();
+    game.run_screen_function("buy_selected_upgrade", None, "test");
+    assert_eq!(game.world.number_like(hut_id, p_fangs), Some(0.0));
+    assert_eq!(
+        game.world.number_like(hut_id, p_coins),
+        Some(coins_before_bow - 420.0)
+    );
+    assert_eq!(
+        game.world
+            .image(pig_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("pig_bow_shoot")
+    );
+    assert_eq!(game.world.layer(pig_id, property::LAYER), Some(43));
+
+    let vis_after_bow = visible_nodes(&game);
+    assert!(vis_after_bow.contains(&33));
+    assert!(!vis_after_bow.contains(&34));
+    assert!(!vis_after_bow.contains(&35));
+
+    // Проверяем, что 33 — монетный узел; его покупка открывает 34 и 35 (тоже за монеты)
+    let node33_obj = game
+        .world
+        .ids()
+        .find(|&id| {
+            game.world.flag(id, p_tree_node)
+                && game.world.number_like(id, p_node_id).unwrap().round() as i64 == 33
+        })
+        .expect("узел 33");
+    game.run_screen_function("click_tree_node", Some(node33_obj), "test");
+    assert_eq!(
+        game.world.text(ui_id, p_sel_title),
+        Some("ОСТРЫЕ НАКОНЕЧНИКИ")
+    );
+    assert!(game.world.flag(ui_id, p_sel_cost_coins_only));
+    assert!(!game.world.flag(ui_id, p_sel_cost_trophy));
+
+    // 2. Дальний и ближний выстрелы из лука (без p1_6_tips: урон = 1 базовый + 1 p1_1_stones + 1 лук = 3)
+    game.run_screen_function("restart_run", None, "test");
+    assert_eq!(
+        game.world
+            .image(pig_id, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("pig_bow_shoot")
+    );
+    assert_eq!(game.world.layer(pig_id, property::LAYER), Some(43));
+    game.world.set_number(hut_id, p_max_hp, 10_000.0);
+    game.world.set_number(hut_id, p_hp, 10_000.0);
+
+    // Ждём появления первого волка и держим его вдали с запасом HP, проверяем звуки лука, полёт стрелы и урон 3
+    let mut far_wolf = None;
+    for _ in 0..180 {
+        game.step(StepInput::empty());
+        if let Some(w) = game.world.ids().find(|&id| game.world.flag(id, p_wolf)) {
+            far_wolf = Some(w);
+            break;
+        }
+    }
+    let far_wolf = far_wolf.expect("должен появиться первый волк");
+    game.world.set_number(far_wolf, p_max_hp, 100.0);
+    game.world.set_number(far_wolf, p_hp, 100.0);
+    game.world
+        .set_vec2(far_wolf, property::POSITION, [24.0, 9.0]);
+
+    let sound_idx = |name: &str| {
+        sound_names
+            .iter()
+            .position(|s| s == name)
+            .unwrap_or_else(|| panic!("звук {name} не объявлен: {sound_names:?}"))
+    };
+    let s_bow_draw = sound_idx("bow_draw");
+    let s_bow_shoot = sound_idx("bow_shoot");
+    let s_sling_stretch = sound_idx("slingshot_stretch");
+    let s_sling_shoot = sound_idx("slingshot_shoot");
+
+    let mut sounds_heard = Vec::new();
+    let mut far_arrow_frames = BTreeSet::new();
+    let mut saw_far_arrow = false;
+    for _ in 0..240 {
+        game.world
+            .set_vec2(far_wolf, property::POSITION, [24.0, 9.0]);
+        game.sound_window_mut().clear_marks();
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua: {}", error.message);
+        }
+        for (idx, name) in [
+            (s_bow_draw, "bow_draw"),
+            (s_bow_shoot, "bow_shoot"),
+            (s_sling_stretch, "slingshot_stretch"),
+            (s_sling_shoot, "slingshot_shoot"),
+        ] {
+            if game.sound_window().mark(idx) {
+                sounds_heard.push(name.to_string());
+            }
+        }
+        if let Some(ar) = game.world.ids().find(|&id| game.world.flag(id, p_stone)) {
+            assert!(game.world.flag(ar, p_is_arrow));
+            assert_eq!(
+                game.world
+                    .image(ar, property::IMAGE)
+                    .map(|i| image_names[i].as_str()),
+                Some("arrow")
+            );
+            assert!((game.world.number_like(ar, p_start_x).unwrap() - 14.08).abs() < 0.05);
+            assert!((game.world.number_like(ar, p_start_y).unwrap() - 5.80).abs() < 0.05);
+            let af = game.world.number_like(ar, p_anim_frame).unwrap().round() as i64;
+            assert!((0..=15).contains(&af));
+            far_arrow_frames.insert(af);
+            saw_far_arrow = true;
+        }
+        if saw_far_arrow && game.world.number_like(far_wolf, p_hp).unwrap() < 100.0 {
+            break;
+        }
+    }
+    assert!(saw_far_arrow, "лук не выпустил стрелу по дальнему волку");
+    assert!(
+        far_arrow_frames.len() >= 2,
+        "стрела должна менять угол наклона в полёте: {far_arrow_frames:?}"
+    );
+    assert!(
+        sounds_heard.iter().any(|s| s == "bow_draw")
+            && sounds_heard.iter().any(|s| s == "bow_shoot"),
+        "при стрельбе из лука должны звучать bow_draw и bow_shoot: {sounds_heard:?}"
+    );
+    assert!(
+        !sounds_heard
+            .iter()
+            .any(|s| s == "slingshot_stretch" || s == "slingshot_shoot"),
+        "после смены оружия на лук звуки рогатки не должны звучать: {sounds_heard:?}"
+    );
+    let hp_after_base_arrow = game.world.number_like(far_wolf, p_hp).unwrap();
+    assert!(
+        (hp_after_base_arrow - 97.0).abs() < 1e-6,
+        "базовый урон стрелы (1 + 1 камни + 1 лук) должен быть 3, осталось HP={hp_after_base_arrow}"
+    );
+
+    // 3. Ближний выстрел из лука вниз у стены: pig_bow_lean -> pig_bow_shoot_down -> pig_bow_lean обратно
+    game.world
+        .set_vec2(far_wolf, property::POSITION, [12.7, 8.8]);
+    let mut bow_lean_down = BTreeSet::new();
+    let mut bow_down_arrow_frame = None;
+    for _ in 0..320 {
+        for w in game
+            .world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_wolf))
+            .collect::<Vec<_>>()
+        {
+            if w == far_wolf {
+                game.world.set_vec2(w, property::POSITION, [12.7, 8.8]);
+                game.world.set_number(w, p_hp, 100.0);
+            } else {
+                game.world.set_vec2(w, property::POSITION, [36.0, 9.0]);
+            }
+        }
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua: {}", error.message);
+        }
+        let stance = game.world.text(pig_id, p_stance).unwrap_or("");
+        let img = game
+            .world
+            .image(pig_id, property::IMAGE)
+            .map(|i| image_names[i].as_str());
+        let frame = game
+            .world
+            .number_like(pig_id, p_anim_frame)
+            .unwrap()
+            .round() as i64;
+        if stance == "leaning_down" {
+            assert_eq!(img, Some("pig_bow_lean"));
+            assert_eq!(game.world.layer(pig_id, property::LAYER), Some(43));
+            bow_lean_down.insert(frame);
+        } else if stance == "down" {
+            assert_eq!(img, Some("pig_bow_shoot_down"));
+            assert_eq!(game.world.layer(pig_id, property::LAYER), Some(43));
+        }
+        for ar in game.world.ids() {
+            if game.world.flag(ar, p_stone)
+                && game.world.flag(ar, p_is_arrow)
+                && game.world.flag(ar, p_is_down_shot)
+            {
+                assert!((game.world.number_like(ar, p_start_x).unwrap() - 13.98).abs() < 0.05);
+                assert!((game.world.number_like(ar, p_start_y).unwrap() - 6.36).abs() < 0.05);
+                bow_down_arrow_frame =
+                    Some(game.world.number_like(ar, p_anim_frame).unwrap().round() as i64);
+            }
+        }
+        if bow_down_arrow_frame.is_some() {
+            break;
+        }
+    }
+    assert!(
+        bow_lean_down.contains(&0) && bow_lean_down.contains(&5) && bow_lean_down.contains(&10),
+        "не прошёл плавный наклон pig_bow_lean: {bow_lean_down:?}"
+    );
+    let down_af = bow_down_arrow_frame.expect("лук не выстрелил вниз по ближнему волку");
+    assert!(
+        down_af >= 12,
+        "стрела вниз должна лететь круто вниз (anim_frame >= 12), получено {down_af}"
+    );
+
+    // Отодвигаем волков вдаль -> плавное выпрямление в pig_bow_shoot
+    let mut bow_stand_up = BTreeSet::new();
+    let mut bow_returned_up = false;
+    for _ in 0..240 {
+        for w in game
+            .world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_wolf))
+            .collect::<Vec<_>>()
+        {
+            game.world.set_vec2(w, property::POSITION, [26.0, 9.0]);
+            game.world.set_number(w, p_hp, 100.0);
+        }
+        game.step(StepInput::empty());
+        let stance = game.world.text(pig_id, p_stance).unwrap_or("");
+        let img = game
+            .world
+            .image(pig_id, property::IMAGE)
+            .map(|i| image_names[i].as_str());
+        let frame = game
+            .world
+            .number_like(pig_id, p_anim_frame)
+            .unwrap()
+            .round() as i64;
+        if stance == "standing_up" {
+            assert_eq!(img, Some("pig_bow_lean"));
+            bow_stand_up.insert(frame);
+        } else if stance == "up" && !bow_stand_up.is_empty() {
+            assert_eq!(img, Some("pig_bow_shoot"));
+            bow_returned_up = true;
+            break;
+        }
+    }
+    assert!(
+        bow_stand_up.contains(&10) && bow_stand_up.contains(&5) && bow_stand_up.contains(&1),
+        "не прошёл плавный подъём pig_bow_lean: {bow_stand_up:?}"
+    );
+    assert!(
+        bow_returned_up,
+        "поросёнок с луком не вернулся в pig_bow_shoot"
+    );
+
+    // 4. Покупаем «Меткий выстрел» (27) ур.2 + «Острые наконечники» (33) ур.3 -> открываются 34 и 35
+    // Урон стрелы = 1 + 1 (камни) + 1 (лук) + 6 (наконечники ур.3) = 9; каждый 3-й выстрел крит = 18!
+    game.run_screen_function("on_enter_upgrades", None, "test");
+    for &(node_id, times) in &[(27_i64, 2_usize), (33, 3)] {
+        game.world.set_number(ui_id, p_sel_index, node_id as f64);
+        for _ in 0..times {
+            game.run_screen_function("buy_selected_upgrade", None, "test");
+        }
+    }
+    let vis_after_tips = visible_nodes(&game);
+    assert!(vis_after_tips.contains(&34) && vis_after_tips.contains(&35));
+
+    game.run_screen_function("restart_run", None, "test");
+    game.world.set_number(hut_id, p_max_hp, 10_000.0);
+    game.world.set_number(hut_id, p_hp, 10_000.0);
+    let mut crit_wolf = None;
+    for _ in 0..180 {
+        game.step(StepInput::empty());
+        if let Some(w) = game.world.ids().find(|&id| game.world.flag(id, p_wolf)) {
+            crit_wolf = Some(w);
+            break;
+        }
+    }
+    let crit_wolf = crit_wolf.expect("волк для проверки наконечников и крита");
+    game.world.set_number(crit_wolf, p_max_hp, 200.0);
+    game.world.set_number(crit_wolf, p_hp, 200.0);
+
+    let mut saw_bow_crit = false;
+    let mut saw_crit_popup = false;
+    let mut prev_hp = 200.0;
+    let mut hit_deltas = Vec::new();
+    for _ in 0..420 {
+        for w in game
+            .world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_wolf))
+            .collect::<Vec<_>>()
+        {
+            if w == crit_wolf {
+                game.world.set_vec2(w, property::POSITION, [22.0, 9.0]);
+            } else {
+                game.world.set_vec2(w, property::POSITION, [36.0, 9.0]);
+            }
+        }
+        game.step(StepInput::empty());
+        for ar in game.world.ids() {
+            if game.world.flag(ar, p_stone)
+                && game.world.flag(ar, p_is_arrow)
+                && game.world.flag(ar, p_is_crit)
+            {
+                saw_bow_crit = true;
+            }
+            if game.world.flag(ar, p_crit_popup) {
+                saw_crit_popup = true;
+            }
+        }
+        let cur_hp = game.world.number_like(crit_wolf, p_hp).unwrap();
+        if cur_hp < prev_hp - 1e-6 {
+            hit_deltas.push((prev_hp - cur_hp).round() as i64);
+            prev_hp = cur_hp;
+        }
+        if hit_deltas.len() >= 3 {
+            break;
+        }
+    }
+    assert!(
+        saw_bow_crit && saw_crit_popup,
+        "крит от «Меткого выстрела» должен работать с луком"
+    );
+    assert_eq!(
+        hit_deltas,
+        vec![9, 9, 18],
+        "острые наконечники ур.3 должны давать урон 9 и крит 18 на каждый 3-й выстрел"
+    );
+
+    // 5. «Пробивная стрела» (34) ур.1 и ур.2 + негативные кейсы (одинокий волк и волк впереди не пробиваются назад)
+    for pierce_lvl in [1_usize, 2_usize] {
+        game.run_screen_function("on_enter_upgrades", None, "test");
+        game.world.set_number(ui_id, p_sel_index, 34.0);
+        game.run_screen_function("buy_selected_upgrade", None, "test");
+        game.run_screen_function("restart_run", None, "test");
+        game.world.set_number(hut_id, p_max_hp, 10_000.0);
+        game.world.set_number(hut_id, p_hp, 10_000.0);
+
+        // Ждём 3 волков и выстраиваем их в линию по X: 18.0 -> 20.5 -> 23.0
+        let mut trio = Vec::new();
+        for _ in 0..600 {
+            let live: Vec<_> = game
+                .world
+                .ids()
+                .filter(|&id| game.world.flag(id, p_wolf))
+                .collect();
+            for &w in &live {
+                game.world.set_number(w, p_max_hp, 200.0);
+                game.world.set_number(w, p_hp, 200.0);
+                game.world.set_vec2(w, property::POSITION, [36.0, 9.0]);
+            }
+            if live.len() >= 3 {
+                trio = live[0..3].to_vec();
+                break;
+            }
+            game.step(StepInput::empty());
+        }
+        assert_eq!(trio.len(), 3, "нужно 3 волка для проверки пробития");
+
+        // Выстраиваем 3 волков в ряд; остальные вне дальности
+        let mut shot_released = false;
+        for _ in 0..240 {
+            for w in game
+                .world
+                .ids()
+                .filter(|&id| game.world.flag(id, p_wolf))
+                .collect::<Vec<_>>()
+            {
+                if w == trio[0] {
+                    game.world.set_vec2(w, property::POSITION, [18.0, 9.0]);
+                } else if w == trio[1] {
+                    game.world.set_vec2(w, property::POSITION, [20.5, 9.0]);
+                } else if w == trio[2] {
+                    game.world.set_vec2(w, property::POSITION, [23.0, 9.0]);
+                } else {
+                    game.world.set_vec2(w, property::POSITION, [36.5, 9.0]);
+                }
+            }
+            game.step(StepInput::empty());
+            if game.world.ids().any(|id| game.world.flag(id, p_stone)) {
+                shot_released = true;
+            }
+            if shot_released {
+                // После первого залпа уводим поросёнка в кулдаун на время долёта пробития
+                if !game.world.ids().any(|id| game.world.flag(id, p_stone)) {
+                    break;
+                }
+            }
+        }
+        assert!(shot_released, "стрела не вылетела в тесте пробития");
+        let dmg0 = 200.0 - game.world.number_like(trio[0], p_hp).unwrap();
+        let dmg1 = 200.0 - game.world.number_like(trio[1], p_hp).unwrap();
+        let dmg2 = 200.0 - game.world.number_like(trio[2], p_hp).unwrap();
+        assert!(
+            (dmg0 - 9.0).abs() < 1e-6,
+            "волк 1 должен получить ровно 1 попадание (9), а получил {dmg0}"
+        );
+        assert!(
+            (dmg1 - 9.0).abs() < 1e-6,
+            "волк 2 позади должен быть пробит (9), а получил {dmg1}"
+        );
+        if pierce_lvl == 1 {
+            assert!(
+                dmg2.abs() < 1e-6,
+                "на 1 ур. пробития стрела не должна задевать 3-го волка, а получила {dmg2}"
+            );
+        } else {
+            assert!(
+                (dmg2 - 9.0).abs() < 1e-6,
+                "на 2 ур. пробития стрела должна пробить и 3-го волка (9), а получила {dmg2}"
+            );
+        }
+    }
+
+    // Негативный тест пробития: волк впереди (x=14.0) НЕ получает урон назад, когда стрела бьёт цель на x=22.0
+    game.run_screen_function("restart_run", None, "test");
+    game.world.set_number(hut_id, p_max_hp, 10_000.0);
+    game.world.set_number(hut_id, p_hp, 10_000.0);
+    let mut pair = Vec::new();
+    for _ in 0..480 {
+        let live: Vec<_> = game
+            .world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_wolf))
+            .collect();
+        for &w in &live {
+            game.world.set_number(w, p_max_hp, 200.0);
+            game.world.set_number(w, p_hp, 200.0);
+            game.world.set_vec2(w, property::POSITION, [36.5, 9.0]);
+        }
+        if live.len() >= 2 {
+            pair = live[0..2].to_vec();
+            break;
+        }
+        game.step(StepInput::empty());
+    }
+    // Делаем второго волка раненым на x=22.0, чтобы поросёнок выбрал именно его, а первого держим впереди на x=16.5 (не позади!)
+    game.world.set_number(pair[1], p_hp, 150.0);
+    let mut back_shot_done = false;
+    for _ in 0..240 {
+        for w in game
+            .world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_wolf))
+            .collect::<Vec<_>>()
+        {
+            if w == pair[0] {
+                game.world.set_vec2(w, property::POSITION, [16.5, 9.0]);
+            } else if w == pair[1] {
+                game.world.set_vec2(w, property::POSITION, [22.0, 9.0]);
+            } else {
+                game.world.set_vec2(w, property::POSITION, [36.5, 9.0]);
+            }
+        }
+        game.step(StepInput::empty());
+        if game.world.ids().any(|id| game.world.flag(id, p_stone)) {
+            back_shot_done = true;
+        }
+        if back_shot_done && !game.world.ids().any(|id| game.world.flag(id, p_stone)) {
+            break;
+        }
+    }
+    assert!(back_shot_done);
+    assert!(
+        (game.world.number_like(pair[1], p_hp).unwrap() - 141.0).abs() < 1e-6,
+        "раненая цель на x=22 должна получить ровно 1 попадание"
+    );
+    assert!(
+        (game.world.number_like(pair[0], p_hp).unwrap() - 200.0).abs() < 1e-6,
+        "пробивная стрела не должна разворачиваться назад к волку впереди"
+    );
+
+    // 6. «Две стрелы» (35) ур.1 -> 2 стрелы, ур.2 -> 3 стрелы по разным целям + негативный кейс (1 волк -> 1 стрела)
+    for (multi_lvl, expected_arrows) in [(1_usize, 2_usize), (2_usize, 3_usize)] {
+        game.run_screen_function("on_enter_upgrades", None, "test");
+        game.world.set_number(ui_id, p_sel_index, 35.0);
+        game.run_screen_function("buy_selected_upgrade", None, "test");
+        game.run_screen_function("restart_run", None, "test");
+        game.world.set_number(hut_id, p_max_hp, 10_000.0);
+        game.world.set_number(hut_id, p_hp, 10_000.0);
+
+        let mut squad = Vec::new();
+        for _ in 0..720 {
+            let live: Vec<_> = game
+                .world
+                .ids()
+                .filter(|&id| game.world.flag(id, p_wolf))
+                .collect();
+            for &w in &live {
+                game.world.set_number(w, p_max_hp, 200.0);
+                game.world.set_number(w, p_hp, 200.0);
+                game.world.set_vec2(w, property::POSITION, [36.5, 9.0]);
+            }
+            if live.len() >= 4 {
+                squad = live[0..4].to_vec();
+                break;
+            }
+            game.step(StepInput::empty());
+        }
+        assert_eq!(squad.len(), 4);
+
+        let mut volley_targets = BTreeSet::new();
+        let mut volley_count = 0usize;
+        for _ in 0..240 {
+            for (idx, &w) in squad.iter().enumerate() {
+                game.world.set_vec2(
+                    w,
+                    property::POSITION,
+                    [19.0 + idx as f64 * 2.4, 8.6 + (idx % 2) as f64 * 0.6],
+                );
+            }
+            game.step(StepInput::empty());
+            let arrows: Vec<_> = game
+                .world
+                .ids()
+                .filter(|&id| game.world.flag(id, p_stone) && game.world.flag(id, p_is_arrow))
+                .collect();
+            if !arrows.is_empty() {
+                volley_count = arrows.len();
+                for ar in arrows {
+                    let tid = game
+                        .world
+                        .number_like(ar, p_target_wolf_id)
+                        .unwrap()
+                        .round() as i64;
+                    volley_targets.insert(tid);
+                }
+                break;
+            }
+        }
+        assert_eq!(
+            volley_count, expected_arrows,
+            "на {multi_lvl} ур. «Две стрелы» должно вылетать {expected_arrows} стрелы"
+        );
+        assert_eq!(
+            volley_targets.len(),
+            expected_arrows,
+            "стрелы залпа должны лететь в разные цели: {volley_targets:?}"
+        );
+    }
+
+    // Негативный кейс «Две стрелы»: если в радиусе ровно 1 волк, вылетает ровно 1 стрела, без лишних дублей
+    game.run_screen_function("restart_run", None, "test");
+    game.world.set_number(hut_id, p_max_hp, 10_000.0);
+    game.world.set_number(hut_id, p_hp, 10_000.0);
+    let mut solo = None;
+    for _ in 0..180 {
+        game.step(StepInput::empty());
+        if let Some(w) = game.world.ids().find(|&id| game.world.flag(id, p_wolf)) {
+            solo = Some(w);
+            break;
+        }
+    }
+    let solo = solo.expect("одинокий волк");
+    let solo_wid = game.world.number_like(solo, p_wolf_id).unwrap().round() as i64;
+    let mut solo_arrow_count = 0usize;
+    for _ in 0..240 {
+        for w in game
+            .world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_wolf))
+            .collect::<Vec<_>>()
+        {
+            if w == solo {
+                game.world.set_number(w, p_max_hp, 200.0);
+                game.world.set_number(w, p_hp, 200.0);
+                game.world.set_vec2(w, property::POSITION, [22.0, 9.0]);
+            } else {
+                game.world.set_vec2(w, property::POSITION, [36.5, 9.0]);
+            }
+        }
+        game.step(StepInput::empty());
+        let arrows: Vec<_> = game
+            .world
+            .ids()
+            .filter(|&id| game.world.flag(id, p_stone) && game.world.flag(id, p_is_arrow))
+            .collect();
+        if !arrows.is_empty() {
+            solo_arrow_count = arrows.len();
+            assert_eq!(
+                game.world
+                    .number_like(arrows[0], p_target_wolf_id)
+                    .unwrap()
+                    .round() as i64,
+                solo_wid
+            );
+            break;
+        }
+    }
+    assert_eq!(
+        solo_arrow_count, 1,
+        "по одинокому волку должна вылетать ровно 1 стрела, без лишних дублей"
+    );
 }

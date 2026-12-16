@@ -107,6 +107,88 @@ local STONE_SPEED = 24.0
 local STONE_DAMAGE = 1
 local BOUNCE_DAMAGE_MULT = { 0.25, 0.50 }
 local BOUNCE_MAX_RANGE = { 3.2, 3.8 }
+local DEFENSE = {
+  crit_every = { 4, 3 },
+  hut_images = { "straw_hut", "straw_hut_w1", "straw_hut_w2", "straw_hut_w3" },
+  sill_images = { "straw_hut_sill", "straw_hut_w1_sill", "straw_hut_w2_sill", "straw_hut_w3_sill" },
+  pole_tip_images = { "straw_hut_pole_tip", "straw_hut_w1_pole_tip", "straw_hut_w2_pole_tip", "straw_hut_w3_pole_tip" },
+  stake_images = { "stakes_1", "stakes_2", "stakes_3" },
+  trap_back_images = { "trap_1_back", "trap_2_back", "trap_3_back" },
+  trap_front_images = { "trap_1_front", "trap_2_front", "trap_3_front" },
+  stake_damage = { 1.0, 2.0, 3.5 },
+  stake_interval = 1.0,
+  stake_sound_interval = 0.22,
+  stake_range_extra = 1.35,
+  trap_frames = 5,
+  trap_impact_frame = 3,
+  trap_close_dur = 0.26,
+  trap_open_dur = 0.56,
+  trap_arm_settle = 0.45,
+  trap_damage = { 4, 8, 14 },
+  trap_hold_dur = { 2.6, 3.4, 4.2 },
+  trap_boss_hold_dur = { 1.5, 2.0, 2.5 },
+  trap_rearm_cd = { 5.2, 4.0, 2.8 },
+  trap_paw_offset_x = 0.50,
+  trap_paw_offset_y = 0.88,
+  trap_boss_paw_offset_x = -0.10,
+  trap_boss_paw_offset_y = 0.65,
+  trap_paw_min_x = 14.95,
+  trap_paw_max_x = 16.65,
+  trap_paw_min_y = 8.85,
+  trap_paw_max_y = 10.05,
+  trap_clamp_paw_min_x = 15.35,
+  trap_clamp_paw_max_x = 16.25,
+  trap_clamp_paw_min_y = 9.15,
+  trap_clamp_paw_max_y = 9.75,
+  trap_layer_back = 25,
+  trap_layer_front = 44,
+  pig_lean_frames = 11,
+  pig_lean_fps = 24,
+  pig_down_frames = 29,
+  pig_down_stretch_frame = 8,
+  pig_down_release_frame = 20,
+  pig_close_max_x = 15.65,
+  pig_down_launch_x = 13.38,
+  pig_down_launch_y = 6.32,
+  pig_layer_up = 41,
+  pig_layer_down = 43,
+  bow_far_frames = 30,
+  bow_far_stretch_frame = 7,
+  bow_far_release_frame = 18,
+  bow_far_launch_x = 14.08,
+  bow_far_launch_y = 5.80,
+  bow_lean_frames = 12,
+  bow_lean_fps = 28,
+  bow_down_frames = 27,
+  bow_down_stretch_frame = 6,
+  bow_down_release_frame = 18,
+  bow_down_launch_x = 13.98,
+  bow_down_launch_y = 6.36,
+  arrow_size = 1.48,
+  arrow_crit_size = 1.70,
+  arrow_speed = 32.0,
+  arrow_damage_bonus = 1,
+  arrow_tip_damage = 2,
+  arrow_pierce_range = 7.5,
+  arrow_pierce_dy = 2.4,
+  arrow_min_deg = -15.0,
+  arrow_deg_step = 6.0,
+  arrow_frames = 16,
+}
+
+function DEFENSE.arrow_frame(dx, dy, arc_h, u)
+  local vx = math.max(0.05, dx)
+  local vy = dy - 4 * (1 - 2 * u) * arc_h
+  local deg = math.atan(vy / vx) * (180 / math.pi)
+  local idx = math.floor((deg - DEFENSE.arrow_min_deg) / DEFENSE.arrow_deg_step + 0.5)
+  if idx < 0 then
+    return 0
+  end
+  if idx >= DEFENSE.arrow_frames then
+    return DEFENSE.arrow_frames - 1
+  end
+  return idx
+end
 
 local SPLINTER_FRAMES = 12
 local SPLINTER_GRAVITY = 19.5
@@ -128,7 +210,7 @@ local TREE_NODES = {
   { id = 8, key = "h7_stone_fort", parent = 7, branch = "house", trophy = true, max_level = 1, costs = { 900 }, x = 0, y = -1096, icon = "ico_stone_fort", title = "КАМЕННАЯ КРЕПОСТЬ", desc = "Финальная крепость (+350 прочности и крепкие ворота)" },
 
   { id = 9, key = "t1_stakes", parent = 2, branch = "house", trophy = false, max_level = 3, costs = { 55, 110, 185 }, x = -155, y = -168, icon = "ico_stakes", title = "КОЛЬЯ У ДВЕРИ", desc = "Ряд кольев перед стеной ранит подходящих волков" },
-  { id = 10, key = "t2_trap", parent = 9, branch = "house", trophy = false, max_level = 3, costs = { 120, 210, 330 }, x = -310, y = -188, icon = "ico_bear_trap", title = "МЕДВЕЖИЙ КАПКАН", desc = "Капкан под котлом хватает и держит сильных волков" },
+  { id = 10, key = "t2_trap", parent = 9, branch = "house", trophy = false, max_level = 3, costs = { 120, 210, 330 }, x = -310, y = -188, icon = "ico_bear_trap", title = "МЕДВЕЖИЙ КАПКАН", desc = "Капкан под котлом хватает и держит наступившего волка" },
 
   { id = 11, key = "p2_1_club", parent = 4, branch = "house", trophy = false, max_level = 3, costs = { 140, 230, 340 }, x = 168, y = -456, icon = "ico_club", title = "УВЕСИСТАЯ ДУБИНА", desc = "Усиливает удар 2-го брата и отталкивает волков под котёл" },
   { id = 12, key = "p2_2_cleave", parent = 11, branch = "house", trophy = false, max_level = 2, costs = { 210, 360 }, x = 324, y = -536, icon = "ico_cleave", title = "ШИРОКИЙ ЗАМАХ", desc = "Взмах 2-го брата задевает сразу 2–3 волков у порога" },
@@ -149,13 +231,17 @@ local TREE_NODES = {
 
   { id = 25, key = "p1_1_stones", parent = 1, branch = "slingshot", trophy = false, max_level = 3, costs = { 35, 75, 130 }, x = 150, y = 0, icon = "ico_stones", title = "УВЕСИСТЫЕ КАМНИ", desc = "Повышает урон камней из рогатки (+1 за уровень)" },
   { id = 26, key = "p1_2_band", parent = 25, branch = "slingshot", trophy = false, max_level = 3, costs = { 50, 95, 165 }, x = 296, y = -82, icon = "ico_slingshot", title = "ТУГАЯ РЕЗИНКА", desc = "Ускоряет стрельбу поросёнка из рогатки" },
-  { id = 27, key = "p1_3_push", parent = 25, branch = "slingshot", trophy = false, max_level = 2, costs = { 70, 140 }, x = 296, y = 82, icon = "ico_pushback", title = "ТОЛЧОК НАЗАД", desc = "Камни сильнее отталкивают передних волков под котёл" },
+  { id = 27, key = "p1_3_crit", parent = 25, branch = "slingshot", trophy = false, max_level = 2, costs = { 70, 140 }, x = 296, y = 82, icon = "ico_marksman", title = "МЕТКИЙ ВЫСТРЕЛ", desc = "Каждый 4-й (на 2 ур. — 3-й) выстрел наносит двойной урон" },
   { id = 28, key = "p1_4_bounce", parent = 26, branch = "slingshot", trophy = false, max_level = 2, costs = { 130, 230 }, x = 452, y = -82, icon = "ico_bounce", title = "ОТСКОК КАМНЯ", desc = "Камень отскакивает в соседа рядом (25% / 50% урона)" },
-  { id = 29, key = "p1_5_fan", parent = 28, branch = "slingshot", trophy = true, max_level = 1, costs = { 420 }, x = 616, y = -82, icon = "ico_fan_volley", title = "ВЕЕРНЫЙ ЗАЛП", desc = "Рогатка выпускает сразу три камня веером по разным целям" },
+  { id = 29, key = "p1_5_bow", parent = 28, branch = "slingshot", trophy = true, max_level = 1, costs = { 420 }, x = 616, y = -82, icon = "ico_hunting_bow", title = "ОХОТНИЧИЙ ЛУК", desc = "Меняет рогатку на лук со стрелами (+1 к урону, быстрее полёт) и открывает ветку лука" },
 
   { id = 30, key = "e1_piggy", parent = 1, branch = "loot", trophy = false, max_level = 3, costs = { 40, 85, 150 }, x = 0, y = 146, icon = "ico_piggy_bank", title = "СВИНЬЯ-КОПИЛКА", desc = "Увеличивает добычу монет с каждого волка (+25% за уровень)" },
   { id = 31, key = "e2_wall_rush", parent = 30, branch = "loot", trophy = false, max_level = 3, costs = { 65, 125, 210 }, x = -146, y = 266, icon = "ico_wall_rush", title = "АЗАРТ У СТЕНЫ", desc = "Повышает бонус монет за удар котлом по толпе у стены" },
   { id = 32, key = "e3_generous_boss", parent = 30, branch = "loot", trophy = false, max_level = 3, costs = { 85, 160, 265 }, x = 146, y = 266, icon = "ico_boss_loot", title = "ЩЕДРЫЙ ВОЖАК", desc = "Больше монет с сильных волков и вожаков уровней" },
+
+  { id = 33, key = "p1_6_tips", parent = 29, branch = "slingshot", trophy = false, max_level = 3, costs = { 260, 420, 620 }, x = 776, y = -82, icon = "ico_sharp_tips", title = "ОСТРЫЕ НАКОНЕЧНИКИ", desc = "Увеличивает урон стрел из лука (+2 за уровень)" },
+  { id = 34, key = "p1_7_pierce", parent = 33, branch = "slingshot", trophy = false, max_level = 2, costs = { 340, 560 }, x = 932, y = -164, icon = "ico_piercing_arrow", title = "ПРОБИВНАЯ СТРЕЛА", desc = "Стрела пробивает насквозь 1 / 2 волков позади цели" },
+  { id = 35, key = "p1_8_multi", parent = 33, branch = "slingshot", trophy = false, max_level = 2, costs = { 380, 640 }, x = 932, y = 0, icon = "ico_double_arrows", title = "ДВЕ СТРЕЛЫ", desc = "Поросёнок выпускает сразу 2 / 3 стрелы по разным целям" },
 }
 
 local upgrade_levels = {}
@@ -188,6 +274,14 @@ local function effective_stone_damage()
   return STONE_DAMAGE + upg("p1_1_stones")
 end
 
+function DEFENSE.weapon_damage()
+  local base = effective_stone_damage()
+  if upg("p1_5_bow") > 0 then
+    return base + DEFENSE.arrow_damage_bonus + upg("p1_6_tips") * DEFENSE.arrow_tip_damage
+  end
+  return base
+end
+
 local function effective_pig_cooldown()
   return math.max(0.05, PIG_COOLDOWN - upg("p1_2_band") * 0.05)
 end
@@ -218,6 +312,16 @@ end
 
 local function find_pole_tip()
   local list = find({ has = { "pole_tip" } })
+  return list[1]
+end
+
+local function find_stakes()
+  local list = find({ has = { "stakes" } })
+  return list[1]
+end
+
+local function find_bear_trap()
+  local list = find({ has = { "bear_trap" } })
   return list[1]
 end
 
@@ -303,14 +407,113 @@ local function sync_hut_hp_band(hut)
   hut.hp_low = ratio <= 0.25
 end
 
+local function sync_hut_visuals(hut)
+  if hut == nil then
+    return
+  end
+  local collapsing = hut.hut_collapsing == true
+  local wall_idx = math.min(3, math.max(0, math.floor(upg("h1_walls") + 0.5))) + 1
+  if not collapsing then
+    hut.image = DEFENSE.hut_images[wall_idx]
+  end
+
+  local sill = find_sill()
+  if sill ~= nil then
+    sill.image = DEFENSE.sill_images[wall_idx]
+  end
+
+  local pole_tip = find_pole_tip()
+  if pole_tip ~= nil then
+    pole_tip.image = DEFENSE.pole_tip_images[wall_idx]
+  end
+
+  local stakes = find_stakes()
+  if stakes ~= nil then
+    local stake_lvl = math.min(#DEFENSE.stake_images, math.max(0, math.floor(upg("t1_stakes") + 0.5)))
+    if stake_lvl > 0 and not collapsing then
+      stakes.image = DEFENSE.stake_images[stake_lvl]
+      stakes.opacity = 1
+    else
+      stakes.opacity = 0
+    end
+  end
+
+  local trap = find_bear_trap()
+  local trap_front = find({ has = { "bear_trap_front" } })[1]
+  if trap ~= nil then
+    local trap_lvl = math.min(#DEFENSE.trap_back_images, math.max(0, math.floor(upg("t2_trap") + 0.5)))
+    if trap_lvl > 0 and not collapsing then
+      trap.image = DEFENSE.trap_back_images[trap_lvl]
+      trap.layer = DEFENSE.trap_layer_back
+      local st = trap.trap_state or "open"
+      if st == "" or st == "open" then
+        trap.anim_frame = 0
+      end
+      trap.opacity = 1
+      if trap_front ~= nil then
+        trap_front.image = DEFENSE.trap_front_images[trap_lvl]
+        trap_front.layer = DEFENSE.trap_layer_front
+        trap_front.anim_frame = trap.anim_frame
+        trap_front.opacity = 1
+      end
+    else
+      trap.opacity = 0
+      if trap_front ~= nil then
+        trap_front.opacity = 0
+      end
+    end
+  end
+
+  local pig = find_pig()
+  if pig ~= nil and not collapsing then
+    local has_bow = upg("p1_5_bow") > 0
+    if (pig.anim_time or -1) < 0 then
+      local is_down = (pig.pig_stance == "down")
+      if has_bow then
+        pig.image = is_down and "pig_bow_shoot_down" or "pig_bow_shoot"
+        pig.layer = DEFENSE.pig_layer_down
+      else
+        pig.image = is_down and "pig_shoot_down" or "pig_shoot"
+        pig.layer = is_down and DEFENSE.pig_layer_down or DEFENSE.pig_layer_up
+      end
+      pig.anim_frame = 0
+    end
+  end
+end
+
+local function reset_bear_trap()
+  local trap = find_bear_trap()
+  if trap == nil then
+    return
+  end
+  trap.trap_armed = true
+  trap.trap_state = "open"
+  trap.trap_bite_done = 0
+  trap.trap_cd = 0
+  trap.trap_hold_wolf_id = 0
+  trap.anim_frame = 0
+  trap.anim_time = 0
+  trap.layer = DEFENSE.trap_layer_back
+  local trap_front = find({ has = { "bear_trap_front" } })[1]
+  if trap_front ~= nil then
+    trap_front.anim_frame = 0
+    trap_front.layer = DEFENSE.trap_layer_front
+  end
+end
+
 local function set_hut_parts_visible(visible)
   local pig = find_pig()
   if pig ~= nil then
+    local has_bow = upg("p1_5_bow") > 0
     pig.opacity = visible and 1 or 0
+    pig.pig_stance = "up"
+    pig.image = has_bow and "pig_bow_shoot" or "pig_shoot"
+    pig.layer = has_bow and DEFENSE.pig_layer_down or DEFENSE.pig_layer_up
     pig.anim_time = -1
     pig.anim_frame = 0
     pig.stretch_played = 0
     pig.shot_fired = 0
+    pig.shot_count = 0
     pig.target_wolf_id = 0
     if visible then
       pig.shoot_cooldown = 0.35
@@ -325,6 +528,20 @@ local function set_hut_parts_visible(visible)
   local pole_tip = find_pole_tip()
   if pole_tip ~= nil then
     pole_tip.opacity = visible and 1 or 0
+  end
+
+  local stakes = find_stakes()
+  if stakes ~= nil and not visible then
+    stakes.opacity = 0
+  end
+
+  local trap = find_bear_trap()
+  if trap ~= nil and not visible then
+    trap.opacity = 0
+  end
+  local trap_front = find({ has = { "bear_trap_front" } })[1]
+  if trap_front ~= nil and not visible then
+    trap_front.opacity = 0
   end
 
   local c_shadow = find_cauldron_shadow()
@@ -423,6 +640,7 @@ local function kill_wolf(wolf)
   wolf.wolf = false
   wolf.attacking = false
   wolf.show_bar = false
+  wolf.trap_hold_timer = 0
   wolf.wolf_dying = true
   wolf.boss_state = ""
   wolf.image = wolf.wolf_boss and "boss_death" or (wolf.wolf_brute and "brute_death" or "wolf_death")
@@ -571,6 +789,7 @@ local function clear_battlefield()
     "steam_puff",
     "water_drop",
     "bonus_popup",
+    "crit_popup",
   }
   for t = 1, #tags do
     local list = find({ has = { tags[t] } })
@@ -609,7 +828,7 @@ local function wave_pack_count(level, wave)
   local bosses = wave_boss_count(level, wave)
   local count = wave_wolf_count(level, wave)
   if bosses > 0 then
-    count = math.max(brutes + 4, count - 7)
+    count = math.max(brutes + 3, count - 10)
   end
   return math.max(brutes, count)
 end
@@ -689,6 +908,8 @@ local function spawn_wolf(hut, is_brute)
     anim_time = phase,
     hit_flash = 0,
     strike_done = 0,
+    stake_cd = 0,
+    trap_hold_timer = 0,
   })
 
   create({
@@ -709,8 +930,8 @@ local function spawn_boss(hut)
   local base_hp = wave_wolf_hp(hut.level, hut.wave)
   local base_dmg = wave_wolf_damage(hut.level, hut.wave)
   local base_reward = wave_wolf_reward(hut.level)
-  local max_hp = math.floor(base_hp * 12.5 + 0.5)
-  local damage = math.floor(base_dmg * 2.8 + 0.5)
+  local max_hp = math.floor(base_hp * 17.8 + 0.5)
+  local damage = math.floor(base_dmg * 3.6 + 0.5)
   local reward = base_reward * 8 + upg("e3_generous_boss") * 12
 
   local start_x = 36.8
@@ -740,6 +961,7 @@ local function spawn_boss(hut)
     anim_time = 0,
     hit_flash = 0,
     strike_done = 0,
+    trap_hold_timer = 0,
   })
 
   create({
@@ -1304,6 +1526,7 @@ local function try_buy_node(idx)
     hut.max_hp = new_max_hp
   end
 
+  sync_hut_visuals(hut)
   play_sound("upgrade_buy")
   refresh_tree_objects(hut, ui)
 end
@@ -1372,11 +1595,12 @@ function restart_run()
   hut.display_run_coins = 0
   hut.display_run_wolves = 0
   hut.anim_frame = 0
-  hut.image = "straw_hut"
   hut.max_hp = effective_hut_max_hp()
   hut.hp = hut.max_hp
   sync_hut_hp_band(hut)
   set_hut_parts_visible(true)
+  reset_bear_trap()
+  sync_hut_visuals(hut)
   reset_cauldron()
   start_wave(hut, hut.level, 1)
 end
@@ -1384,14 +1608,20 @@ end
 function on_enter_game()
   sync_levels_from_world()
   local hut = find_hut()
-  if hut ~= nil and hut.run_over then
-    restart_run()
+  if hut ~= nil then
+    if hut.run_over then
+      restart_run()
+    else
+      sync_hut_visuals(hut)
+    end
   end
 end
 
 function tick_hut(hut)
   if hut.level < 1 then
     sync_levels_from_world()
+    reset_bear_trap()
+    sync_hut_visuals(hut)
     start_wave(hut, 1, 1)
   end
 
@@ -1534,6 +1764,15 @@ local function tick_boss(boss, hut)
   end
 
   local state = boss.boss_state or "walk"
+  if (boss.trap_hold_timer or 0) > 0 then
+    if state == "scald" then
+      boss.trap_hold_timer = 0
+    else
+      boss.trap_hold_timer = math.max(0, boss.trap_hold_timer - DT)
+      return
+    end
+  end
+
   if state == "" or state == "walk" then
     local dx = boss.target_x - boss.position.x
     local dy = boss.target_y - boss.position.y
@@ -1685,6 +1924,11 @@ function tick_wolf(wolf)
     end
   end
 
+  if (wolf.trap_hold_timer or 0) > 0 then
+    wolf.trap_hold_timer = math.max(0, wolf.trap_hold_timer - DT)
+    return
+  end
+
   if not wolf.attacking then
     local dx = wolf.target_x - wolf.position.x
     local dy = wolf.target_y - wolf.position.y
@@ -1817,7 +2061,20 @@ local function wolf_aim_y(w)
   return w.position.y - 0.55
 end
 
-local function launch_stone(target_wolf, sx, sy, bounces, dmg_override, is_bounce)
+local function spawn_crit_popup(cx, cy)
+  create({
+    name = "крит",
+    position = { cx - 1.1, cy - 0.32 },
+    size = { 2.2, 0.64 },
+    layer = LAYER_POPUP,
+    crit_popup = true,
+    vy = -1.65,
+    life = 0,
+    life_max = 0.62,
+  })
+end
+
+local function launch_stone(target_wolf, sx, sy, bounces, dmg_override, is_bounce, is_crit, is_down, is_arrow, pierce_left, pierced_a, pierced_b)
   local ox = sx or LAUNCH_X
   local oy = sy or LAUNCH_Y
   local tx = 22.0
@@ -1831,24 +2088,43 @@ local function launch_stone(target_wolf, sx, sy, bounces, dmg_override, is_bounc
   local dx = tx - ox
   local dy = ty - oy
   local dist = math.sqrt(dx * dx + dy * dy)
-  local dur = math.max(is_bounce and 0.14 or 0.20, dist / STONE_SPEED)
+  local down_flag = is_down == true
+  local arrow_flag = is_arrow == true
+  local speed = arrow_flag and DEFENSE.arrow_speed or STONE_SPEED
+  local min_dur = arrow_flag and ((is_bounce or down_flag) and 0.09 or 0.14) or ((is_bounce or down_flag) and 0.14 or 0.20)
+  local dur = math.max(min_dur, dist / speed)
   local initial_bounces = bounces
   if initial_bounces == nil then
-    initial_bounces = upg("p1_4_bounce") > 0 and 1 or 0
+    initial_bounces = (not arrow_flag and upg("p1_4_bounce") > 0) and 1 or 0
   end
-  local stone_dmg = dmg_override or effective_stone_damage()
+  local stone_dmg = dmg_override or (arrow_flag and DEFENSE.weapon_damage() or effective_stone_damage())
+  local crit_flag = is_crit == true
+  local sz = arrow_flag
+    and (crit_flag and DEFENSE.arrow_crit_size or DEFENSE.arrow_size)
+    or (crit_flag and (STONE_SIZE * 1.35) or STONE_SIZE)
+  local arc_h = arrow_flag
+    and (down_flag and 0.08 or (is_bounce and 0.06 or (0.42 + math.abs(dx) * 0.02)))
+    or (down_flag and math.min(0.18, math.max(0.04, math.abs(dx) * 0.04)) or (0.75 + math.abs(dx) * 0.045))
+  local start_frame = arrow_flag and DEFENSE.arrow_frame(dx, dy, arc_h, 0) or 0
 
   create({
-    name = "камень",
-    position = { ox - STONE_SIZE / 2, oy - STONE_SIZE / 2 },
-    size = { STONE_SIZE, STONE_SIZE },
-    image = "stone",
+    name = arrow_flag and "стрела" or "камень",
+    position = { ox - sz / 2, oy - sz / 2 },
+    size = { sz, sz },
+    image = arrow_flag and "arrow" or "stone",
     layer = LAYER_STONE,
     stone = true,
+    is_arrow = arrow_flag,
     is_bounce = is_bounce == true,
+    is_down_shot = down_flag,
+    is_crit = crit_flag,
+    anim_frame = start_frame,
     damage = stone_dmg,
     target_wolf_id = wid,
-    bounces_left = initial_bounces,
+    bounces_left = arrow_flag and 0 or initial_bounces,
+    pierce_left = arrow_flag and math.max(0, math.floor((pierce_left or 0) + 0.5)) or 0,
+    pierced_a = math.max(0, math.floor((pierced_a or 0) + 0.5)),
+    pierced_b = math.max(0, math.floor((pierced_b or 0) + 0.5)),
     start_x = ox,
     start_y = oy,
     target_x = tx,
@@ -1856,6 +2132,30 @@ local function launch_stone(target_wolf, sx, sy, bounces, dmg_override, is_bounc
     flight_t = 0,
     flight_dur = dur,
   })
+end
+
+function DEFENSE.find_pierce_target(origin_x, origin_y, hit_id, pa, pb)
+  local wolves = find({ has = { "wolf" } })
+  local best = nil
+  local best_score = 1e9
+  for i = 1, #wolves do
+    local w = wolves[i]
+    local wid = math.floor((w.wolf_id or 0) + 0.5)
+    if w.hp > 0 and wid ~= hit_id and wid ~= pa and wid ~= pb and w.position.x < 35.5 then
+      local wx = w.position.x + 0.55
+      local wy = wolf_aim_y(w)
+      local dx = wx - origin_x
+      local dy = math.abs(wy - origin_y)
+      if dx >= -0.8 and dx <= DEFENSE.arrow_pierce_range and dy <= DEFENSE.arrow_pierce_dy then
+        local score = math.max(0, dx) + dy * 1.4
+        if score < best_score then
+          best_score = score
+          best = w
+        end
+      end
+    end
+  end
+  return best
 end
 
 local function find_bounce_target(origin_x, origin_y, exclude_id, max_range)
@@ -1877,9 +2177,28 @@ local function find_bounce_target(origin_x, origin_y, exclude_id, max_range)
   return best
 end
 
-local function launch_pig_volley(primary_target)
-  launch_stone(primary_target)
-  if upg("p1_5_fan") <= 0 then
+local function launch_pig_volley(pig, primary_target)
+  pig.shot_count = math.floor((pig.shot_count or 0) + 0.5) + 1
+  local has_bow = upg("p1_5_bow") > 0
+  local crit_lvl = math.min(#DEFENSE.crit_every, math.max(0, math.floor(upg("p1_3_crit") + 0.5)))
+  local is_crit = crit_lvl > 0 and (pig.shot_count % DEFENSE.crit_every[crit_lvl] == 0)
+  local base_dmg = DEFENSE.weapon_damage()
+  local primary_dmg = is_crit and (base_dmg * 2) or base_dmg
+  local down_stance = (pig.pig_stance == "down")
+  local sx = has_bow
+    and (down_stance and DEFENSE.bow_down_launch_x or DEFENSE.bow_far_launch_x)
+    or (down_stance and DEFENSE.pig_down_launch_x or LAUNCH_X)
+  local sy = has_bow
+    and (down_stance and DEFENSE.bow_down_launch_y or DEFENSE.bow_far_launch_y)
+    or (down_stance and DEFENSE.pig_down_launch_y or LAUNCH_Y)
+  local primary_down = down_stance and primary_target ~= nil and not primary_target.wolf_boss and (primary_target.attacking or primary_target.position.x <= DEFENSE.pig_close_max_x + 1.0)
+  local pierce_n = has_bow and math.max(0, math.floor(upg("p1_7_pierce") + 0.5)) or 0
+  launch_stone(primary_target, sx, sy, nil, primary_dmg, false, is_crit, primary_down, has_bow, pierce_n, 0, 0)
+  if not has_bow then
+    return
+  end
+  local extra_count = math.min(2, math.max(0, math.floor(upg("p1_8_multi") + 0.5)))
+  if extra_count <= 0 then
     return
   end
   local dmg_map = incoming_damage_by_wolf()
@@ -1895,8 +2214,9 @@ local function launch_pig_volley(primary_target)
   table.sort(extras, function(a, b)
     return wolf_target_better(a, b, dmg_map)
   end)
-  for i = 1, math.min(2, #extras) do
-    launch_stone(extras[i])
+  for i = 1, math.min(extra_count, #extras) do
+    local extra_down = down_stance and not extras[i].wolf_boss and (extras[i].attacking or extras[i].position.x <= DEFENSE.pig_close_max_x + 1.0)
+    launch_stone(extras[i], sx, sy, 0, base_dmg, false, false, extra_down, true, pierce_n, 0, 0)
   end
 end
 
@@ -1906,25 +2226,117 @@ function tick_pig(pig)
     return
   end
 
+  local has_bow = upg("p1_5_bow") > 0
+  local img_up = has_bow and "pig_bow_shoot" or "pig_shoot"
+  local img_lean = has_bow and "pig_bow_lean" or "pig_lean"
+  local img_down = has_bow and "pig_bow_shoot_down" or "pig_shoot_down"
+  local layer_up = has_bow and DEFENSE.pig_layer_down or DEFENSE.pig_layer_up
+  local lean_frames = has_bow and DEFENSE.bow_lean_frames or DEFENSE.pig_lean_frames
+  local lean_base_fps = has_bow and DEFENSE.bow_lean_fps or DEFENSE.pig_lean_fps
+
+  local stance = pig.pig_stance or "up"
+  if stance == "" then
+    stance = "up"
+    pig.pig_stance = "up"
+  end
+
+  if stance == "leaning_down" then
+    local lean_fps = lean_base_fps * (1 + upg("p1_2_band") * 0.18)
+    local total = lean_frames / lean_fps
+    pig.image = img_lean
+    pig.layer = DEFENSE.pig_layer_down
+    pig.anim_time = (pig.anim_time or 0) + DT
+    if pig.anim_time >= total then
+      pig.pig_stance = "down"
+      pig.image = img_down
+      pig.anim_time = -1
+      pig.anim_frame = 0
+      pig.shoot_cooldown = 0
+      return
+    end
+    pig.anim_frame = math.min(lean_frames - 1, math.floor(pig.anim_time * lean_fps))
+    return
+  end
+
+  if stance == "standing_up" then
+    local lean_fps = lean_base_fps * (1 + upg("p1_2_band") * 0.18)
+    local total = lean_frames / lean_fps
+    pig.image = img_lean
+    pig.layer = DEFENSE.pig_layer_down
+    pig.anim_time = (pig.anim_time or 0) + DT
+    if pig.anim_time >= total then
+      pig.pig_stance = "up"
+      pig.image = img_up
+      pig.layer = layer_up
+      pig.anim_time = -1
+      pig.anim_frame = 0
+      pig.shoot_cooldown = 0
+      return
+    end
+    local step = math.min(lean_frames - 1, math.floor(pig.anim_time * lean_fps))
+    pig.anim_frame = (lean_frames - 1) - step
+    return
+  end
+
+  local is_down = (stance == "down")
   if pig.anim_time < 0 then
     pig.anim_frame = 0
+    pig.image = is_down and img_down or img_up
+    pig.layer = is_down and DEFENSE.pig_layer_down or layer_up
     if pig.shoot_cooldown > 0 then
       pig.shoot_cooldown = pig.shoot_cooldown - DT
       return
     end
     local target = pick_pig_target(pig)
-    if target ~= nil then
-      pig.anim_time = 0
-      pig.stretch_played = 0
-      pig.shot_fired = 0
-      pig.target_wolf_id = target.wolf_id
-      pig.anim_frame = 0
+    if target == nil then
+      if is_down then
+        pig.pig_stance = "standing_up"
+        pig.image = img_lean
+        pig.layer = DEFENSE.pig_layer_down
+        pig.anim_time = 0
+        pig.anim_frame = lean_frames - 1
+      end
+      return
     end
+    local want_down = not target.wolf_boss and (target.attacking or target.position.x <= DEFENSE.pig_close_max_x)
+    if want_down and not is_down then
+      pig.pig_stance = "leaning_down"
+      pig.image = img_lean
+      pig.layer = DEFENSE.pig_layer_down
+      pig.anim_time = 0
+      pig.anim_frame = 0
+      pig.target_wolf_id = target.wolf_id
+      return
+    elseif not want_down and is_down then
+      pig.pig_stance = "standing_up"
+      pig.image = img_lean
+      pig.layer = DEFENSE.pig_layer_down
+      pig.anim_time = 0
+      pig.anim_frame = lean_frames - 1
+      pig.target_wolf_id = target.wolf_id
+      return
+    end
+    pig.anim_time = 0
+    pig.stretch_played = 0
+    pig.shot_fired = 0
+    pig.target_wolf_id = target.wolf_id
+    pig.anim_frame = 0
     return
   end
 
-  local shoot_fps = effective_pig_shoot_fps()
-  local total = PIG_SHOOT_FRAMES / shoot_fps
+  pig.image = is_down and img_down or img_up
+  pig.layer = is_down and DEFENSE.pig_layer_down or layer_up
+  local frames = has_bow
+    and (is_down and DEFENSE.bow_down_frames or DEFENSE.bow_far_frames)
+    or (is_down and DEFENSE.pig_down_frames or PIG_SHOOT_FRAMES)
+  local shoot_fps = effective_pig_shoot_fps() * (frames / PIG_SHOOT_FRAMES)
+  local stretch_f = has_bow
+    and (is_down and DEFENSE.bow_down_stretch_frame or DEFENSE.bow_far_stretch_frame)
+    or (is_down and DEFENSE.pig_down_stretch_frame or PIG_STRETCH_FRAME)
+  local release_f = has_bow
+    and (is_down and DEFENSE.bow_down_release_frame or DEFENSE.bow_far_release_frame)
+    or (is_down and DEFENSE.pig_down_release_frame or PIG_RELEASE_FRAME)
+  local total = frames / shoot_fps
   pig.anim_time = pig.anim_time + DT
   if pig.anim_time >= total then
     pig.anim_time = -1
@@ -1934,25 +2346,25 @@ function tick_pig(pig)
   end
 
   local frame = math.floor(pig.anim_time * shoot_fps)
-  if frame >= PIG_SHOOT_FRAMES then
-    frame = PIG_SHOOT_FRAMES - 1
+  if frame >= frames then
+    frame = frames - 1
   end
   pig.anim_frame = frame
 
-  if frame >= PIG_STRETCH_FRAME and pig.stretch_played == 0 then
+  if frame >= stretch_f and pig.stretch_played == 0 then
     pig.stretch_played = 1
     if pick_pig_target(pig) ~= nil then
-      play_sound("slingshot_stretch")
+      play_sound(has_bow and "bow_draw" or "slingshot_stretch")
     end
   end
 
-  if frame >= PIG_RELEASE_FRAME and pig.shot_fired == 0 then
+  if frame >= release_f and pig.shot_fired == 0 then
     pig.shot_fired = 1
     local target = pick_pig_target(pig)
     if target ~= nil then
       pig.target_wolf_id = target.wolf_id
-      launch_pig_volley(target)
-      play_sound("slingshot_shoot")
+      launch_pig_volley(pig, target)
+      play_sound(has_bow and "bow_shoot" or "slingshot_shoot")
     end
   end
 end
@@ -1970,13 +2382,18 @@ function tick_stone(st)
     local hut = find_hut()
     local collapsing = hut ~= nil and (hut.hut_collapsing or hut.run_over)
     if not collapsing and target ~= nil and target.hp > 0 then
-      local dmg = (st.damage ~= nil and st.damage > 0) and st.damage or effective_stone_damage()
+      local dmg = (st.damage ~= nil and st.damage > 0) and st.damage or (st.is_arrow and DEFENSE.weapon_damage() or effective_stone_damage())
       target.hp = target.hp - dmg
       target.show_bar = true
-      target.hit_flash = 0.12
-      play_sound("wolf_hit")
-      if not st.is_bounce then
-        local push_lvl = upg("p1_3_push")
+      if st.is_crit then
+        target.hit_flash = 0.18
+        play_sound("crit_hit")
+        spawn_crit_popup(st.target_x, st.target_y - 0.55)
+      else
+        target.hit_flash = 0.12
+        play_sound("wolf_hit")
+      end
+      if not st.is_bounce and (target.trap_hold_timer or 0) <= 0 then
         local push_mult = 1.0
         if target.wolf_boss then
           push_mult = 0.0
@@ -1984,7 +2401,7 @@ function tick_stone(st)
           push_mult = 0.5
         end
         if push_mult > 0 then
-          local delta_x = target.attacking and (0.08 + push_lvl * 0.08) or (0.22 + push_lvl * 0.16)
+          local delta_x = target.attacking and 0.08 or 0.22
           local next_x = target.position.x + delta_x * push_mult
           if target.wolf_boss then
             next_x = math.min(BOSS_MAX_X, next_x)
@@ -1993,13 +2410,25 @@ function tick_stone(st)
         end
       end
       local bounces = math.floor((st.bounces_left or 0) + 0.5)
-      local hit_id = target.wolf_id
+      local pleft = math.floor((st.pierce_left or 0) + 0.5)
+      local pa = math.floor((st.pierced_a or 0) + 0.5)
+      local pb = math.floor((st.pierced_b or 0) + 0.5)
+      local hit_id = math.floor((target.wolf_id or 0) + 0.5)
       local hit_x = st.target_x
       local hit_y = st.target_y
       if target.hp <= 0 then
         kill_wolf(target)
       end
-      if bounces > 0 then
+      if st.is_arrow then
+        if pleft > 0 then
+          local next_w = DEFENSE.find_pierce_target(hit_x, hit_y, hit_id, pa, pb)
+          if next_w ~= nil then
+            local next_pa = pa > 0 and pa or hit_id
+            local next_pb = (pa > 0 and pb == 0) and hit_id or pb
+            launch_stone(next_w, hit_x, hit_y, 0, DEFENSE.weapon_damage(), true, false, false, true, pleft - 1, next_pa, next_pb)
+          end
+        end
+      elseif bounces > 0 then
         local bounce_lvl = upg("p1_4_bounce")
         if bounce_lvl > 0 then
           local idx = math.min(#BOUNCE_DAMAGE_MULT, bounce_lvl)
@@ -2018,9 +2447,16 @@ function tick_stone(st)
   local x = st.start_x + (st.target_x - st.start_x) * u
   local y = st.start_y + (st.target_y - st.start_y) * u
   local dist = math.abs(st.target_x - st.start_x)
-  local arc = 4 * u * (1 - u) * (0.75 + dist * 0.045)
-  st.position.x = x - STONE_SIZE / 2
-  st.position.y = y - arc - STONE_SIZE / 2
+  local arc_h = st.is_arrow
+    and (st.is_down_shot and 0.08 or (st.is_bounce and 0.06 or (0.42 + dist * 0.02)))
+    or (st.is_down_shot and math.min(0.18, math.max(0.04, dist * 0.04)) or (0.75 + dist * 0.045))
+  local arc = 4 * u * (1 - u) * arc_h
+  local sz = st.size.x > 0 and st.size.x or STONE_SIZE
+  st.position.x = x - sz / 2
+  st.position.y = y - arc - sz / 2
+  if st.is_arrow then
+    st.anim_frame = DEFENSE.arrow_frame(st.target_x - st.start_x, st.target_y - st.start_y, arc_h, u)
+  end
 end
 
 local function spawn_steam_puff(cx, cy, base_size, rise_speed, life_max, start_opacity)
@@ -2138,6 +2574,7 @@ local function apply_cauldron_hit(cauldron)
       kill_wolf(w)
       kill_count = kill_count + 1
     elseif boss_interrupt then
+      w.trap_hold_timer = 0
       w.boss_state = "scald"
       w.image = "boss_scald"
       w.attacking = false
@@ -2145,10 +2582,10 @@ local function apply_cauldron_hit(cauldron)
       w.anim_frame = 0
       w.strike_done = 0
     elseif w.wolf_boss then
-      if w.boss_state == "walk" or w.boss_state == "" then
+      if (w.trap_hold_timer or 0) <= 0 and (w.boss_state == "walk" or w.boss_state == "") then
         w.position.x = math.min(BOSS_MAX_X, w.position.x + 0.45)
       end
-    else
+    elseif (w.trap_hold_timer or 0) <= 0 then
       if w.attacking then
         w.position.x = w.position.x + 0.55
       else
@@ -2450,4 +2887,237 @@ function tick_bonus_popup(b)
   end
   b.position.y = b.position.y + b.vy * DT
   b.vy = b.vy * 0.94
+end
+
+function tick_crit_popup(p)
+  p.life = p.life + DT
+  if p.life >= p.life_max then
+    delete(p)
+    return
+  end
+  p.position.y = p.position.y + p.vy * DT
+  p.vy = p.vy * 0.92
+end
+
+function tick_stakes(stakes)
+  local hut = find_hut()
+  if hut == nil or hut.hut_collapsing or hut.run_over then
+    return
+  end
+  local lvl = math.min(#DEFENSE.stake_damage, math.max(0, math.floor(upg("t1_stakes") + 0.5)))
+  if lvl <= 0 then
+    if stakes.opacity ~= 0 then
+      stakes.opacity = 0
+    end
+    return
+  end
+  local img = DEFENSE.stake_images[lvl]
+  if stakes.image ~= img then
+    stakes.image = img
+  end
+  if stakes.opacity ~= 1 then
+    stakes.opacity = 1
+  end
+
+  stakes.stake_sound_cd = math.max(0, (stakes.stake_sound_cd or 0) - DT)
+  local dmg = DEFENSE.stake_damage[lvl]
+  local wolves = find({ has = { "wolf" } })
+  for i = 1, #wolves do
+    local w = wolves[i]
+    if w.hp > 0 and not w.wolf_boss then
+      local cd = math.max(0, (w.stake_cd or 0) - DT)
+      local in_stakes = w.attacking or w.position.x <= w.target_x + DEFENSE.stake_range_extra
+      if in_stakes and cd <= 0 then
+        w.stake_cd = DEFENSE.stake_interval
+        w.hp = w.hp - dmg
+        w.show_bar = true
+        w.hit_flash = 0.12
+        if stakes.stake_sound_cd <= 0 then
+          stakes.stake_sound_cd = DEFENSE.stake_sound_interval
+          play_sound("wolf_hit")
+        end
+        if w.hp <= 0 then
+          kill_wolf(w)
+        end
+      else
+        w.stake_cd = cd
+      end
+    end
+  end
+end
+
+local function trap_target_priority(w)
+  if w.wolf_boss then
+    return 3
+  elseif w.wolf_brute then
+    return 2
+  end
+  return 1
+end
+
+function tick_bear_trap(trap)
+  local hut = find_hut()
+  if hut == nil or hut.hut_collapsing or hut.run_over then
+    return
+  end
+  local trap_front = find({ has = { "bear_trap_front" } })[1]
+  local lvl = math.min(#DEFENSE.trap_damage, math.max(0, math.floor(upg("t2_trap") + 0.5)))
+  if lvl <= 0 then
+    if trap.opacity ~= 0 then
+      trap.opacity = 0
+    end
+    if trap_front ~= nil and trap_front.opacity ~= 0 then
+      trap_front.opacity = 0
+    end
+    return
+  end
+  local back_sheet = DEFENSE.trap_back_images[lvl]
+  if trap.image ~= back_sheet then
+    trap.image = back_sheet
+  end
+  if trap.opacity ~= 1 then
+    trap.opacity = 1
+  end
+  trap.layer = DEFENSE.trap_layer_back
+
+  local st = trap.trap_state or "open"
+  if st == "" then
+    st = "open"
+    trap.trap_state = "open"
+  end
+
+  if st == "closing" then
+    trap.trap_armed = false
+    trap.anim_time = (trap.anim_time or 0) + DT
+    local steps = DEFENSE.trap_frames - 1
+    local ratio = trap.anim_time / DEFENSE.trap_close_dur
+    local frame = math.min(DEFENSE.trap_frames - 1, 1 + math.floor(ratio * steps))
+    trap.anim_frame = frame
+
+    local hold_id = math.floor((trap.trap_hold_wolf_id or 0) + 0.5)
+    local held = hold_id > 0 and find_wolf_by_id(hold_id) or nil
+    if frame >= DEFENSE.trap_impact_frame and (trap.trap_bite_done or 0) == 0 then
+      trap.trap_bite_done = 1
+      play_sound("trap_snap")
+      if held ~= nil and held.hp > 0 then
+        held.hp = held.hp - DEFENSE.trap_damage[lvl]
+        held.show_bar = true
+        held.hit_flash = 0.20
+        if held.hp <= 0 then
+          kill_wolf(held)
+          held = nil
+        end
+      end
+    end
+
+    if trap.anim_time >= DEFENSE.trap_close_dur then
+      trap.anim_frame = DEFENSE.trap_frames - 1
+      trap.anim_time = 0
+      if held ~= nil and held.hp > 0 and (held.trap_hold_timer or 0) > 0 and not (held.wolf_boss and held.boss_state == "scald") then
+        trap.trap_state = "closed"
+      else
+        trap.trap_hold_wolf_id = 0
+        trap.trap_state = "cooldown"
+        trap.trap_cd = DEFENSE.trap_rearm_cd[lvl]
+      end
+    end
+  elseif st == "closed" then
+    trap.trap_armed = false
+    trap.anim_frame = DEFENSE.trap_frames - 1
+    local hold_id = math.floor((trap.trap_hold_wolf_id or 0) + 0.5)
+    local held = hold_id > 0 and find_wolf_by_id(hold_id) or nil
+    if held == nil or (held.trap_hold_timer or 0) <= 0 or (held.wolf_boss and held.boss_state == "scald") then
+      trap.trap_hold_wolf_id = 0
+      trap.trap_state = "cooldown"
+      trap.trap_cd = DEFENSE.trap_rearm_cd[lvl]
+    end
+  elseif st == "cooldown" then
+    trap.trap_armed = false
+    trap.anim_frame = DEFENSE.trap_frames - 1
+    trap.trap_cd = math.max(0, (trap.trap_cd or 0) - DT)
+    if trap.trap_cd <= 0 then
+      trap.trap_state = "opening"
+      trap.anim_time = 0
+      trap.anim_frame = DEFENSE.trap_frames - 2
+    end
+  elseif st == "opening" then
+    trap.trap_armed = false
+    trap.anim_time = (trap.anim_time or 0) + DT
+    local steps = DEFENSE.trap_frames - 1
+    local ratio = trap.anim_time / DEFENSE.trap_open_dur
+    local step = math.min(steps - 1, math.floor(ratio * steps))
+    trap.anim_frame = math.max(0, (DEFENSE.trap_frames - 2) - step)
+    if trap.anim_time >= DEFENSE.trap_open_dur then
+      trap.trap_state = "open"
+      trap.anim_frame = 0
+      trap.anim_time = 0
+      trap.trap_armed = true
+      trap.trap_cd = DEFENSE.trap_arm_settle
+    end
+  else
+    trap.anim_frame = 0
+    trap.trap_armed = true
+    if (trap.trap_cd or 0) > 0 then
+      trap.trap_cd = math.max(0, trap.trap_cd - DT)
+    else
+      local wolves = find({ has = { "wolf" } })
+      local best = nil
+      local best_prio = 0
+      for i = 1, #wolves do
+        local w = wolves[i]
+        if w.hp > 0
+          and (w.trap_hold_timer or 0) <= 0
+          and not (w.wolf_boss and w.boss_state == "scald")
+        then
+          local ox = w.wolf_boss and DEFENSE.trap_boss_paw_offset_x or DEFENSE.trap_paw_offset_x
+          local oy = w.wolf_boss and DEFENSE.trap_boss_paw_offset_y or DEFENSE.trap_paw_offset_y
+          local paw_x = w.position.x + ox
+          local paw_y = w.position.y + oy
+          if paw_x >= DEFENSE.trap_paw_min_x
+            and paw_x <= DEFENSE.trap_paw_max_x
+            and paw_y >= DEFENSE.trap_paw_min_y
+            and paw_y <= DEFENSE.trap_paw_max_y
+          then
+            local prio = trap_target_priority(w)
+            if best == nil or prio > best_prio or (prio == best_prio and w.position.x < best.position.x) then
+              best = w
+              best_prio = prio
+            end
+          end
+        end
+      end
+
+      if best ~= nil then
+        trap.trap_armed = false
+        trap.trap_state = "closing"
+        trap.trap_bite_done = 0
+        trap.anim_time = 0
+        trap.anim_frame = 1
+
+        local hold_dur = (best.wolf_boss and DEFENSE.trap_boss_hold_dur[lvl] or DEFENSE.trap_hold_dur[lvl]) + DEFENSE.trap_close_dur
+        best.trap_hold_timer = hold_dur
+        trap.trap_hold_wolf_id = best.wolf_id
+        if not best.wolf_boss then
+          local paw_x = best.position.x + DEFENSE.trap_paw_offset_x
+          local paw_y = best.position.y + DEFENSE.trap_paw_offset_y
+          local clamped_paw_x = math.max(DEFENSE.trap_clamp_paw_min_x, math.min(DEFENSE.trap_clamp_paw_max_x, paw_x))
+          local clamped_paw_y = math.max(DEFENSE.trap_clamp_paw_min_y, math.min(DEFENSE.trap_clamp_paw_max_y, paw_y))
+          best.position.x = clamped_paw_x - DEFENSE.trap_paw_offset_x
+          best.position.y = clamped_paw_y - DEFENSE.trap_paw_offset_y
+        end
+      end
+    end
+  end
+
+  if trap_front ~= nil then
+    local front_sheet = DEFENSE.trap_front_images[lvl]
+    if trap_front.image ~= front_sheet then
+      trap_front.image = front_sheet
+    end
+    trap_front.anim_frame = trap.anim_frame
+    trap_front.layer = DEFENSE.trap_layer_front
+    if trap_front.opacity ~= 1 then
+      trap_front.opacity = 1
+    end
+  end
 end

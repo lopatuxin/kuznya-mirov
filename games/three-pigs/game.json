@@ -21,13 +21,17 @@
     "sounds": {
       "slingshot_stretch": "sounds/slingshot_stretch.wav",
       "slingshot_shoot": "sounds/slingshot_shoot.wav",
+      "bow_draw": "sounds/bow_draw.wav",
+      "bow_shoot": "sounds/bow_shoot.wav",
       "wolf_hit": "sounds/wolf_hit.wav",
       "hut_hit": "sounds/hut_hit.wav",
       "cauldron_boil": "sounds/cauldron_boil.wav",
       "cauldron_pour": "sounds/cauldron_pour.wav",
       "hut_collapse": "sounds/hut_collapse.wav",
       "upgrade_buy": "sounds/upgrade_buy.wav",
-      "level_win": "sounds/level_win.wav"
+      "level_win": "sounds/level_win.wav",
+      "trap_snap": "sounds/trap_snap.wav",
+      "crit_hit": "sounds/crit_hit.wav"
     },
     "music": {
       "menu": "music/menu.mp3",
@@ -52,6 +56,27 @@
         "anchor": "bottom",
         "offset": [0.1, 0]
       },
+      "straw_hut_w1": {
+        "path": "images/straw_hut_w1.png",
+        "smooth": true,
+        "size": [10.0, 8.05],
+        "anchor": "bottom",
+        "offset": [0.1, 0]
+      },
+      "straw_hut_w2": {
+        "path": "images/straw_hut_w2.png",
+        "smooth": true,
+        "size": [10.0, 8.05],
+        "anchor": "bottom",
+        "offset": [0.1, 0]
+      },
+      "straw_hut_w3": {
+        "path": "images/straw_hut_w3.png",
+        "smooth": true,
+        "size": [10.0, 8.05],
+        "anchor": "bottom",
+        "offset": [0.1, 0]
+      },
       "straw_hut_collapse": {
         "path": "images/straw_hut_collapse.png",
         "smooth": true,
@@ -63,7 +88,94 @@
         "offset": [-1.6688, -0.9775]
       },
       "straw_hut_sill": { "path": "images/straw_hut_sill.png", "smooth": true },
+      "straw_hut_w1_sill": { "path": "images/straw_hut_w1_sill.png", "smooth": true },
+      "straw_hut_w2_sill": { "path": "images/straw_hut_w2_sill.png", "smooth": true },
+      "straw_hut_w3_sill": { "path": "images/straw_hut_w3_sill.png", "smooth": true },
       "straw_hut_pole_tip": { "path": "images/straw_hut_pole_tip.png", "smooth": true },
+      "straw_hut_w1_pole_tip": { "path": "images/straw_hut_w1_pole_tip.png", "smooth": true },
+      "straw_hut_w2_pole_tip": { "path": "images/straw_hut_w2_pole_tip.png", "smooth": true },
+      "straw_hut_w3_pole_tip": { "path": "images/straw_hut_w3_pole_tip.png", "smooth": true },
+      "stakes_1": {
+        "path": "images/stakes_1.png",
+        "smooth": true,
+        "size": [3.05, 2.348],
+        "anchor": "top_left",
+        "offset": [0.04, 0.07]
+      },
+      "stakes_2": {
+        "path": "images/stakes_2.png",
+        "smooth": true,
+        "size": [3.15, 2.365],
+        "anchor": "top_left",
+        "offset": [0, 0]
+      },
+      "stakes_3": {
+        "path": "images/stakes_3.png",
+        "smooth": true,
+        "size": [3.15, 2.363],
+        "anchor": "top_left",
+        "offset": [0, 0]
+      },
+      "trap_1_back": {
+        "path": "images/trap_1_back.png",
+        "smooth": true,
+        "frames": 5,
+        "columns": 5,
+        "frame_by": "anim_frame",
+        "size": [2.18, 1.533],
+        "anchor": "top_left",
+        "offset": [0.41, -0.388]
+      },
+      "trap_1_front": {
+        "path": "images/trap_1_front.png",
+        "smooth": true,
+        "frames": 5,
+        "columns": 5,
+        "frame_by": "anim_frame",
+        "size": [2.18, 1.533],
+        "anchor": "top_left",
+        "offset": [0.41, -0.388]
+      },
+      "trap_2_back": {
+        "path": "images/trap_2_back.png",
+        "smooth": true,
+        "frames": 5,
+        "columns": 5,
+        "frame_by": "anim_frame",
+        "size": [2.65, 1.863],
+        "anchor": "top_left",
+        "offset": [0.055, -0.428]
+      },
+      "trap_2_front": {
+        "path": "images/trap_2_front.png",
+        "smooth": true,
+        "frames": 5,
+        "columns": 5,
+        "frame_by": "anim_frame",
+        "size": [2.65, 1.863],
+        "anchor": "top_left",
+        "offset": [0.055, -0.428]
+      },
+      "trap_3_back": {
+        "path": "images/trap_3_back.png",
+        "smooth": true,
+        "frames": 5,
+        "columns": 5,
+        "frame_by": "anim_frame",
+        "size": [2.95, 2.074],
+        "anchor": "top_left",
+        "offset": [-0.125, -0.532]
+      },
+      "trap_3_front": {
+        "path": "images/trap_3_front.png",
+        "smooth": true,
+        "frames": 5,
+        "columns": 5,
+        "frame_by": "anim_frame",
+        "size": [2.95, 2.074],
+        "anchor": "top_left",
+        "offset": [-0.125, -0.532]
+      },
       "cauldron": { "path": "images/cauldron.png", "smooth": true },
       "cauldron_boiling": { "path": "images/cauldron_boiling.png", "smooth": true },
       "cauldron_pour": {
@@ -243,9 +355,12 @@
       "ico_siege_cauldron": { "path": "images/ui/ico_siege_cauldron.png", "smooth": true },
       "ico_stones": { "path": "images/ui/ico_stones.png", "smooth": true },
       "ico_slingshot": { "path": "images/ui/ico_slingshot.png", "smooth": true },
-      "ico_pushback": { "path": "images/ui/ico_pushback.png", "smooth": true },
+      "ico_marksman": { "path": "images/ui/ico_marksman.png", "smooth": true },
       "ico_bounce": { "path": "images/ui/ico_bounce.png", "smooth": true },
-      "ico_fan_volley": { "path": "images/ui/ico_fan_volley.png", "smooth": true },
+      "ico_hunting_bow": { "path": "images/ui/ico_hunting_bow.png", "smooth": true },
+      "ico_sharp_tips": { "path": "images/ui/ico_sharp_tips.png", "smooth": true },
+      "ico_piercing_arrow": { "path": "images/ui/ico_piercing_arrow.png", "smooth": true },
+      "ico_double_arrows": { "path": "images/ui/ico_double_arrows.png", "smooth": true },
       "ico_piggy_bank": { "path": "images/ui/ico_piggy_bank.png", "smooth": true },
       "ico_wall_rush": { "path": "images/ui/ico_wall_rush.png", "smooth": true },
       "ico_boss_loot": { "path": "images/ui/ico_boss_loot.png", "smooth": true },
@@ -255,6 +370,56 @@
         "frames": 22,
         "columns": 6,
         "frame_by": "anim_frame"
+      },
+      "pig_lean": {
+        "path": "images/pig_lean.png",
+        "smooth": true,
+        "frames": 11,
+        "columns": 6,
+        "frame_by": "anim_frame",
+        "size": [1.5928, 1.9458],
+        "anchor": "top_left",
+        "offset": [0.6653, -0.0139]
+      },
+      "pig_shoot_down": {
+        "path": "images/pig_shoot_down.png",
+        "smooth": true,
+        "frames": 29,
+        "columns": 6,
+        "frame_by": "anim_frame",
+        "size": [1.5928, 1.9458],
+        "anchor": "top_left",
+        "offset": [0.6653, -0.0139]
+      },
+      "pig_bow_shoot": {
+        "path": "images/pig_bow_shoot.png",
+        "smooth": true,
+        "frames": 30,
+        "columns": 6,
+        "frame_by": "anim_frame",
+        "size": [1.993, 1.837],
+        "anchor": "top_left",
+        "offset": [0.6655, 0.021]
+      },
+      "pig_bow_lean": {
+        "path": "images/pig_bow_lean.png",
+        "smooth": true,
+        "frames": 12,
+        "columns": 6,
+        "frame_by": "anim_frame",
+        "size": [1.9259, 1.8812],
+        "anchor": "top_left",
+        "offset": [0.6786, 0.0469]
+      },
+      "pig_bow_shoot_down": {
+        "path": "images/pig_bow_shoot_down.png",
+        "smooth": true,
+        "frames": 27,
+        "columns": 6,
+        "frame_by": "anim_frame",
+        "size": [1.9259, 1.8812],
+        "anchor": "top_left",
+        "offset": [0.6786, 0.0469]
       },
       "wolf_run": {
         "path": "images/wolf_run.png",
@@ -367,6 +532,13 @@
         "offset": [0.69, 0.55]
       },
       "stone": { "path": "images/stone.png", "smooth": true },
+      "arrow": {
+        "path": "images/arrow.png",
+        "smooth": true,
+        "frames": 16,
+        "columns": 8,
+        "frame_by": "anim_frame"
+      },
       "splinter_wood_a": {
         "path": "images/splinter_wood_a.png",
         "smooth": true,

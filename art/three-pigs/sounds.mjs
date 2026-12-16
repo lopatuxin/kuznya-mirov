@@ -27,6 +27,7 @@ const ffmpegPath = resolveFfmpegPath();
 const RATE = 44100;
 const here = dirname(fileURLToPath(import.meta.url));
 const pigVideo = resolve(here, "pig/raw/pig_shoot_v4.mp4");
+const pigBowVideo = resolve(here, "pig/raw/pig_bow_far_v1.mp4");
 const wolfRunVideo = resolve(here, "wolf/raw/wolf_run.mp4");
 const cauldronPourVideo = resolve(here, "cauldron/raw/cauldron_pour_v2.mp4");
 const hutCollapseVideo = resolve(here, "straw-hut/raw/hut_collapse_v1.mp4");
@@ -221,6 +222,18 @@ function makeSlingshotShoot(track) {
   return shapeAndNormalize(raw, { peak: 0.85, fadeInSec: 0.003, fadeOutSec: 0.035 });
 }
 
+function makeBowDraw(track) {
+  // Третий дубль в pig_bow_far_v1.mp4: чистый нарастающий скрип дерева и натяжения тетивы (~0.32 с).
+  const raw = highpass(sliceAudio(track, 3.12, 3.44), 90);
+  return shapeAndNormalize(raw, { peak: 0.68, fadeInSec: 0.012, fadeOutSec: 0.025, softClip: 1.4 });
+}
+
+function makeBowShoot(track) {
+  // Первый дубль в pig_bow_far_v1.mp4: чёткий звонкий спуск тетивы и свист стрелы без лишнего удара.
+  const raw = highpass(sliceAudio(track, 1.065, 1.25), 75);
+  return shapeAndNormalize(raw, { peak: 0.85, fadeInSec: 0.002, fadeOutSec: 0.03 });
+}
+
 function makeWolfHit(runTrack) {
   // Короткий глухой несильный удар без звонкого хвоста: чистый сухой импульс из wolf_run.mp4,
   // чуть пониженный по тону (0.76x) с двойным срезом верхов (480 Гц) и мягким затуханием.
@@ -353,6 +366,44 @@ function makeLevelWin() {
   return shapeAndNormalize(biquadLowpass(out, 5200), { peak: 0.72, fadeInSec: 0.004, fadeOutSec: 0.12 });
 }
 
+function makeTrapSnap() {
+  // Резкий металлический щелчок захлопнувшегося капкана: удар стальных челюстей + короткий звон пружины.
+  const len = Math.round(RATE * 0.24);
+  const out = new Float64Array(len);
+  const impact = biquadBandpass(makeNoiseBurst({ dur: 0.06, attack: 0.0005, decay: 0.012, seed: 20261215 }), 1850, 1.4);
+  mixInto(out, impact, 0, 1.3);
+  const clack = biquadBandpass(makeNoiseBurst({ dur: 0.045, attack: 0.0005, decay: 0.009, seed: 20261216 }), 3400, 2.2);
+  mixInto(out, clack, 0.004, 1.0);
+  addLowThump(out, { at: 0, dur: 0.09, fStart: 220, fEnd: 85, curve: 6.5, amp: 0.45, decay: 0.025, attack: 0.001 });
+  const freqs = [620, 1140, 1790, 2520];
+  for (let i = 0; i < len; i++) {
+    const t = i / RATE;
+    const env = Math.min(1, t / 0.0015) * Math.exp(-t / 0.055);
+    let metal = 0;
+    for (let k = 0; k < freqs.length; k++) {
+      metal += Math.sin(2 * Math.PI * freqs[k] * t) * (0.28 / (k + 1));
+    }
+    out[i] += metal * env;
+  }
+  return shapeAndNormalize(biquadLowpass(out, 5600), { peak: 0.74, fadeInSec: 0.001, fadeOutSec: 0.045 });
+}
+
+function makeCritHit(runTrack) {
+  // Плотный удар камня + короткий яркий звонкий отклик меткого выстрела.
+  const len = Math.round(RATE * 0.19);
+  const out = new Float64Array(len);
+  const base = resampleRate(sliceAudio(runTrack, 1.332, 1.400), 0.9);
+  mixInto(out, biquadLowpass(highpass(base, 65), 1100), 0, 1.15);
+  addLowThump(out, { at: 0, dur: 0.08, fStart: 190, fEnd: 80, curve: 5.0, amp: 0.32, decay: 0.022, attack: 0.002 });
+  for (let i = 0; i < len; i++) {
+    const t = i / RATE;
+    const env = Math.min(1, t / 0.002) * Math.exp(-t / 0.048);
+    const ping = Math.sin(2 * Math.PI * 1180 * t) * 0.5 + Math.sin(2 * Math.PI * 1770 * t) * 0.3;
+    out[i] += ping * env * 0.55;
+  }
+  return shapeAndNormalize(biquadLowpass(out, 4800), { peak: 0.62, fadeInSec: 0.002, fadeOutSec: 0.04 });
+}
+
 function encodeWav(samples) {
   const data = Buffer.alloc(samples.length * 2);
   for (let i = 0; i < samples.length; i++) {
@@ -377,11 +428,14 @@ function encodeWav(samples) {
 }
 
 const pigTrack = extractMonoFloat(pigVideo);
+const pigBowTrack = extractMonoFloat(pigBowVideo);
 const runTrack = extractMonoFloat(wolfRunVideo);
 
 const files = {
   "slingshot_stretch.wav": makeSlingshotStretch(pigTrack),
   "slingshot_shoot.wav": makeSlingshotShoot(pigTrack),
+  "bow_draw.wav": makeBowDraw(pigBowTrack),
+  "bow_shoot.wav": makeBowShoot(pigBowTrack),
   "wolf_hit.wav": makeWolfHit(runTrack),
   "hut_hit.wav": makeHutHit(runTrack),
   "cauldron_boil.wav": makeCauldronBoil(cauldronPourVideo),
@@ -389,6 +443,8 @@ const files = {
   "hut_collapse.wav": makeHutCollapse(hutCollapseVideo),
   "upgrade_buy.wav": makeUpgradeBuy(),
   "level_win.wav": makeLevelWin(),
+  "trap_snap.wav": makeTrapSnap(),
+  "crit_hit.wav": makeCritHit(runTrack),
 };
 
 mkdirSync(outDir, { recursive: true });
