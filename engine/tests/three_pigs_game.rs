@@ -162,7 +162,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 197);
+    assert_eq!(image_names.len(), 200);
 
     let cauldron_id = game
         .world
@@ -1238,12 +1238,12 @@ fn coins_awarded_per_killed_wolf_and_displayed_on_plaque_across_levels_and_reset
     };
 
     let ui = read_coin_ui(&game);
-    assert_eq!(ui.plaques, vec![[1520.0, 53.0, 240.0, 96.0]]);
+    assert_eq!(ui.plaques, vec![[1398.0, 53.0, 240.0, 96.0]]);
     assert_eq!(ui.labels.len(), 6);
     assert!(ui.labels.iter().all(|(_, t)| t == "0"));
     for (rect, _) in &ui.labels {
         assert!(
-            rect[0] >= 1595.0 && rect[0] + rect[2] <= 1750.0,
+            rect[0] >= 1473.0 && rect[0] + rect[2] <= 1628.0,
             "подпись монет вышла за правую часть плашки: {rect:?}"
         );
     }
@@ -1415,14 +1415,17 @@ fn pause_button_and_escape_freeze_simulation_and_toggle_icon() {
             screens::process_ui_queue(queue, mouse, game, &screens, state, viewport);
         };
 
-    // 1. В начале игра идёт и видна кнопка паузы (рядом с кнопкой котла)
     let btns = visible_buttons(&game, &screen_state);
-    assert_eq!(btns.len(), 2);
+    assert_eq!(btns.len(), 3);
     let pause_btn = btns
         .iter()
         .find(|(name, _)| name == "pause_btn")
         .expect("кнопка паузы не найдена");
-    assert_eq!(pause_btn.1, [1780.0, 47.0, 108.0, 108.0]);
+    assert_eq!(pause_btn.1, [1658.0, 47.0, 108.0, 108.0]);
+    assert!(
+        btns.iter().any(|(name, _)| name == "settings_btn"),
+        "кнопка настроек не найдена: {btns:?}"
+    );
     assert!(
         btns.iter().any(|(name, _)| name == "cauldron_btn"),
         "кнопка котла не найдена: {btns:?}"
@@ -8230,4 +8233,296 @@ fn hunting_bow_replaces_weapon_unlocks_branch_and_fires_piercing_and_multi_arrow
         solo_arrow_count, 1,
         "по одинокому волку должна вылетать ровно 1 стрела, без лишних дублей"
     );
+}
+
+#[test]
+fn settings_accessible_from_battle_and_upgrades_without_losing_state() {
+    let (mut game, screens, warnings, image_names, _) = load_three_pigs_raw();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let menu_id = screen_id_by_name(&screens, "menu");
+    let game_id = screen_id_by_name(&screens, "game");
+    let game_settings_id = screen_id_by_name(&screens, "game_settings");
+    let upgrades_id = screen_id_by_name(&screens, "upgrades");
+    let upgrades_settings_id = screen_id_by_name(&screens, "upgrades_settings");
+
+    let menu_music = screens.screens[menu_id].music.expect("музыка меню");
+    let game_music = screens.screens[game_id].music.expect("музыка боя");
+    assert_eq!(screens.screens[game_settings_id].music, Some(game_music));
+    assert_eq!(screens.screens[upgrades_settings_id].music, Some(menu_music));
+    assert!(!screens.screens[game_settings_id].world_runs);
+    assert!(!screens.screens[upgrades_settings_id].world_runs);
+
+    let viewport = [1920.0_f32, 1080.0];
+    let mut state = ScreenState::from_config(&screens);
+    let mut runner = Runner::new();
+    let mut queue = UiQueue::new();
+    let mut mouse = MouseState::default();
+
+    let click_at = |x: f32,
+                    y: f32,
+                    queue: &mut UiQueue,
+                    mouse: &mut MouseState,
+                    game: &mut Game,
+                    state: &mut ScreenState| {
+        queue.push_mouse_move(x, y);
+        queue.push_mouse_down();
+        queue.push_mouse_up();
+        screens::process_ui_queue(queue, mouse, game, &screens, state, viewport);
+    };
+
+    let find_image_rect =
+        |img: &str, game: &Game, state: &ScreenState| -> Option<[f32; 4]> {
+            let sid = state.active();
+            let parts = screen_layout(&screens.screens[sid], sid, &game.world, state, viewport);
+            parts.into_iter().find_map(|p| {
+                let Part::Element(placed) = p else {
+                    return None;
+                };
+                let matched = match placed.element {
+                    Element::Panel {
+                        fill: PanelFill::Fixed(Fill::Image { image, .. }),
+                        ..
+                    } => image_names[*image] == img,
+                    Element::Button {
+                        fill: Fill::Image { image, .. },
+                        ..
+                    } => image_names[*image] == img,
+                    Element::Switch {
+                        setting, on, off, ..
+                    } => {
+                        let active_fill = if state.toggle_is_on(*setting) { on } else { off };
+                        matches!(active_fill, Fill::Image { image, .. } if image_names[*image] == img)
+                    }
+                    Element::Slider { track, .. } => {
+                        matches!(track, Some(Fill::Image { image, .. }) if image_names[*image] == img)
+                    }
+                    _ => false,
+                };
+                matched.then_some(placed.rect)
+            })
+        };
+
+    let rects_overlap = |a: [f32; 4], b: [f32; 4]| -> bool {
+        a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1]
+    };
+
+    queue.push_key_down("Enter");
+    queue.push_key_up("Enter");
+    screens::process_ui_queue(&mut queue, &mut mouse, &mut game, &screens, &mut state, viewport);
+    assert_eq!(state.active(), game_id);
+
+    let wave_rect = find_image_rect("wave_plaque", &game, &state).expect("плашка волн");
+    let coin_rect = find_image_rect("coin_plaque", &game, &state).expect("плашка монет");
+    let pause_rect = find_image_rect("pause_btn", &game, &state).expect("кнопка паузы");
+    let settings_rect = find_image_rect("settings_btn", &game, &state).expect("кнопка настроек");
+    assert!(!rects_overlap(wave_rect, coin_rect));
+    assert!(!rects_overlap(coin_rect, pause_rect));
+    assert!(!rects_overlap(pause_rect, settings_rect));
+    assert_eq!(settings_rect, [1780.0, 47.0, 108.0, 108.0]);
+
+    for _ in 0..90 {
+        runner.advance_or_reset(&mut game, 1.0 / 60.0, state.is_live(&screens));
+    }
+
+    let p_hut = prop(&game, "hut");
+    let p_hp = prop(&game, "hp");
+    let p_paused = prop(&game, "paused");
+    let p_run_over = prop(&game, "run_over");
+    let p_show_fangs = prop(&game, "show_fangs");
+    let p_wolf = prop(&game, "wolf");
+    let p_tree_ui = prop(&game, "tree_ui");
+    let p_sel_index = prop(&game, "sel_index");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    let wolf_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_wolf))
+        .expect("волк должен появиться в бою");
+    let wolf_pos_before = game.world.vec2(wolf_id, property::POSITION).unwrap();
+    let hut_hp_before = game.world.number_like(hut_id, p_hp).unwrap();
+    let step_before = game.step_count();
+
+    click_at(
+        settings_rect[0] + settings_rect[2] * 0.5,
+        settings_rect[1] + settings_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), game_settings_id);
+    assert!(!state.is_live(&screens));
+    assert!(find_image_rect("title_bg", &game, &state).is_none());
+    assert!(find_image_rect("settings_panel", &game, &state).is_some());
+    assert!(find_image_rect("settings_continue_btn", &game, &state).is_some());
+
+    screens::write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(game.sound_window().music(), Some(game_music));
+
+    for _ in 0..120 {
+        runner.advance_or_reset(&mut game, 1.0 / 60.0, state.is_live(&screens));
+    }
+    assert_eq!(game.step_count(), step_before);
+    assert_eq!(
+        game.world.vec2(wolf_id, property::POSITION).unwrap(),
+        wolf_pos_before
+    );
+
+    let sliders: Vec<[f32; 4]> = screen_layout(
+        &screens.screens[state.active()],
+        state.active(),
+        &game.world,
+        &state,
+        viewport,
+    )
+    .into_iter()
+    .filter_map(|p| {
+        let Part::Element(placed) = p else {
+            return None;
+        };
+        matches!(placed.element, Element::Slider { .. }).then_some(placed.rect)
+    })
+    .collect();
+    assert_eq!(sliders.len(), 2);
+
+    click_at(
+        sliders[0][0] + sliders[0][2] * 0.5,
+        sliders[0][1] + sliders[0][3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    click_at(
+        sliders[1][0] + 1.0,
+        sliders[1][1] + sliders[1][3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.volume(engine::core::settings::Volume::Music), 50);
+    assert_eq!(state.volume(engine::core::settings::Volume::Sound), 0);
+
+    screens::write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(game.sound_window().music_volume(), 50);
+    assert_eq!(game.sound_window().sound_volume(), 0);
+
+    let cont_rect =
+        find_image_rect("settings_continue_btn", &game, &state).expect("кнопка ПРОДОЛЖИТЬ");
+    click_at(
+        cont_rect[0] + cont_rect[2] * 0.5,
+        cont_rect[1] + cont_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), game_id);
+    assert!(state.is_live(&screens));
+    assert_eq!(game.world.number_like(hut_id, p_hp), Some(hut_hp_before));
+    assert!(!game.world.flag(hut_id, p_run_over));
+
+    for _ in 0..30 {
+        runner.advance_or_reset(&mut game, 1.0 / 60.0, state.is_live(&screens));
+    }
+    assert!(game.step_count() > step_before);
+
+    click_at(
+        settings_rect[0] + settings_rect[2] * 0.5,
+        settings_rect[1] + settings_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), game_settings_id);
+    queue.push_key_down("Escape");
+    queue.push_key_up("Escape");
+    screens::process_ui_queue(&mut queue, &mut mouse, &mut game, &screens, &mut state, viewport);
+    assert_eq!(state.active(), game_id);
+
+    click_at(
+        pause_rect[0] + pause_rect[2] * 0.5,
+        pause_rect[1] + pause_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert!(game.world.flag(hut_id, p_paused));
+    click_at(
+        settings_rect[0] + settings_rect[2] * 0.5,
+        settings_rect[1] + settings_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), game_settings_id);
+    queue.push_key_down("Escape");
+    queue.push_key_up("Escape");
+    screens::process_ui_queue(&mut queue, &mut mouse, &mut game, &screens, &mut state, viewport);
+    assert_eq!(state.active(), game_id);
+    assert!(game.world.flag(hut_id, p_paused));
+    assert!(game.time_is_stopped());
+
+    game.world.set_flag(hut_id, p_run_over, true);
+    assert!(find_image_rect("settings_btn", &game, &state).is_none());
+
+    screens::apply_command(
+        screens::ButtonCommand::ShowScreen(upgrades_id),
+        &mut game,
+        &screens,
+        &mut state,
+    );
+    assert_eq!(state.active(), upgrades_id);
+    let upg_settings_rect =
+        find_image_rect("settings_btn", &game, &state).expect("кнопка настроек в улучшениях");
+    let upg_coin_no_fang = find_image_rect("coin_plaque", &game, &state).expect("монеты без клыков");
+    assert!(!rects_overlap(upg_coin_no_fang, upg_settings_rect));
+
+    game.world.set_flag(hut_id, p_show_fangs, true);
+    let upg_coin_fang = find_image_rect("coin_plaque", &game, &state).expect("монеты с клыками");
+    let upg_fang_rect = find_image_rect("tree_fang_plaque", &game, &state).expect("плашка клыков");
+    assert!(!rects_overlap(upg_coin_fang, upg_fang_rect));
+    assert!(!rects_overlap(upg_fang_rect, upg_settings_rect));
+
+    let ui_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_tree_ui))
+        .expect("tree_ui");
+    game.world.set_number(ui_id, p_sel_index, 1.0);
+
+    click_at(
+        upg_settings_rect[0] + upg_settings_rect[2] * 0.5,
+        upg_settings_rect[1] + upg_settings_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), upgrades_settings_id);
+    assert!(find_image_rect("tree_workbench_bg", &game, &state).is_some());
+    assert!(find_image_rect("settings_panel", &game, &state).is_some());
+    assert_eq!(state.volume(engine::core::settings::Volume::Music), 50);
+
+    let back_rect = find_image_rect("menu_back_btn", &game, &state).expect("кнопка НАЗАД");
+    click_at(
+        back_rect[0] + back_rect[2] * 0.5,
+        back_rect[1] + back_rect[3] * 0.5,
+        &mut queue,
+        &mut mouse,
+        &mut game,
+        &mut state,
+    );
+    assert_eq!(state.active(), upgrades_id);
+    assert_eq!(game.world.number_like(ui_id, p_sel_index), Some(1.0));
 }

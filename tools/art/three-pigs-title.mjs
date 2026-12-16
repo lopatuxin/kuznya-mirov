@@ -1,4 +1,5 @@
-// Графика начального экрана и окна настроек «Трёх поросят» (вариант 4 — герб с чугунком).
+// Графика начального экрана «Трёх поросят» (вариант 4 — герб с чугунком).
+// Окно настроек, ползунки, переключатели и кнопки НАЗАД/ПРОДОЛЖИТЬ собирает tools/art/three-pigs-settings.mjs.
 // Собирает готовые PNG 1:1 под ui_reference 1920×1080 в games/three-pigs/images/ui/.
 // Запуск из корня репозитория: node tools/art/three-pigs-title.mjs
 
@@ -453,60 +454,7 @@ await renderPlayBtn("menu_play_btn.png", { brightness: 1, shiftY: 0 });
 await renderPlayBtn("menu_play_btn_hover.png", { brightness: 1.11, shiftY: -1 });
 await renderPlayBtn("menu_play_btn_pressed.png", { brightness: 0.87, shiftY: 3 });
 
-// 4. Кнопка «НАЗАД» для окна настроек (340×94 — обычная / наведение / нажатие)
-async function renderBackBtn(fileName, { brightness = 1, shiftY = 0, id = "bb" }) {
-  const w = 340;
-  const h = 94;
-  await renderChrome(
-    fileName,
-    w,
-    h,
-    wrapHtml(
-      w,
-      h,
-      `
-      ${woodPlaqueSvg({ w, h, r: 22, variant: "wood", ironCorners: true, id, brightness })}
-      <div style="position:absolute;inset:0;">
-        ${cartoonTextSvg({ text: "НАЗАД", w, h, fontSize: 40, y: Math.round(h * 0.66) + shiftY, fillTop: "#fff9eb", fillBot: "#f5d593", strokeW: 11, id: id + "_t", letterSpacing: 2 })}
-      </div>
-      `,
-    ),
-    join(OUT, fileName),
-  );
-}
-
-await renderBackBtn("menu_back_btn.png", { brightness: 1, shiftY: 0, id: "bb_norm" });
-await renderBackBtn("menu_back_btn_hover.png", { brightness: 1.12, shiftY: -1, id: "bb_hov" });
-await renderBackBtn("menu_back_btn_pressed.png", { brightness: 0.87, shiftY: 3, id: "bb_prs" });
-
-// 5. Деревянная доска настроек (860×580, прозрачный PNG)
-await renderChrome(
-  "settings_panel",
-  860,
-  580,
-  wrapHtml(
-    860,
-    580,
-    `
-    ${woodPlaqueSvg({ w: 860, h: 580, r: 34, variant: "darkWood", ironCorners: true, id: "set_panel" })}
-    <!-- Врезной заголовок -->
-    <svg width="780" height="106" viewBox="0 0 780 106" style="position:absolute;left:40px;top:36px;">
-      <rect x="3" y="3" width="774" height="100" rx="20" fill="#2c190e" fill-opacity="0.72" stroke="#1b120e" stroke-width="5"/>
-      <rect x="10" y="10" width="760" height="86" rx="14" fill="none" stroke="#c8894c" stroke-opacity="0.28" stroke-width="3"/>
-    </svg>
-    <div style="position:absolute;left:40px;top:36px;width:780px;height:106px;">
-      ${cartoonTextSvg({ text: "НАСТРОЙКИ", w: 780, h: 106, fontSize: 56, y: 74, fillTop: "#fffef5", fillBot: "#ffd45c", strokeW: 13, id: "set_hdr", letterSpacing: 3 })}
-    </div>
-    <!-- Кованый разделитель -->
-    <svg width="780" height="22" viewBox="0 0 780 22" style="position:absolute;left:40px;top:162px;">
-      <rect x="2" y="4" width="776" height="14" rx="7" fill="#464d59" stroke="#1b120e" stroke-width="4"/>
-      <circle cx="24" cy="11" r="4.5" fill="#8b94a3" stroke="#1b120e" stroke-width="2.5"/>
-      <circle cx="756" cy="11" r="4.5" fill="#8b94a3" stroke="#1b120e" stroke-width="2.5"/>
-    </svg>
-    `,
-  ),
-  join(OUT, "settings_panel.png"),
-);
+// 4–5. Окно настроек и кнопки НАЗАД/ПРОДОЛЖИТЬ собирает tools/art/three-pigs-settings.mjs.
 
 // 6. Круглые кованые кнопки звука (вкл / выкл) и настроек (обычная / наведение / нажатие) через sharp 8×
 function roundIconSvg(kind, { topColor = "#fff8e8", botColor = "#ffe394", shiftY = 0 }) {
@@ -593,128 +541,5 @@ await buildRoundBtn("settings", { brightness: 1, topColor: "#f7ebd2", botColor: 
 await buildRoundBtn("settings", { brightness: 1.12, topColor: "#fff8e6", botColor: "#f5dfb0" }, "settings_btn_hover.png");
 await buildRoundBtn("settings", { brightness: 0.88, topColor: "#e6d2a4", botColor: "#d4b882", shiftY: 2.0 }, "settings_btn_pressed.png");
 
-// 7. Ползунок громкости и переключатель «Во весь экран» для окна настроек (sharp 8×)
-async function svgToPng(svg, w, h, outFile) {
-  await sharp(Buffer.from(svg))
-    .resize(w, h, { kernel: "lanczos3" })
-    .png()
-    .toFile(join(OUT, outFile));
-}
-
-const SLIDER_W = 360;
-const SLIDER_H = 34;
-
-await svgToPng(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDER_W * SS}" height="${SLIDER_H * SS}">
-    <defs>
-      <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#606875"/>
-        <stop offset="0.5" stop-color="#3f4550"/>
-        <stop offset="1" stop-color="#272b33"/>
-      </linearGradient>
-      <linearGradient id="trough" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#19100b"/>
-        <stop offset="0.55" stop-color="#2d1e15"/>
-        <stop offset="1" stop-color="#3a281d"/>
-      </linearGradient>
-    </defs>
-    <rect x="${2 * SS}" y="${2 * SS}" width="${(SLIDER_W - 4) * SS}" height="${(SLIDER_H - 4) * SS}" rx="${(SLIDER_H - 4) * 0.5 * SS}" fill="url(#rim)" stroke="#1b120e" stroke-width="${3.2 * SS}"/>
-    <rect x="${6.5 * SS}" y="${6.5 * SS}" width="${(SLIDER_W - 13) * SS}" height="${(SLIDER_H - 13) * SS}" rx="${(SLIDER_H - 13) * 0.5 * SS}" fill="url(#trough)" stroke="#1b120e" stroke-width="${1.8 * SS}"/>
-  </svg>`,
-  SLIDER_W,
-  SLIDER_H,
-  "settings_slider_back.png",
-);
-
-await svgToPng(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDER_W * SS}" height="${SLIDER_H * SS}">
-    <defs>
-      <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#7ce04a"/>
-        <stop offset="0.62" stop-color="#4cb42a"/>
-        <stop offset="1" stop-color="#318519"/>
-      </linearGradient>
-      <clipPath id="fc">
-        <rect x="${6.5 * SS}" y="${6.5 * SS}" width="${(SLIDER_W - 13) * SS}" height="${(SLIDER_H - 13) * SS}" rx="${(SLIDER_H - 13) * 0.5 * SS}"/>
-      </clipPath>
-    </defs>
-    <g clip-path="url(#fc)">
-      <rect x="${6.5 * SS}" y="${6.5 * SS}" width="${(SLIDER_W - 13) * SS}" height="${(SLIDER_H - 13) * SS}" fill="url(#fill)"/>
-      <rect x="${6.5 * SS}" y="${8.5 * SS}" width="${(SLIDER_W - 13) * SS}" height="${4.5 * SS}" fill="#c6ff92" fill-opacity="0.52"/>
-    </g>
-  </svg>`,
-  SLIDER_W,
-  SLIDER_H,
-  "settings_slider_fill.png",
-);
-
-const KNOB = 52;
-await svgToPng(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${KNOB * SS}" height="${KNOB * SS}">
-    <defs>
-      <linearGradient id="krim" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#778090"/>
-        <stop offset="0.5" stop-color="#49505c"/>
-        <stop offset="1" stop-color="#2a2e36"/>
-      </linearGradient>
-      <radialGradient id="kgold" cx="42%" cy="32%" r="60%">
-        <stop offset="0" stop-color="#fff4b0"/>
-        <stop offset="0.55" stop-color="#f2ba36"/>
-        <stop offset="1" stop-color="#b87314"/>
-      </radialGradient>
-    </defs>
-    <circle cx="${26 * SS}" cy="${26 * SS}" r="${23 * SS}" fill="url(#krim)" stroke="#1b120e" stroke-width="${3.6 * SS}"/>
-    <circle cx="${26 * SS}" cy="${26 * SS}" r="${14.5 * SS}" fill="url(#kgold)" stroke="#1b120e" stroke-width="${3.0 * SS}"/>
-    <circle cx="${21.5 * SS}" cy="${20.5 * SS}" r="${3.6 * SS}" fill="#ffffff" fill-opacity="0.55"/>
-  </svg>`,
-  KNOB,
-  KNOB,
-  "settings_slider_knob.png",
-);
-
-const SW = 64;
-await svgToPng(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${SW * SS}" height="${SW * SS}">
-    <defs>
-      <linearGradient id="srim" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#666f7d"/>
-        <stop offset="1" stop-color="#2e333c"/>
-      </linearGradient>
-      <linearGradient id="sgreen" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#7be049"/>
-        <stop offset="0.65" stop-color="#4ab329"/>
-        <stop offset="1" stop-color="#2e7f17"/>
-      </linearGradient>
-    </defs>
-    <rect x="${3 * SS}" y="${3 * SS}" width="${58 * SS}" height="${58 * SS}" rx="${14 * SS}" fill="url(#srim)" stroke="#1b120e" stroke-width="${4 * SS}"/>
-    <rect x="${9 * SS}" y="${9 * SS}" width="${46 * SS}" height="${46 * SS}" rx="${9 * SS}" fill="url(#sgreen)" stroke="#1b120e" stroke-width="${3 * SS}"/>
-    <path d="M ${18 * SS} ${33 * SS} L ${28 * SS} ${43 * SS} L ${47 * SS} ${22 * SS}" fill="none" stroke="#1b120e" stroke-width="${10 * SS}" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M ${18 * SS} ${33 * SS} L ${28 * SS} ${43 * SS} L ${47 * SS} ${22 * SS}" fill="none" stroke="#fff9e8" stroke-width="${5.5 * SS}" stroke-linecap="round" stroke-linejoin="round"/>
-  </svg>`,
-  SW,
-  SW,
-  "settings_switch_on.png",
-);
-
-await svgToPng(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${SW * SS}" height="${SW * SS}">
-    <defs>
-      <linearGradient id="srim2" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#666f7d"/>
-        <stop offset="1" stop-color="#2e333c"/>
-      </linearGradient>
-      <linearGradient id="sdark" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#1b110c"/>
-        <stop offset="1" stop-color="#352319"/>
-      </linearGradient>
-    </defs>
-    <rect x="${3 * SS}" y="${3 * SS}" width="${58 * SS}" height="${58 * SS}" rx="${14 * SS}" fill="url(#srim2)" stroke="#1b120e" stroke-width="${4 * SS}"/>
-    <rect x="${9 * SS}" y="${9 * SS}" width="${46 * SS}" height="${46 * SS}" rx="${9 * SS}" fill="url(#sdark)" stroke="#1b120e" stroke-width="${3 * SS}"/>
-  </svg>`,
-  SW,
-  SW,
-  "settings_switch_off.png",
-);
-
 rmSync(workDir, { recursive: true, force: true });
-console.log("Title & settings UI assets built in", OUT);
+console.log("Title UI assets built in", OUT);
