@@ -13,6 +13,7 @@
     { "kind": "check", "for": { "has": ["bonus_popup"] }, "do": [["run", "tick_bonus_popup"]] },
     { "kind": "check", "for": { "has": ["crit_popup"] }, "do": [["run", "tick_crit_popup"]] },
     { "kind": "check", "for": { "has": ["stakes"] }, "do": [["run", "tick_stakes"]] },
-    { "kind": "check", "for": { "has": ["bear_trap"] }, "do": [["run", "tick_bear_trap"]] }
+    { "kind": "check", "for": { "has": ["bear_trap"] }, "do": [["run", "tick_bear_trap"]] },
+    { "kind": "check", "for": { "has": ["wall_fire"] }, "do": [["run", "tick_wall_fire"]] }
   ]
 }

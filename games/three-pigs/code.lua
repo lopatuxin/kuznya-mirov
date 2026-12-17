@@ -14,6 +14,37 @@ local BRUTE_ATTACK_FPS = 12
 local BRUTE_DEATH_FRAMES = 16
 local BRUTE_DEATH_FPS = 15
 local BRUTE_STRIKE_FRAME = 4
+local TIER2 = {
+  torch_run_frames = 12,
+  torch_run_fps = 13,
+  torch_attack_frames = 20,
+  torch_attack_fps = 18,
+  torch_death_frames = 16,
+  torch_death_fps = 18,
+  torch_strike_frame = 12,
+  torch_hp_mult = 1.25,
+  rammer_run_frames = 14,
+  rammer_run_fps = 12,
+  rammer_attack_frames = 16,
+  rammer_attack_fps = 12,
+  rammer_death_frames = 16,
+  rammer_death_fps = 15,
+  rammer_strike_frame = 9,
+  rammer_armor_mult = 0.65,
+  rammer_first_hit_mult = 1.5,
+  rammer_stakes_stun_sec = 3.0,
+  wall_fire_frames = 12,
+  wall_fire_fps = 14,
+  wall_fire_dur = 4.0,
+  wall_fire_tick = 0.5,
+  wall_fire_tick_dmg = 2,
+  layer_wall_fire = 43,
+  wall_fire_spots = {
+    { x = 11.25, y = 8.05, w = 0.86, h = 1.00, phase = 0 },
+    { x = 12.18, y = 7.62, w = 0.96, h = 1.12, phase = 4 },
+    { x = 13.12, y = 7.28, w = 0.82, h = 0.96, phase = 8 },
+  },
+}
 local BOSS_WALK_FRAMES = 14
 local BOSS_WALK_FPS = 11
 local BOSS_INHALE_FRAMES = 14
@@ -571,10 +602,95 @@ local function set_hut_parts_visible(visible)
   end
 end
 
+function TIER2.wolf_run_spec(wolf)
+  if wolf.wolf_rammer then
+    return TIER2.rammer_run_frames, TIER2.rammer_run_fps, "wolf_rammer_run"
+  elseif wolf.wolf_torch then
+    return TIER2.torch_run_frames, TIER2.torch_run_fps, "wolf_torch_run"
+  elseif wolf.wolf_brute then
+    return BRUTE_RUN_FRAMES, BRUTE_RUN_FPS, "brute_run"
+  end
+  return WOLF_RUN_FRAMES, WOLF_RUN_FPS, "wolf_run"
+end
+
+function TIER2.wolf_attack_spec(wolf)
+  if wolf.wolf_rammer then
+    return TIER2.rammer_attack_frames, TIER2.rammer_attack_fps, TIER2.rammer_strike_frame, "wolf_rammer_attack"
+  elseif wolf.wolf_torch then
+    return TIER2.torch_attack_frames, TIER2.torch_attack_fps, TIER2.torch_strike_frame, "wolf_torch_attack"
+  elseif wolf.wolf_brute then
+    return BRUTE_ATTACK_FRAMES, BRUTE_ATTACK_FPS, BRUTE_STRIKE_FRAME, "brute_attack"
+  end
+  return WOLF_ATTACK_FRAMES, WOLF_ATTACK_FPS, WOLF_STRIKE_FRAME, "wolf_attack"
+end
+
+function TIER2.wolf_death_spec(wolf)
+  if wolf.wolf_boss then
+    return BOSS_DEATH_FRAMES, BOSS_DEATH_FPS, "boss_death"
+  elseif wolf.wolf_rammer then
+    return TIER2.rammer_death_frames, TIER2.rammer_death_fps, "wolf_rammer_death"
+  elseif wolf.wolf_torch then
+    return TIER2.torch_death_frames, TIER2.torch_death_fps, "wolf_torch_death"
+  elseif wolf.wolf_brute then
+    return BRUTE_DEATH_FRAMES, BRUTE_DEATH_FPS, "brute_death"
+  end
+  return WOLF_DEATH_FRAMES, WOLF_DEATH_FPS, "wolf_death"
+end
+
+function TIER2.armor_damage_mult(wolf, bypass_armor)
+  if wolf ~= nil and wolf.wolf_rammer and not bypass_armor then
+    return TIER2.rammer_armor_mult
+  end
+  return 1.0
+end
+
+function TIER2.clear_wall_fires()
+  local fires = find({ has = { "wall_fire" } })
+  for i = 1, #fires do
+    delete(fires[i])
+  end
+end
+
+function TIER2.ensure_wall_fires()
+  local existing = find({ has = { "wall_fire" } })
+  if #existing > 0 then
+    return
+  end
+  for i = 1, #TIER2.wall_fire_spots do
+    local s = TIER2.wall_fire_spots[i]
+    create({
+      name = "огонь_стены",
+      position = { s.x - s.w / 2, s.y - s.h / 2 },
+      size = { s.w, s.h },
+      image = "wall_fire",
+      opacity = 1,
+      layer = TIER2.layer_wall_fire,
+      wall_fire = true,
+      anim_time = s.phase,
+      anim_frame = s.phase % TIER2.wall_fire_frames,
+    })
+  end
+end
+
+function TIER2.ignite_hut_wall(hut)
+  if hut == nil or hut.hut_collapsing or hut.run_over then
+    return
+  end
+  if (hut.fire_timer or 0) <= 0 then
+    hut.fire_tick = 0
+  end
+  hut.fire_timer = TIER2.wall_fire_dur
+  TIER2.ensure_wall_fires()
+end
+
 local function start_hut_collapse(hut)
   if hut == nil or hut.hut_collapsing then
     return
   end
+  hut.fire_timer = 0
+  hut.fire_tick = 0
+  hut.stakes_stun_timer = 0
+  TIER2.clear_wall_fires()
   hut.hut_collapsing = true
   hut.collapse_time = 0
   hut.anim_frame = 0
@@ -643,7 +759,8 @@ local function kill_wolf(wolf)
   wolf.trap_hold_timer = 0
   wolf.wolf_dying = true
   wolf.boss_state = ""
-  wolf.image = wolf.wolf_boss and "boss_death" or (wolf.wolf_brute and "brute_death" or "wolf_death")
+  local _, _, death_img = TIER2.wolf_death_spec(wolf)
+  wolf.image = death_img
   wolf.anim_frame = 0
   wolf.anim_time = 0
   wolf.hit_flash = 0
@@ -653,6 +770,15 @@ end
 
 local function incoming_damage_by_wolf()
   local stones = find({ has = { "stone" } })
+  local wolves = find({ has = { "wolf" } })
+  local rammer_by_id = {}
+  for i = 1, #wolves do
+    local w = wolves[i]
+    if w.wolf_rammer then
+      rammer_by_id[math.floor((w.wolf_id or 0) + 0.5)] = true
+    end
+  end
+  local has_pierce = upg("p1_7_pierce") > 0
   local dmg = {}
   local stone_dmg = effective_stone_damage()
   for i = 1, #stones do
@@ -661,6 +787,10 @@ local function incoming_damage_by_wolf()
     if wid ~= nil and wid > 0 then
       local key = math.floor(wid + 0.5)
       local d = (s.damage ~= nil and s.damage > 0) and s.damage or stone_dmg
+      local bypass = (s.is_crit == true) or (s.is_arrow == true and has_pierce)
+      if rammer_by_id[key] and not bypass then
+        d = d * TIER2.rammer_armor_mult
+      end
       dmg[key] = (dmg[key] or 0) + d
     end
   end
@@ -788,6 +918,7 @@ local function clear_battlefield()
     "splinter",
     "steam_puff",
     "water_drop",
+    "wall_fire",
     "bonus_popup",
     "crit_popup",
   }
@@ -868,10 +999,20 @@ local function spawn_wolf(hut, is_brute)
   local id = hut.next_id
   hut.next_id = id + 1
   local brute = is_brute == true
+  local lvl = math.max(1, math.floor((hut.level or 1) + 0.5))
+  local is_rammer = brute and lvl >= 2
+  local is_torch = (not brute) and lvl >= 2
   local base_hp = wave_wolf_hp(hut.level, hut.wave)
   local base_dmg = wave_wolf_damage(hut.level, hut.wave)
   local base_reward = wave_wolf_reward(hut.level)
-  local max_hp = brute and math.floor(base_hp * 3.0 + 0.5) or base_hp
+  local max_hp
+  if brute then
+    max_hp = math.floor(base_hp * 3.0 + 0.5)
+  elseif is_torch then
+    max_hp = math.floor(base_hp * TIER2.torch_hp_mult + 0.5)
+  else
+    max_hp = base_hp
+  end
   local damage = brute and math.floor(base_dmg * 1.6 + 0.5) or base_dmg
   local reward = brute and (base_reward * 3 + upg("e3_generous_boss") * 5) or base_reward
 
@@ -884,18 +1025,24 @@ local function spawn_wolf(hut, is_brute)
   local target_x = wall_x + (brute and 0.65 or 0.40) + depth * 0.75
   local target_y = wall_y - 0.66 + depth * 0.65
   local spd = wave_wolf_speed(hut.level, hut.wave) * (brute and 0.62 or 1.0)
-  local run_frames = brute and BRUTE_RUN_FRAMES or WOLF_RUN_FRAMES
-  local run_fps = brute and BRUTE_RUN_FPS or WOLF_RUN_FPS
+  local run_frames = is_rammer and TIER2.rammer_run_frames or (is_torch and TIER2.torch_run_frames or (brute and BRUTE_RUN_FRAMES or WOLF_RUN_FRAMES))
+  local run_fps = is_rammer and TIER2.rammer_run_fps or (is_torch and TIER2.torch_run_fps or (brute and BRUTE_RUN_FPS or WOLF_RUN_FPS))
+  local run_img = is_rammer and "wolf_rammer_run" or (is_torch and "wolf_torch_run" or (brute and "brute_run" or "wolf_run"))
+  local wolf_name = is_rammer and "волк_таран" or (is_torch and "волк_поджигатель" or (brute and "большой_волк" or "волк"))
   local phase = math.random() * (run_frames / run_fps)
 
   create({
-    name = brute and "большой_волк" or "волк",
+    name = wolf_name,
     position = { start_x, start_y },
     size = { 1.3, 0.8 },
-    image = brute and "brute_run" or "wolf_run",
+    image = run_img,
     layer = LAYER_WOLF,
     wolf = true,
     wolf_brute = brute,
+    wolf_torch = is_torch,
+    wolf_rammer = is_rammer,
+    torch_doused = false,
+    ram_charged = is_rammer,
     wolf_id = id,
     hp = max_hp,
     max_hp = max_hp,
@@ -1181,6 +1328,10 @@ local function finish_level_victory(hut)
   hut.run_won = true
   hut.run_lost = false
   hut.run_fang_won = got_fang
+  hut.fire_timer = 0
+  hut.fire_tick = 0
+  hut.stakes_stun_timer = 0
+  TIER2.clear_wall_fires()
   hut.paused = false
   hut.time_scale = 1
   hut.defeat_anim_time = 0
@@ -1590,6 +1741,9 @@ function restart_run()
   hut.collapse_time = 0
   hut.defeat_anim_time = 0
   hut.regen_accum = 0
+  hut.fire_timer = 0
+  hut.fire_tick = 0
+  hut.stakes_stun_timer = 0
   hut.run_coins = 0
   hut.run_wolves = 0
   hut.display_run_coins = 0
@@ -1647,6 +1801,34 @@ function tick_hut(hut)
   if hut.hp <= 0 then
     start_hut_collapse(hut)
     return
+  end
+
+  if (hut.stakes_stun_timer or 0) > 0 then
+    hut.stakes_stun_timer = math.max(0, hut.stakes_stun_timer - DT)
+  end
+
+  if (hut.fire_timer or 0) > 0 then
+    if hut.wave_pause > 0 then
+      hut.fire_timer = 0
+      hut.fire_tick = 0
+      TIER2.clear_wall_fires()
+    else
+      hut.fire_timer = math.max(0, hut.fire_timer - DT)
+      hut.fire_tick = (hut.fire_tick or 0) + DT
+      if hut.fire_tick >= TIER2.wall_fire_tick then
+        hut.fire_tick = hut.fire_tick - TIER2.wall_fire_tick
+        hut.hp = math.max(0, hut.hp - TIER2.wall_fire_tick_dmg)
+        sync_hut_hp_band(hut)
+        if hut.hp <= 0 then
+          start_hut_collapse(hut)
+          return
+        end
+      end
+      if hut.fire_timer <= 0 then
+        hut.fire_tick = 0
+        TIER2.clear_wall_fires()
+      end
+    end
   end
 
   local battle_regen = upg("h6_battle_repair")
@@ -1878,13 +2060,8 @@ function tick_wolf(wolf)
     return
   end
 
-  local brute = wolf.wolf_brute == true
-  local run_frames = brute and BRUTE_RUN_FRAMES or WOLF_RUN_FRAMES
-  local run_fps = brute and BRUTE_RUN_FPS or WOLF_RUN_FPS
-  local attack_frames = brute and BRUTE_ATTACK_FRAMES or WOLF_ATTACK_FRAMES
-  local attack_fps = brute and BRUTE_ATTACK_FPS or WOLF_ATTACK_FPS
-  local strike_frame = brute and BRUTE_STRIKE_FRAME or WOLF_STRIKE_FRAME
-  local attack_img = brute and "brute_attack" or "wolf_attack"
+  local run_frames, run_fps = TIER2.wolf_run_spec(wolf)
+  local attack_frames, attack_fps, strike_frame, attack_img = TIER2.wolf_attack_spec(wolf)
   if hut ~= nil and hut.hut_collapsing then
     if wolf.hit_flash > 0 then
       wolf.hit_flash = 0
@@ -1970,8 +2147,30 @@ function tick_wolf(wolf)
       wolf.strike_done = 1
       if hut ~= nil and not hut.hut_collapsing then
         local wolf_dmg = (wolf.damage ~= nil and wolf.damage > 0) and wolf.damage or WOLF_BASE_DAMAGE
+        local first_ram = wolf.wolf_rammer and wolf.ram_charged == true
+        if first_ram then
+          wolf.ram_charged = false
+          wolf_dmg = math.floor(wolf_dmg * TIER2.rammer_first_hit_mult + 0.5)
+          hut.stakes_stun_timer = math.max(hut.stakes_stun_timer or 0, TIER2.rammer_stakes_stun_sec)
+          local trap = find_bear_trap()
+          if trap ~= nil and upg("t2_trap") > 0 and (trap.trap_state or "open") == "open" and (trap.trap_hold_wolf_id or 0) == 0 then
+            trap.trap_armed = false
+            trap.trap_state = "closing"
+            trap.trap_bite_done = 1
+            trap.trap_hold_wolf_id = 0
+            trap.anim_time = 0
+            trap.anim_frame = 1
+            play_sound("trap_snap")
+          end
+        end
         hut.hp = math.max(0, hut.hp - wolf_dmg)
         spawn_splinters(wolf)
+        if first_ram then
+          spawn_splinters(wolf)
+        end
+        if wolf.wolf_torch and not wolf.torch_doused and hut.hp > 0 then
+          TIER2.ignite_hut_wall(hut)
+        end
         sync_hut_hp_band(hut)
         play_sound("hut_hit")
         local spikes = upg("h4_door_spikes")
@@ -1992,8 +2191,7 @@ function tick_wolf(wolf)
 end
 
 function tick_wolf_dying(wolf)
-  local death_frames = wolf.wolf_boss and BOSS_DEATH_FRAMES or (wolf.wolf_brute and BRUTE_DEATH_FRAMES or WOLF_DEATH_FRAMES)
-  local death_fps = wolf.wolf_boss and BOSS_DEATH_FPS or (wolf.wolf_brute and BRUTE_DEATH_FPS or WOLF_DEATH_FPS)
+  local death_frames, death_fps = TIER2.wolf_death_spec(wolf)
   wolf.anim_time = wolf.anim_time + DT
   local frame = math.floor(wolf.anim_time * death_fps)
   if frame >= death_frames - 1 then
@@ -2026,7 +2224,7 @@ function tick_wolf_shadow(shadow)
   local oy0 = boss and 0.48 or 0.45
   local oy1 = boss and 0.48 or 0.46
   local op0 = boss and 0.68 or 0.65
-  local death_frames = boss and BOSS_DEATH_FRAMES or (brute and BRUTE_DEATH_FRAMES or WOLF_DEATH_FRAMES)
+  local death_frames = TIER2.wolf_death_spec(owner)
   if owner.wolf_dying then
     local t = math.min(1, math.max(0, owner.anim_frame / (death_frames - 1)))
     shadow.size.x = w0 + (w1 - w0) * t
@@ -2382,7 +2580,9 @@ function tick_stone(st)
     local hut = find_hut()
     local collapsing = hut ~= nil and (hut.hut_collapsing or hut.run_over)
     if not collapsing and target ~= nil and target.hp > 0 then
-      local dmg = (st.damage ~= nil and st.damage > 0) and st.damage or (st.is_arrow and DEFENSE.weapon_damage() or effective_stone_damage())
+      local raw_dmg = (st.damage ~= nil and st.damage > 0) and st.damage or (st.is_arrow and DEFENSE.weapon_damage() or effective_stone_damage())
+      local bypass_armor = (st.is_crit == true) or (st.is_arrow == true and upg("p1_7_pierce") > 0)
+      local dmg = raw_dmg * TIER2.armor_damage_mult(target, bypass_armor)
       target.hp = target.hp - dmg
       target.show_bar = true
       if st.is_crit then
@@ -2531,6 +2731,15 @@ end
 
 local function apply_cauldron_hit(cauldron)
   local hut = find_hut()
+  if hut ~= nil and (hut.fire_timer or 0) > 0 then
+    hut.fire_timer = 0
+    hut.fire_tick = 0
+    TIER2.clear_wall_fires()
+    for i = 1, #TIER2.wall_fire_spots do
+      local s = TIER2.wall_fire_spots[i]
+      spawn_steam_puff(s.x, s.y - 0.15, 0.92, 1.55, 0.85, 0.90)
+    end
+  end
   local wolves = find({ has = { "wolf" } })
   local hit_wolves = {}
   local base_sum = 0
@@ -2567,6 +2776,10 @@ local function apply_cauldron_hit(cauldron)
     w.show_bar = true
     w.hit_flash = 0.22
     spawn_steam_puff(w.position.x + 0.6, w.position.y - 0.5, 0.85, 1.35, 0.78, 0.85)
+    if w.wolf_torch and not w.torch_doused then
+      w.torch_doused = true
+      spawn_steam_puff(w.position.x - 0.15, w.position.y - 1.35, 0.72, 1.45, 0.75, 0.90)
+    end
     if boss_interrupt then
       spawn_steam_puff(w.position.x + 0.6, w.position.y - 1.9, 1.15, 1.65, 0.92, 0.95)
     end
@@ -2899,6 +3112,20 @@ function tick_crit_popup(p)
   p.vy = p.vy * 0.92
 end
 
+function tick_wall_fire(f)
+  local hut = find_hut()
+  if hut == nil or hut.hut_collapsing or hut.run_over or (hut.fire_timer or 0) <= 0 then
+    delete(f)
+    return
+  end
+  advance_loop_anim(f, TIER2.wall_fire_frames, TIER2.wall_fire_fps)
+  if hut.fire_timer < 0.45 then
+    f.opacity = math.max(0.15, hut.fire_timer / 0.45)
+  elseif f.opacity ~= 1 then
+    f.opacity = 1
+  end
+end
+
 function tick_stakes(stakes)
   local hut = find_hut()
   if hut == nil or hut.hut_collapsing or hut.run_over then
@@ -2915,6 +3142,12 @@ function tick_stakes(stakes)
   if stakes.image ~= img then
     stakes.image = img
   end
+  if (hut.stakes_stun_timer or 0) > 0 then
+    if stakes.opacity ~= 0.42 then
+      stakes.opacity = 0.42
+    end
+    return
+  end
   if stakes.opacity ~= 1 then
     stakes.opacity = 1
   end
@@ -2929,7 +3162,7 @@ function tick_stakes(stakes)
       local in_stakes = w.attacking or w.position.x <= w.target_x + DEFENSE.stake_range_extra
       if in_stakes and cd <= 0 then
         w.stake_cd = DEFENSE.stake_interval
-        w.hp = w.hp - dmg
+        w.hp = w.hp - dmg * TIER2.armor_damage_mult(w, false)
         w.show_bar = true
         w.hit_flash = 0.12
         if stakes.stake_sound_cd <= 0 then

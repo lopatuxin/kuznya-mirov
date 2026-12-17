@@ -162,7 +162,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 200);
+    assert_eq!(image_names.len(), 207);
 
     let cauldron_id = game
         .world
@@ -8525,4 +8525,474 @@ fn settings_accessible_from_battle_and_upgrades_without_losing_state() {
     );
     assert_eq!(state.active(), upgrades_id);
     assert_eq!(game.world.number_like(ui_id, p_sel_index), Some(1.0));
+}
+
+#[test]
+fn level_two_torch_wolves_ignite_wall_and_armored_rammers_resist_and_disrupt_traps() {
+    let (mut game, _screens, warnings, image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_pig = prop(&game, "pig");
+    let p_wolf = prop(&game, "wolf");
+    let p_brute = prop(&game, "wolf_brute");
+    let p_torch = prop(&game, "wolf_torch");
+    let p_rammer = prop(&game, "wolf_rammer");
+    let p_doused = prop(&game, "torch_doused");
+    let p_ram_charged = prop(&game, "ram_charged");
+    let p_dying = prop(&game, "wolf_dying");
+    let p_corpse = prop(&game, "wolf_corpse");
+    let p_attacking = prop(&game, "attacking");
+    let p_hp = prop(&game, "hp");
+    let p_max_hp = prop(&game, "max_hp");
+    let p_damage = prop(&game, "damage");
+    let p_level = prop(&game, "level");
+    let p_shoot_cd = prop(&game, "shoot_cooldown");
+    let p_fire_timer = prop(&game, "fire_timer");
+    let p_wall_fire = prop(&game, "wall_fire");
+    let p_stakes = prop(&game, "stakes");
+    let p_stakes_stun = prop(&game, "stakes_stun_timer");
+    let p_bear_trap = prop(&game, "bear_trap");
+    let p_trap_state = prop(&game, "trap_state");
+    let p_trap_hold = prop(&game, "trap_hold_timer");
+    let p_cauldron = prop(&game, "cauldron");
+    let p_cauldron_ready = prop(&game, "cauldron_ready");
+    let p_tree_node = prop(&game, "tree_node");
+    let p_node_id = prop(&game, "node_id");
+    let p_node_level = prop(&game, "node_level");
+    let p_anim_frame = prop(&game, "anim_frame");
+    let p_steam = prop(&game, "steam_puff");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    let pig_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_pig))
+        .expect("поросёнок");
+    let stakes_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_stakes))
+        .expect("колья");
+    let trap_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_bear_trap))
+        .expect("капкан");
+    let cauldron_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_cauldron))
+        .expect("котёл");
+
+    for _ in 0..90 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+    }
+    let lvl1_wolves: Vec<_> = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf))
+        .collect();
+    assert!(!lvl1_wolves.is_empty());
+    assert!(
+        lvl1_wolves
+            .iter()
+            .all(|&id| !game.world.flag(id, p_torch) && !game.world.flag(id, p_rammer)),
+        "на 1-м уровне не должны появляться враги 2-го уровня"
+    );
+
+    game.run_screen_function("on_enter_upgrades", None, "test");
+    for id in game.world.ids().collect::<Vec<_>>() {
+        if game.world.flag(id, p_tree_node) {
+            let nid = game.world.number_like(id, p_node_id).unwrap_or(0.0).round() as i64;
+            if nid == 9 || nid == 10 {
+                game.world.set_number(id, p_node_level, 1.0);
+            }
+        }
+    }
+
+    game.world.set_number(hut_id, p_level, 2.0);
+    game.run_screen_function("restart_run", None, "test");
+    if let Some(error) = game.code_error() {
+        panic!("ошибка Lua при запуске 2-го уровня: {}", error.message);
+    }
+    game.world.set_number(hut_id, p_max_hp, 10_000.0);
+    game.world.set_number(hut_id, p_hp, 10_000.0);
+
+    let mut torch_id = None;
+    let mut rammer_id = None;
+    for _ in 0..900 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua на 2-м уровне: {}", error.message);
+        }
+        for id in game.world.ids() {
+            if !game.world.flag(id, p_wolf) {
+                continue;
+            }
+            if game.world.flag(id, p_torch) && torch_id.is_none() {
+                torch_id = Some(id);
+            }
+            if game.world.flag(id, p_rammer) && rammer_id.is_none() {
+                rammer_id = Some(id);
+            }
+        }
+        if torch_id.is_some() && rammer_id.is_some() {
+            break;
+        }
+    }
+
+    let tid = torch_id.expect("на 2-м уровне должен выйти волк-поджигатель");
+    let rid = rammer_id.expect("на 2-м уровне должен выйти бронированный волк-таран");
+    assert!(!game.world.flag(tid, p_brute));
+    assert!(game.world.flag(rid, p_brute));
+    assert!(game.world.flag(rid, p_ram_charged));
+    assert_eq!(
+        game.world
+            .image(tid, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("wolf_torch_run")
+    );
+    assert_eq!(
+        game.world
+            .image(rid, property::IMAGE)
+            .map(|i| image_names[i].as_str()),
+        Some("wolf_rammer_run")
+    );
+
+    for id in game.world.ids().collect::<Vec<_>>() {
+        if game.world.flag(id, p_wolf) && id != tid && id != rid {
+            game.world.delete(id);
+        }
+    }
+    let p_wave_rem = prop(&game, "wave_remaining");
+    game.world.set_number(hut_id, p_wave_rem, 0.0);
+
+    game.world.set_vec2(rid, property::POSITION, [30.0, 9.0]);
+    game.world.set_number(rid, p_max_hp, 500.0);
+    game.world.set_number(rid, p_hp, 500.0);
+
+    game.world.set_vec2(tid, property::POSITION, [15.5, 8.2]);
+    game.world.set_number(tid, p_max_hp, 200.0);
+    game.world.set_number(tid, p_hp, 200.0);
+
+    let mut saw_torch_attack = false;
+    let mut saw_wall_fire = false;
+    let mut wall_fire_frames = BTreeSet::new();
+    for _ in 0..300 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.world.set_vec2(rid, property::POSITION, [30.0, 9.0]);
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua при атаке факелом: {}", error.message);
+        }
+        if game.world.flag(tid, p_attacking)
+            && game
+                .world
+                .image(tid, property::IMAGE)
+                .is_some_and(|i| image_names[i] == "wolf_torch_attack")
+        {
+            saw_torch_attack = true;
+        }
+        if game.world.number_like(hut_id, p_fire_timer).unwrap_or(0.0) > 0.0 {
+            saw_wall_fire = true;
+            for fid in game.world.ids() {
+                if game.world.flag(fid, p_wall_fire)
+                    && let Some(fr) = game.world.number_like(fid, p_anim_frame)
+                {
+                    wall_fire_frames.insert(fr.round() as i64);
+                }
+            }
+            if wall_fire_frames.len() >= 4 {
+                break;
+            }
+        }
+    }
+    assert!(
+        saw_torch_attack,
+        "поджигатель должен перейти на wolf_torch_attack"
+    );
+    assert!(saw_wall_fire, "удар поджигателя должен поджечь стену дома");
+    assert!(
+        wall_fire_frames.len() >= 4,
+        "огонь на стене должен анимироваться: {wall_fire_frames:?}"
+    );
+
+    let hp_burning_start = game.world.number_like(hut_id, p_hp).unwrap();
+    game.world.set_vec2(tid, property::POSITION, [16.5, 8.5]);
+    game.world.set_flag(tid, p_attacking, false);
+    for _ in 0..40 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.world.set_vec2(tid, property::POSITION, [16.5, 8.5]);
+        game.world.set_vec2(rid, property::POSITION, [30.0, 9.0]);
+        game.step(StepInput::empty());
+    }
+    let hp_after_burn = game.world.number_like(hut_id, p_hp).unwrap();
+    assert!(
+        hp_after_burn < hp_burning_start,
+        "горящая стена должна терять прочность: было {hp_burning_start}, стало {hp_after_burn}"
+    );
+
+    assert!(game.world.flag(cauldron_id, p_cauldron_ready));
+    game.run_screen_function("use_cauldron", None, "test");
+    for _ in 0..35 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.world.set_vec2(rid, property::POSITION, [30.0, 9.0]);
+        game.step(StepInput::empty());
+    }
+    assert_eq!(
+        game.world.number_like(hut_id, p_fire_timer),
+        Some(0.0),
+        "котёл должен сразу потушить огонь на стене"
+    );
+    assert!(
+        !game.world.ids().any(|id| game.world.flag(id, p_wall_fire)),
+        "после тушения котлом языки огня должны исчезнуть"
+    );
+    assert!(
+        game.world.ids().any(|id| game.world.flag(id, p_steam)),
+        "после тушения огня должен появиться пар"
+    );
+    assert!(
+        game.world.flag(tid, p_doused),
+        "котёл должен потушить факел у облитого волка-поджигателя"
+    );
+
+    for _ in 0..240 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.world.set_vec2(rid, property::POSITION, [30.0, 9.0]);
+        game.step(StepInput::empty());
+    }
+    assert_eq!(
+        game.world.number_like(hut_id, p_fire_timer),
+        Some(0.0),
+        "потушенный поджигатель не должен заново поджигать стену"
+    );
+
+    game.world.set_number(tid, p_hp, 0.0);
+    let mut saw_torch_death = false;
+    let mut torch_corpse = false;
+    for _ in 0..120 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.world.set_vec2(rid, property::POSITION, [30.0, 9.0]);
+        game.step(StepInput::empty());
+        if game.world.flag(tid, p_dying)
+            && game
+                .world
+                .image(tid, property::IMAGE)
+                .is_some_and(|i| image_names[i] == "wolf_torch_death")
+        {
+            saw_torch_death = true;
+        }
+        if game.world.flag(tid, p_corpse) {
+            torch_corpse = true;
+            break;
+        }
+    }
+    assert!(
+        saw_torch_death,
+        "поджигатель должен проигрывать wolf_torch_death"
+    );
+    assert!(torch_corpse, "поджигатель должен становиться трупом");
+
+    game.world.set_number(rid, p_hp, 500.0);
+    game.world.set_vec2(rid, property::POSITION, [22.0, 9.0]);
+    game.world.set_number(pig_id, p_shoot_cd, 0.0);
+    let mut hp_after_stone = 500.0;
+    for _ in 0..90 {
+        game.step(StepInput::empty());
+        let cur = game.world.number_like(rid, p_hp).unwrap();
+        if cur < 500.0 {
+            hp_after_stone = cur;
+            break;
+        }
+    }
+    let stone_dealt = 500.0 - hp_after_stone;
+    assert!(
+        (stone_dealt - 0.65).abs() < 0.05,
+        "броня таранщика должна резать обычный камень до 0.65 урона, а вышло {stone_dealt}"
+    );
+
+    for id in game.world.ids().collect::<Vec<_>>() {
+        if game.world.flag(id, p_tree_node) {
+            let nid = game.world.number_like(id, p_node_id).unwrap_or(0.0).round() as i64;
+            if nid == 29 || nid == 34 {
+                game.world.set_number(id, p_node_level, 1.0);
+            }
+        }
+    }
+    game.run_screen_function("on_enter_game", None, "test");
+    game.world.set_number(rid, p_hp, 500.0);
+    game.world.set_vec2(rid, property::POSITION, [24.0, 9.0]);
+    game.world.set_number(pig_id, p_shoot_cd, 0.0);
+    let mut hp_after_pierce = 500.0;
+    for _ in 0..120 {
+        game.step(StepInput::empty());
+        let cur = game.world.number_like(rid, p_hp).unwrap();
+        if cur < 500.0 {
+            hp_after_pierce = cur;
+            break;
+        }
+    }
+    let pierce_dealt = 500.0 - hp_after_pierce;
+    assert!(
+        pierce_dealt >= 1.9,
+        "пробивная стрела лука должна пробивать броню таранщика на полный урон (>= 2), а вышло {pierce_dealt}"
+    );
+
+    game.world.set_number(rid, p_hp, 500.0);
+    game.world.set_vec2(rid, property::POSITION, [15.5, 8.6]);
+    game.world
+        .set_text(trap_id, p_trap_state, "open".to_string());
+    game.world.set_number(rid, p_trap_hold, 0.0);
+    let mut caught_in_trap = false;
+    for _ in 0..60 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+        if game.world.number_like(rid, p_trap_hold).unwrap_or(0.0) > 0.0 {
+            caught_in_trap = true;
+            break;
+        }
+    }
+    assert!(
+        caught_in_trap,
+        "капкан должен ловить и держать подходящего таранщика"
+    );
+    for _ in 0..20 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+    }
+    let hp_after_trap = game.world.number_like(rid, p_hp).unwrap();
+    assert!(
+        500.0 - hp_after_trap >= 3.9,
+        "капкан должен наносить таранщику полный урон (4), а нанёс {}",
+        500.0 - hp_after_trap
+    );
+
+    game.world.set_number(rid, p_trap_hold, 0.0);
+    game.world
+        .set_text(trap_id, p_trap_state, "open".to_string());
+    let p_trap_cd = prop(&game, "trap_cd");
+    let p_trap_hold_wid = prop(&game, "trap_hold_wolf_id");
+    game.world.set_number(trap_id, p_trap_cd, 0.0);
+    game.world.set_number(trap_id, p_trap_hold_wid, 0.0);
+    game.world.set_number(hut_id, p_hp, 10_000.0);
+    let ram_base_dmg = game.world.number_like(rid, p_damage).unwrap();
+    let p_target_x = prop(&game, "target_x");
+    let p_target_y = prop(&game, "target_y");
+    let tx = game.world.number_like(rid, p_target_x).unwrap();
+    let ty = game.world.number_like(rid, p_target_y).unwrap();
+    game.world.set_vec2(rid, property::POSITION, [tx, ty]);
+    game.world.set_flag(rid, p_attacking, false);
+
+    let mut saw_ram_attack = false;
+    let mut first_hit_dmg = 0.0;
+    for _ in 0..160 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+        if game.world.flag(rid, p_attacking)
+            && game
+                .world
+                .image(rid, property::IMAGE)
+                .is_some_and(|i| image_names[i] == "wolf_rammer_attack")
+        {
+            saw_ram_attack = true;
+        }
+        let cur_hut = game.world.number_like(hut_id, p_hp).unwrap();
+        if cur_hut < 10_000.0 {
+            first_hit_dmg = 10_000.0 - cur_hut;
+            break;
+        }
+    }
+    assert!(
+        saw_ram_attack,
+        "таранщик у стены должен перейти на wolf_rammer_attack"
+    );
+    let expected_first = (ram_base_dmg * 1.5).round();
+    assert!(
+        (first_hit_dmg - expected_first).abs() < 0.5,
+        "первый удар тараном должен наносить 1.5× ({expected_first}), а вышло {first_hit_dmg}"
+    );
+    assert!(!game.world.flag(rid, p_ram_charged));
+    assert!(
+        game.world.number_like(hut_id, p_stakes_stun).unwrap_or(0.0) > 2.5,
+        "первый удар тараном должен на время отключить колья"
+    );
+    game.step(StepInput::empty());
+    assert!(
+        game.world
+            .number_like(stakes_id, property::OPACITY)
+            .unwrap_or(1.0)
+            < 0.6,
+        "смятые колья должны визуально приглушаться"
+    );
+    assert_ne!(
+        game.world.text(trap_id, p_trap_state),
+        Some("open"),
+        "первый удар тараном должен сбивать открытый капкан в перезарядку"
+    );
+
+    let hp_before_second = game.world.number_like(hut_id, p_hp).unwrap();
+    let mut second_hit_dmg = 0.0;
+    for _ in 0..120 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+        let cur_hut = game.world.number_like(hut_id, p_hp).unwrap();
+        if cur_hut < hp_before_second {
+            second_hit_dmg = hp_before_second - cur_hut;
+            break;
+        }
+    }
+    assert!(
+        (second_hit_dmg - ram_base_dmg).abs() < 0.5,
+        "второй удар таранщика должен наносить обычный урон ({ram_base_dmg}), а вышло {second_hit_dmg}"
+    );
+
+    game.world.set_number(hut_id, p_stakes_stun, 0.0);
+    let p_stake_cd = prop(&game, "stake_cd");
+    game.world.set_number(rid, p_stake_cd, 0.0);
+    game.world.set_number(rid, p_hp, 200.0);
+    game.world.set_number(pig_id, p_shoot_cd, 9.0);
+    game.step(StepInput::empty());
+    let stake_dmg = 200.0 - game.world.number_like(rid, p_hp).unwrap();
+    assert!(
+        (stake_dmg - 0.65).abs() < 0.05,
+        "броня таранщика должна резать урон кольев до 0.65, а вышло {stake_dmg}"
+    );
+
+    game.world.set_number(rid, p_hp, 0.0);
+    let mut saw_rammer_death = false;
+    let mut rammer_corpse = false;
+    for _ in 0..120 {
+        game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.step(StepInput::empty());
+        if game.world.flag(rid, p_dying)
+            && game
+                .world
+                .image(rid, property::IMAGE)
+                .is_some_and(|i| image_names[i] == "wolf_rammer_death")
+        {
+            saw_rammer_death = true;
+        }
+        if game.world.flag(rid, p_corpse) {
+            rammer_corpse = true;
+            break;
+        }
+    }
+    assert!(
+        saw_rammer_death,
+        "таранщик должен проигрывать wolf_rammer_death"
+    );
+    assert!(rammer_corpse, "таранщик должен становиться трупом");
+
+    game.run_screen_function("restart_run", None, "test");
+    assert_eq!(game.world.number_like(hut_id, p_fire_timer), Some(0.0));
+    assert_eq!(game.world.number_like(hut_id, p_stakes_stun), Some(0.0));
+    assert!(!game.world.ids().any(|id| game.world.flag(id, p_wall_fire)));
 }

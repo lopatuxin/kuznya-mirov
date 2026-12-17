@@ -130,6 +130,78 @@ function waterDropInner() {
 
 await renderSheet(waterDropInner, "water_drop.png");
 
+// Язык мультяшного огня для поджога стены хижины волками-поджигателями (12 кадров цикла, 6×2, кадр 96×112).
+async function renderWallFireSheet() {
+  const fw = 96;
+  const fh = 112;
+  const cols = 6;
+  const rows = 2;
+  const count = cols * rows;
+  const ss = 4;
+  const sheetW = fw * cols;
+  const sheetH = fh * rows;
+  const hiW = sheetW * ss;
+  const hiH = sheetH * ss;
+
+  let cells = "";
+  for (let i = 0; i < count; i++) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const ox = col * fw * ss;
+    const oy = row * fh * ss;
+    const a = (i / count) * Math.PI * 2;
+    const sway1 = Math.sin(a) * 7.5;
+    const sway2 = Math.cos(a * 2 + 0.5) * 4.5;
+    const stretch = Math.sin(a * 2) * 5.0;
+    const tipX = 48 + sway1;
+    const tipY = 12 - stretch;
+    const leftTipX = 24 + sway2 * 0.8;
+    const leftTipY = 44 + Math.sin(a + 1.4) * 5.0;
+    const rightTipX = 72 - sway2 * 0.7;
+    const rightTipY = 42 + Math.cos(a + 0.9) * 5.0;
+    const innerTipX = 48 + sway1 * 0.55;
+    const innerTipY = 38 - stretch * 0.6;
+    const coreTipX = 48 + sway1 * 0.25;
+    const coreTipY = 60 - stretch * 0.3;
+
+    const outerPath = `M 48,100 C 20,100 10,82 16,60 C 18,52 17,46 ${leftTipX.toFixed(1)},${leftTipY.toFixed(1)} C 24,52 29,56 32,48 C 33,32 39,24 ${tipX.toFixed(1)},${tipY.toFixed(1)} C 56,26 62,36 63,50 C 66,55 70,50 ${rightTipX.toFixed(1)},${rightTipY.toFixed(1)} C 79,52 84,64 80,80 C 75,94 64,100 48,100 Z`;
+    const midPath = `M 48,96 C 28,96 22,82 26,66 C 29,56 35,54 38,44 C 41,38 45,${(innerTipY + 4).toFixed(1)} ${innerTipX.toFixed(1)},${innerTipY.toFixed(1)} C 54,44 60,52 64,62 C 70,74 68,96 48,96 Z`;
+    const corePath = `M 48,93 C 36,93 33,83 36,73 C 39,65 44,${(coreTipY + 4).toFixed(1)} ${coreTipX.toFixed(1)},${coreTipY.toFixed(1)} C 53,66 58,72 59,80 C 60,88 55,93 48,93 Z`;
+
+    cells += `
+      <g transform="translate(${ox},${oy}) scale(${ss})">
+        <path d="${outerPath}" fill="url(#wf_outer)" stroke="${INK}" stroke-width="3.6" stroke-linejoin="round"/>
+        <path d="${midPath}" fill="url(#wf_mid)"/>
+        <path d="${corePath}" fill="#fff7b8"/>
+      </g>
+    `;
+  }
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${hiW}" height="${hiH}">
+    <defs>
+      <linearGradient id="wf_outer" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ff6a14"/>
+        <stop offset="0.55" stop-color="#ff8c1a"/>
+        <stop offset="1" stop-color="#e84b0c"/>
+      </linearGradient>
+      <linearGradient id="wf_mid" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ffe14a"/>
+        <stop offset="0.65" stop-color="#ffb624"/>
+        <stop offset="1" stop-color="#ff8a18"/>
+      </linearGradient>
+    </defs>
+    ${cells}
+  </svg>`;
+  const outPath = join(OUT, "wall_fire.png");
+  await sharp(Buffer.from(svg))
+    .resize(sheetW, sheetH, { kernel: "lanczos3" })
+    .png()
+    .toFile(outPath);
+  console.log("Generated", outPath, `${sheetW}x${sheetH}`);
+}
+
+await renderWallFireSheet();
+
 // Пустой чугунок в игровом разрешении; кипящая база, лист кипения и пар собираются в three-pigs-cauldron-fx.mjs.
 await sharp(join(CAULDRON_ART, "cauldron_empty_cutout.png"))
   .resize(448, 375, { kernel: "lanczos3" })

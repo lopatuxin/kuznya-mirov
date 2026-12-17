@@ -37,7 +37,10 @@
       "wave_pause": 0,
       "fangs": 0,
       "highest_cleared_level": 0,
-      "regen_accum": 0
+      "regen_accum": 0,
+      "fire_timer": 0,
+      "fire_tick": 0,
+      "stakes_stun_timer": 0
     },
     {
       "name": "поросёнок",
