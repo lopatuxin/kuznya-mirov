@@ -21,8 +21,8 @@ use serde_json::{Map, Value as Json};
 
 use luars::{
     FromLua, IntoLua, Lua, LuaApi, LuaError, LuaFunction, LuaResult, LuaSandboxApi, LuaState,
-    LuaTable, LuaTableRef, LuaUserdata, LuaValue, SafeOption, SandboxConfig, Stdlib, UserDataTrait,
-    lua_float_to_string,
+    LuaStringRef, LuaTable, LuaTableRef, LuaUserdata, LuaValue, SafeOption, SandboxConfig, Stdlib,
+    UserDataTrait, lua_float_to_string,
 };
 
 use super::model::Model;
@@ -82,6 +82,9 @@ const RESERVED_GLOBALS: &[&str] = &[
     "play_sound",
     "set_music",
     "road_route",
+    "save_progress",
+    "load_progress",
+    "clear_progress",
     "tables",
     "wind",
     "_G",
@@ -157,6 +160,79 @@ struct BaseCtx<'a> {
     messages: &'a mut Vec<String>,
 }
 
+const MAX_SAVE_DATA_BYTES: usize = 64 * 1024;
+
+#[derive(Debug, Default, Clone)]
+pub struct SaveStore {
+    data: Option<String>,
+    changed: bool,
+}
+
+impl SaveStore {
+    pub fn set_from_host(&mut self, json: Option<String>) {
+        self.changed = false;
+        self.data = json.filter(|raw| is_valid_save_json(raw));
+    }
+
+    fn write(&mut self, json: String) {
+        self.data = Some(json);
+        self.changed = true;
+    }
+
+    fn clear(&mut self) {
+        self.data = None;
+        self.changed = true;
+    }
+
+    pub fn clear_silently(&mut self) {
+        self.data = None;
+        self.changed = false;
+    }
+
+    pub fn data(&self) -> Option<&str> {
+        self.data.as_deref()
+    }
+
+    pub fn has_save(&self) -> bool {
+        self.data.is_some()
+    }
+
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+}
+
+fn is_valid_save_json(raw: &str) -> bool {
+    if raw.len() > MAX_SAVE_DATA_BYTES {
+        return false;
+    }
+    let Ok(parsed) = serde_json::from_str::<Json>(raw) else {
+        return false;
+    };
+    if !parsed.is_object() {
+        return false;
+    }
+    let mut values = 0usize;
+    validate_save_json_node(&parsed, 0, &mut values)
+}
+
+fn validate_save_json_node(value: &Json, depth: usize, values: &mut usize) -> bool {
+    *values += 1;
+    if *values > MAX_TABLE_VALUES || depth > MAX_TABLE_DEPTH {
+        return false;
+    }
+    match value {
+        Json::Null | Json::Bool(_) | Json::String(_) => true,
+        Json::Number(n) => n.as_f64().is_some_and(f64::is_finite),
+        Json::Array(items) => items
+            .iter()
+            .all(|item| validate_save_json_node(item, depth + 1, values)),
+        Json::Object(fields) => fields
+            .values()
+            .all(|item| validate_save_json_node(item, depth + 1, values)),
+    }
+}
+
 /// Жив только пока по-настоящему исполняется `run` во время шага — во время проверки при загрузке
 /// его нет, этим и объясняется «мира ещё нет» у `find`/`delete`/`play_sound` на верхнем уровне.
 struct WorldCtx<'a> {
@@ -166,6 +242,7 @@ struct WorldCtx<'a> {
     moved: &'a mut [bool],
     marks: SoundMarks<'a>,
     roads: &'a RefCell<RoadNetwork>,
+    save: &'a mut SaveStore,
 }
 
 fn base_ptr(cell: &CtxCell) -> Result<*mut BaseCtx<'static>, String> {
@@ -1499,13 +1576,14 @@ struct TableWalk {
 fn lua_to_json(
     value: LuaValue,
     state: &mut LuaState,
+    caller: &str,
     name: &str,
     walk: &mut TableWalk,
 ) -> Result<Json, String> {
     walk.values += 1;
     if walk.values > MAX_TABLE_VALUES {
         return Err(format!(
-            "create: свойство \"{name}\" — в таблице больше {MAX_TABLE_VALUES} значений"
+            "{caller}: свойство \"{name}\" — в таблице больше {MAX_TABLE_VALUES} значений"
         ));
     }
     if let Some(flag) = value.as_boolean() {
@@ -1517,30 +1595,30 @@ fn lua_to_json(
     if let Some(n) = value.as_number() {
         return serde_json::Number::from_f64(n)
             .map(Json::Number)
-            .ok_or_else(|| format!("create: свойство \"{name}\" — число не конечное"));
+            .ok_or_else(|| format!("{caller}: свойство \"{name}\" — число не конечное"));
     }
     if let Some(text) = value.as_str() {
         return Ok(Json::String(text.to_string()));
     }
     let Some(table) = state.to_table_ref(value) else {
         return Err(format!(
-            "create: свойство \"{name}\" — значение вида {} в объект не записывается",
+            "{caller}: свойство \"{name}\" — значение вида {} в объект не записывается",
             kind_name(value)
         ));
     };
     if walk.outer.contains(&value) {
         return Err(format!(
-            "create: свойство \"{name}\" — таблица ссылается сама на себя"
+            "{caller}: свойство \"{name}\" — таблица ссылается сама на себя"
         ));
     }
     if walk.outer.len() >= MAX_TABLE_DEPTH {
         return Err(format!(
-            "create: свойство \"{name}\" — таблица слишком глубоко вложена"
+            "{caller}: свойство \"{name}\" — таблица слишком глубоко вложена"
         ));
     }
     let entries = table.pairs().map_err(|e| format!("{e:?}"))?;
     walk.outer.push(value);
-    let json = entries_to_json(entries, state, name, walk);
+    let json = entries_to_json(entries, state, caller, name, walk);
     walk.outer.pop();
     json
 }
@@ -1549,6 +1627,7 @@ fn lua_to_json(
 fn entries_to_json(
     entries: Vec<(LuaValue, LuaValue)>,
     state: &mut LuaState,
+    caller: &str,
     name: &str,
     walk: &mut TableWalk,
 ) -> Result<Json, String> {
@@ -1561,7 +1640,7 @@ fn entries_to_json(
         let mut items = vec![Json::Null; entries.len()];
         for (key, item) in entries {
             let slot = key.as_integer().unwrap_or(1) as usize - 1;
-            items[slot] = lua_to_json(item, state, name, walk)?;
+            items[slot] = lua_to_json(item, state, caller, name, walk)?;
         }
         return Ok(Json::Array(items));
     }
@@ -1569,10 +1648,13 @@ fn entries_to_json(
     for (key, item) in entries {
         let Some(field) = key.as_str() else {
             return Err(format!(
-                "create: свойство \"{name}\" — ключи таблицы должны быть строками"
+                "{caller}: свойство \"{name}\" — ключи таблицы должны быть строками"
             ));
         };
-        fields.insert(field.to_string(), lua_to_json(item, state, name, walk)?);
+        fields.insert(
+            field.to_string(),
+            lua_to_json(item, state, caller, name, walk)?,
+        );
     }
     Ok(Json::Object(fields))
 }
@@ -1603,7 +1685,7 @@ impl FromLua for RecordArg {
             match PairRef::from_value(item) {
                 Ok(pair) => record.pairs.push((name.to_string(), pair)),
                 Err(_) => {
-                    let json = lua_to_json(item, state, name, &mut TableWalk::default())?;
+                    let json = lua_to_json(item, state, "create", name, &mut TableWalk::default())?;
                     record.fields.insert(name.to_string(), json);
                 }
             }
@@ -1821,6 +1903,148 @@ fn install_set_music(
                 Err(format!("трека \"{name}\" нет; объявлены {declared}"))
             }
         }
+    })
+}
+
+struct SaveTableArg(String);
+
+impl FromLua for SaveTableArg {
+    fn from_lua(value: LuaValue, state: &mut LuaState) -> Result<Self, String> {
+        let Some(table) = state.to_table_ref(value) else {
+            return Err(format!(
+                "save_progress: ожидалась таблица, получено {}",
+                kind_name(value)
+            ));
+        };
+        let mut fields = Map::new();
+        let mut walk = TableWalk::default();
+        walk.outer.push(value);
+        for (key, item) in table.pairs().map_err(|e| format!("{e:?}"))? {
+            let Some(name) = key.as_str() else {
+                return Err(
+                    "save_progress: ключи таблицы сохранения должны быть строками".to_string(),
+                );
+            };
+            let json = lua_to_json(item, state, "save_progress", name, &mut walk)?;
+            fields.insert(name.to_string(), json);
+        }
+        let encoded = serde_json::to_string(&Json::Object(fields))
+            .map_err(|e| format!("save_progress: {e}"))?;
+        if encoded.len() > MAX_SAVE_DATA_BYTES {
+            return Err(format!(
+                "save_progress: сохранение превышает предел {MAX_SAVE_DATA_BYTES} байт"
+            ));
+        }
+        Ok(SaveTableArg(encoded))
+    }
+}
+
+enum RootedLuaValue {
+    Plain(LuaValue),
+    Str(LuaStringRef),
+    Table(LuaTableRef),
+}
+
+impl RootedLuaValue {
+    fn to_value(&self) -> LuaValue {
+        match self {
+            RootedLuaValue::Plain(value) => *value,
+            RootedLuaValue::Str(string) => string.to_value(),
+            RootedLuaValue::Table(table) => table.to_value(),
+        }
+    }
+}
+
+fn json_to_rooted_lua(value: &Json, state: &mut LuaState) -> Result<RootedLuaValue, String> {
+    match value {
+        Json::Null => Ok(RootedLuaValue::Plain(LuaValue::nil())),
+        Json::Bool(flag) => Ok(RootedLuaValue::Plain(LuaValue::boolean(*flag))),
+        Json::Number(number) => number
+            .as_f64()
+            .filter(|n| n.is_finite())
+            .map(LuaValue::number)
+            .map(RootedLuaValue::Plain)
+            .ok_or_else(|| "load_progress: некорректное число в сохранении".to_string()),
+        Json::String(text) => state
+            .create_string_ref(text)
+            .map(RootedLuaValue::Str)
+            .map_err(|e| format!("{e:?}")),
+        Json::Array(items) => {
+            let table = state
+                .create_table_ref(items.len(), 0)
+                .map_err(|e| format!("{e:?}"))?;
+            let table_val = table.to_value();
+            for (index, item) in items.iter().enumerate() {
+                let child = json_to_rooted_lua(item, state)?;
+                state.raw_seti(&table_val, (index + 1) as i64, child.to_value());
+            }
+            Ok(RootedLuaValue::Table(table))
+        }
+        Json::Object(fields) => {
+            let table = state
+                .create_table_ref(0, fields.len())
+                .map_err(|e| format!("{e:?}"))?;
+            let table_val = table.to_value();
+            for (key, item) in fields {
+                let key_ref = state.create_string_ref(key).map_err(|e| format!("{e:?}"))?;
+                let child = json_to_rooted_lua(item, state)?;
+                state.raw_set(&table_val, key_ref.to_value(), child.to_value());
+            }
+            Ok(RootedLuaValue::Table(table))
+        }
+    }
+}
+
+struct LoadedSave(Option<Json>);
+
+impl IntoLua for LoadedSave {
+    fn into_lua(self, state: &mut LuaState) -> Result<usize, String> {
+        match self.0 {
+            None => Option::<bool>::None.into_lua(state),
+            Some(json) => {
+                let rooted = json_to_rooted_lua(&json, state)?;
+                state
+                    .push_value(rooted.to_value())
+                    .map_err(|e| format!("{e:?}"))?;
+                Ok(1)
+            }
+        }
+    }
+}
+
+fn install_save_progress(lua: &mut Lua, world_cell: &CtxCell) -> LuaResult<LuaFunction> {
+    let world_cell = world_cell.clone();
+    lua.create_function(move |data: SaveTableArg| -> Result<(), String> {
+        let ptr = world_ptr(&world_cell)?;
+        // SAFETY: see `install_object_metatable` — same call-scoped pointer discipline.
+        let ctx = unsafe { &mut *ptr };
+        ctx.save.write(data.0);
+        Ok(())
+    })
+}
+
+fn install_load_progress(lua: &mut Lua, world_cell: &CtxCell) -> LuaResult<LuaFunction> {
+    let world_cell = world_cell.clone();
+    lua.create_function(move || -> Result<LoadedSave, String> {
+        let ptr = world_ptr(&world_cell)?;
+        // SAFETY: see `install_object_metatable` — same call-scoped pointer discipline.
+        let ctx = unsafe { &mut *ptr };
+        let parsed = ctx
+            .save
+            .data()
+            .and_then(|raw| serde_json::from_str::<Json>(raw).ok());
+        Ok(LoadedSave(parsed))
+    })
+}
+
+fn install_clear_progress(lua: &mut Lua, world_cell: &CtxCell) -> LuaResult<LuaFunction> {
+    let world_cell = world_cell.clone();
+    lua.create_function(move || -> Result<(), String> {
+        let ptr = world_ptr(&world_cell)?;
+        // SAFETY: see `install_object_metatable` — same call-scoped pointer discipline.
+        let ctx = unsafe { &mut *ptr };
+        ctx.save.clear();
+        Ok(())
     })
 }
 
@@ -2153,6 +2377,9 @@ impl Runner {
         let play_sound_fn = install_play_sound(lua, world_cell, env_shared.sound_names.clone())?;
         let set_music_fn = install_set_music(lua, world_cell, env_shared.music_names.clone())?;
         let road_route_fn = install_road_route(lua, world_cell)?;
+        let save_progress_fn = install_save_progress(lua, world_cell)?;
+        let load_progress_fn = install_load_progress(lua, world_cell)?;
+        let clear_progress_fn = install_clear_progress(lua, world_cell)?;
         let print_fn = install_print(lua, base_cell)?;
         let random_fn = install_math_random(lua, base_cell)?;
 
@@ -2163,6 +2390,9 @@ impl Runner {
         env.set("play_sound", play_sound_fn)?;
         env.set("set_music", set_music_fn)?;
         env.set("road_route", road_route_fn)?;
+        env.set("save_progress", save_progress_fn)?;
+        env.set("load_progress", load_progress_fn)?;
+        env.set("clear_progress", clear_progress_fn)?;
         env.set("print", print_fn)?;
         env.set("tables", build_tables_global(lua, tables_json)?)?;
         let math_table: LuaTable = env.get("math")?;
@@ -2290,6 +2520,7 @@ impl Runner {
         moved: &mut [bool],
         marks: SoundMarks<'_>,
         messages: &mut Vec<String>,
+        save: &mut SaveStore,
     ) -> Result<(), CodeError> {
         let target: Option<LuaFunction> =
             self.env.get(function).map_err(|e| self.wrap(e, function))?;
@@ -2339,6 +2570,7 @@ impl Runner {
             moved,
             marks,
             roads: &self.roads,
+            save,
         };
         let mut base_ctx = BaseCtx { rng, messages };
 
@@ -2494,6 +2726,7 @@ mod tests {
         let mut deletes = Vec::new();
         let mut moved = vec![false; 1];
         let mut sound_window = super::super::sound::SoundWindow::new(0);
+        let mut save = SaveStore::default();
         let result = runner.run(
             "touch",
             &[id],
@@ -2503,6 +2736,7 @@ mod tests {
             &mut moved,
             sound_window.marks(),
             &mut messages,
+            &mut save,
         );
         assert!(result.is_ok(), "{:?}", result.err());
     }
@@ -2548,6 +2782,7 @@ mod tests {
 
         let mut deletes = Vec::new();
         let mut moved = vec![false; 1];
+        let mut save = SaveStore::default();
         const CALLS: i64 = 20;
         for call in 0..CALLS {
             runner.reset_step_budget();
@@ -2561,6 +2796,7 @@ mod tests {
                 &mut moved,
                 sound_window.marks(),
                 &mut messages,
+                &mut save,
             );
             assert!(result.is_ok(), "call {call}: {:?}", result.err());
         }
@@ -2600,6 +2836,7 @@ mod tests {
         let mut deletes = Vec::new();
         let mut moved = vec![false; 1];
         let mut sound_window = super::super::sound::SoundWindow::new(0);
+        let mut save = SaveStore::default();
         runner
             .run(
                 "route",
@@ -2610,6 +2847,7 @@ mod tests {
                 &mut moved,
                 sound_window.marks(),
                 &mut messages,
+                &mut save,
             )
             .expect("road_route отработал");
         assert!(!network.borrow().is_empty(), "дорога попала в сеть игры");
@@ -2666,6 +2904,7 @@ mod tests {
 
         let mut deletes = Vec::new();
         let mut moved = vec![false; world.slot_count()];
+        let mut save = SaveStore::default();
 
         let start = std::time::Instant::now();
         for _ in 0..CALLS {
@@ -2680,6 +2919,7 @@ mod tests {
                 &mut moved,
                 sound_window.marks(),
                 &mut messages,
+                &mut save,
             );
             assert!(result.is_ok(), "{:?}", result.err());
         }
@@ -2723,6 +2963,7 @@ mod tests {
         let mut deletes = Vec::new();
         let mut moved = vec![false; world.slot_count()];
         let mut sound_window = super::super::sound::SoundWindow::new(0);
+        let mut save = SaveStore::default();
         runner
             .run(
                 function,
@@ -2733,6 +2974,7 @@ mod tests {
                 &mut moved,
                 sound_window.marks(),
                 &mut messages,
+                &mut save,
             )
             .err()
     }
@@ -2981,6 +3223,7 @@ mod tests {
         let mut deletes = Vec::new();
         let mut moved = Vec::new();
         let mut window = super::super::sound::SoundWindow::new(1);
+        let mut save = SaveStore::default();
 
         runner
             .run(
@@ -2992,6 +3235,7 @@ mod tests {
                 &mut moved,
                 window.marks(),
                 &mut messages,
+                &mut save,
             )
             .expect("silence_nil");
         assert_eq!(window.music_override(), Some(None));
@@ -3006,6 +3250,7 @@ mod tests {
                 &mut moved,
                 window.marks(),
                 &mut messages,
+                &mut save,
             )
             .expect("play_game");
         assert_eq!(window.music_override(), Some(Some(1)));
@@ -3020,6 +3265,7 @@ mod tests {
                 &mut moved,
                 window.marks(),
                 &mut messages,
+                &mut save,
             )
             .expect("silence_empty");
         assert_eq!(window.music_override(), Some(None));
@@ -3035,6 +3281,7 @@ mod tests {
                 &mut moved,
                 window.marks(),
                 &mut messages,
+                &mut save,
             )
             .expect("silence_and_sound");
         assert_eq!(window.music_override(), Some(None));
@@ -3050,6 +3297,7 @@ mod tests {
                 &mut moved,
                 window.marks(),
                 &mut messages,
+                &mut save,
             )
             .expect_err("unknown track must fail");
         assert!(
@@ -3068,7 +3316,8 @@ mod tests {
                     &mut deletes,
                     &mut moved,
                     window.marks(),
-                    &mut messages
+                    &mut messages,
+                    &mut save,
                 )
                 .is_err()
         );
@@ -3082,7 +3331,8 @@ mod tests {
                     &mut deletes,
                     &mut moved,
                     window.marks(),
-                    &mut messages
+                    &mut messages,
+                    &mut save,
                 )
                 .is_err()
         );
@@ -3094,5 +3344,191 @@ mod tests {
             "{}",
             top_err.message
         );
+    }
+
+    #[test]
+    fn save_progress_round_trip_clear_and_validation() {
+        let mut properties = PropertyTable::new();
+        properties
+            .declare_author("score", PropKind::Number)
+            .unwrap();
+        let score = properties.resolve("score").unwrap();
+        let mut world = World::new(&properties);
+        let id = world.create();
+
+        let source = r#"
+            function write_state()
+                save_progress({
+                    v = 1,
+                    level = 2,
+                    coins = 135,
+                    flag = true,
+                    tags = {"bow", "tar"},
+                    upgrades = { bow_unlock = 1, bow_tips = 2 },
+                    empty = {},
+                })
+            end
+            function read_state(obj)
+                local d = load_progress()
+                if d == nil then
+                    obj.score = -1
+                    return
+                end
+                assert(d.v == 1)
+                assert(d.level == 2)
+                assert(d.flag == true)
+                assert(d.tags[1] == "bow" and d.tags[2] == "tar")
+                assert(d.upgrades.bow_unlock == 1 and d.upgrades.bow_tips == 2)
+                assert(type(d.empty) == "table")
+                obj.score = d.coins
+            end
+            function wipe_state()
+                clear_progress()
+            end
+            function bad_arg()
+                save_progress(42)
+            end
+            function bad_key()
+                save_progress({ [1] = "x" })
+            end
+            function bad_cycle()
+                local t = {}
+                t.self = t
+                save_progress(t)
+            end
+            function too_big()
+                save_progress({ blob = string.rep("a", 70000) })
+            end
+        "#;
+        let mut rng = Rng::new(1);
+        let mut messages = Vec::new();
+        let mut runner = Runner::compile(
+            source,
+            "code.lua",
+            &properties,
+            &[],
+            &[],
+            &[],
+            &mut rng,
+            &mut messages,
+            &[],
+            Rc::default(),
+            ObjectParser::default(),
+        )
+        .expect("compile");
+
+        let mut deletes = Vec::new();
+        let mut moved = vec![false; 1];
+        let mut window = super::super::sound::SoundWindow::new(0);
+        let mut save = SaveStore::default();
+
+        runner
+            .run(
+                "read_state",
+                &[id],
+                &mut world,
+                &mut rng,
+                &mut deletes,
+                &mut moved,
+                window.marks(),
+                &mut messages,
+                &mut save,
+            )
+            .expect("read empty");
+        assert_eq!(world.number_like(id, score), Some(-1.0));
+        assert!(!save.has_save());
+        assert!(!save.take_changed());
+
+        runner
+            .run(
+                "write_state",
+                &[],
+                &mut world,
+                &mut rng,
+                &mut deletes,
+                &mut moved,
+                window.marks(),
+                &mut messages,
+                &mut save,
+            )
+            .expect("write");
+        assert!(save.has_save());
+        assert!(save.take_changed());
+        assert!(!save.take_changed());
+        let saved = save.data().unwrap().to_string();
+
+        let mut reloaded = SaveStore::default();
+        reloaded.set_from_host(Some(saved));
+        assert!(reloaded.has_save());
+        assert!(!reloaded.take_changed());
+        runner
+            .run(
+                "read_state",
+                &[id],
+                &mut world,
+                &mut rng,
+                &mut deletes,
+                &mut moved,
+                window.marks(),
+                &mut messages,
+                &mut reloaded,
+            )
+            .expect("read saved");
+        assert_eq!(world.number_like(id, score), Some(135.0));
+
+        runner
+            .run(
+                "wipe_state",
+                &[],
+                &mut world,
+                &mut rng,
+                &mut deletes,
+                &mut moved,
+                window.marks(),
+                &mut messages,
+                &mut reloaded,
+            )
+            .expect("wipe");
+        assert!(!reloaded.has_save());
+        assert!(reloaded.take_changed());
+
+        for bad in ["bad_arg", "bad_key", "bad_cycle", "too_big"] {
+            assert!(
+                runner
+                    .run(
+                        bad,
+                        &[],
+                        &mut world,
+                        &mut rng,
+                        &mut deletes,
+                        &mut moved,
+                        window.marks(),
+                        &mut messages,
+                        &mut save,
+                    )
+                    .is_err(),
+                "{bad} must fail"
+            );
+        }
+
+        let mut host_check = SaveStore::default();
+        host_check.set_from_host(Some("not-json".to_string()));
+        assert!(!host_check.has_save());
+        host_check.set_from_host(Some("[1,2,3]".to_string()));
+        assert!(!host_check.has_save());
+        host_check.set_from_host(Some(format!(
+            "{{\"x\":\"{}\"}}",
+            "a".repeat(MAX_SAVE_DATA_BYTES)
+        )));
+        assert!(!host_check.has_save());
+
+        for top in ["save_progress({})", "load_progress()", "clear_progress()"] {
+            let err = load_and_capture_error(top).expect("top-level save call must fail");
+            assert!(
+                err.message.contains("мира ещё нет"),
+                "{top}: {}",
+                err.message
+            );
+        }
     }
 }

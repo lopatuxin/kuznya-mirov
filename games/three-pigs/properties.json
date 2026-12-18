@@ -159,6 +159,8 @@
     "from_x": "number",
     "from_y": "number",
     "to_x": "number",
-    "to_y": "number"
+    "to_y": "number",
+    "reset_save": "flag",
+    "save_loaded": "flag"
   }
 }

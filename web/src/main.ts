@@ -5,6 +5,7 @@ import { computeCanvasLayout } from "./canvasLayout";
 import { formatError, formatErrorScreen, type EngineError } from "./engineErrors";
 import { loadGameOptions, type GameOptionsResult } from "./gameOptions";
 import { reportFullscreenToEngine, toggleFullscreen } from "./fullscreen";
+import { browserSaveStorage, restoreGameSave, saveGameIfChanged } from "./gameSave";
 import { gameListSearch, resolveGameName } from "./gameSelection";
 import { browserStorage, restorePlayerSettings, savePlayerSettingsIfChanged } from "./playerSettings";
 import { createHttpProjectFileReader, loadProject, type LoadedMusicVerdict, type LoadedSound } from "./projectLoader";
@@ -311,6 +312,7 @@ function runLoop(
     }
     // «Экраны и состояние» → «Команды», `exit`: мир уже уничтожен, дальше кадров нет — страница уходит к списку игр.
     if (result.status === "exit") {
+      servePlayerRequests();
       goToGameList();
       return;
     }
@@ -373,10 +375,13 @@ async function runGame(gameName: string): Promise<void> {
   // «Экраны и состояние» → «Настройки игрока»: сохранённое уходит движку до первого `tick`, а сменившееся
   // записывается после каждого; полный экран страница меняет по просьбе движка и сообщает, каково окно.
   const storage = browserStorage();
+  const saveStorage = browserSaveStorage();
   restorePlayerSettings(engine, storage, gameName);
+  restoreGameSave(engine, saveStorage, gameName);
   reportFullscreenToEngine(engine, document);
   const servePlayerRequests = (): void => {
     savePlayerSettingsIfChanged(engine, storage, gameName);
+    saveGameIfChanged(engine, saveStorage, gameName);
     if (engine.take_fullscreen_request()) void toggleFullscreen(canvas, document);
   };
 

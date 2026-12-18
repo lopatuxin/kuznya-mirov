@@ -339,7 +339,34 @@
           "image": "menu_play_btn",
           "image_hover": "menu_play_btn_hover",
           "image_pressed": "menu_play_btn_pressed",
+          "when_save": false,
           "on_click": ["new_game", "game"]
+        },
+        {
+          "kind": "button",
+          "anchor": "center",
+          "offset": [-265, 385],
+          "size": [490, 130],
+          "text": "",
+          "font": "ui",
+          "image": "menu_continue_btn",
+          "image_hover": "menu_continue_btn_hover",
+          "image_pressed": "menu_continue_btn_pressed",
+          "when_save": true,
+          "on_click": ["new_game", "game"]
+        },
+        {
+          "kind": "button",
+          "anchor": "center",
+          "offset": [265, 385],
+          "size": [490, 130],
+          "text": "",
+          "font": "ui",
+          "image": "menu_new_game_btn",
+          "image_hover": "menu_new_game_btn_hover",
+          "image_pressed": "menu_new_game_btn_pressed",
+          "when_save": true,
+          "on_click": ["new_game", "game", { "соломенная_хижина.reset_save": true }]
         },
         {
           "kind": "switch",
@@ -619,7 +646,34 @@
           "image": "settings_continue_btn",
           "image_hover": "settings_continue_btn_hover",
           "image_pressed": "settings_continue_btn_pressed",
+          "when_save": false,
           "on_click": ["resume"]
+        },
+        {
+          "kind": "button",
+          "anchor": "center",
+          "offset": [-205, 358],
+          "size": [370, 94],
+          "text": "",
+          "font": "ui",
+          "image": "settings_continue_btn",
+          "image_hover": "settings_continue_btn_hover",
+          "image_pressed": "settings_continue_btn_pressed",
+          "when_save": true,
+          "on_click": ["resume"]
+        },
+        {
+          "kind": "button",
+          "anchor": "center",
+          "offset": [205, 358],
+          "size": [370, 94],
+          "text": "",
+          "font": "ui",
+          "image": "menu_new_game_btn",
+          "image_hover": "menu_new_game_btn_hover",
+          "image_pressed": "menu_new_game_btn_pressed",
+          "when_save": true,
+          "on_click": ["new_game", "game", { "соломенная_хижина.reset_save": true }]
         }
       ]
     },
@@ -755,7 +809,34 @@
           "image": "menu_back_btn",
           "image_hover": "menu_back_btn_hover",
           "image_pressed": "menu_back_btn_pressed",
+          "when_save": false,
           "on_click": ["resume"]
+        },
+        {
+          "kind": "button",
+          "anchor": "center",
+          "offset": [-200, 358],
+          "size": [340, 94],
+          "text": "",
+          "font": "ui",
+          "image": "menu_back_btn",
+          "image_hover": "menu_back_btn_hover",
+          "image_pressed": "menu_back_btn_pressed",
+          "when_save": true,
+          "on_click": ["resume"]
+        },
+        {
+          "kind": "button",
+          "anchor": "center",
+          "offset": [190, 358],
+          "size": [370, 94],
+          "text": "",
+          "font": "ui",
+          "image": "menu_new_game_btn",
+          "image_hover": "menu_new_game_btn_hover",
+          "image_pressed": "menu_new_game_btn_pressed",
+          "when_save": true,
+          "on_click": ["new_game", "game", { "соломенная_хижина.reset_save": true }]
         }
       ]
     },

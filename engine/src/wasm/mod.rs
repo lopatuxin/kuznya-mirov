@@ -2563,7 +2563,7 @@ impl Engine {
             &model_texture_bytes,
             motions.as_deref(),
         ) {
-            Ok((mut game, screens_config, warnings, image_order)) => {
+            Ok((game, screens_config, warnings, image_order)) => {
                 // «Картинки» → «Атлас и отрисовка»: `load_rest` just checked every declared
                 // image's own verdict/dimensions, but not whether the whole set fits in one
                 // 2048×2048 canvas — that's the render layer's job, so it only runs once the
@@ -2682,8 +2682,7 @@ impl Engine {
                     };
                     self.renderer.add_font(family, settings);
                 }
-                let mut screen_state = ScreenState::from_config(&screens_config);
-                screens::initialize_screen(&mut game, &screens_config, &mut screen_state);
+                let screen_state = ScreenState::from_config(&screens_config);
                 self.screen_state = Some(screen_state);
                 self.screens_config = Some(screens_config);
                 self.terrain_mesh = TerrainMesh::build(game.world.terrain(), game.scene.background);
@@ -3722,6 +3721,25 @@ impl Engine {
         self.screen_state
             .as_mut()
             .is_some_and(ScreenState::take_settings_changed)
+    }
+
+    pub fn game_save(&self) -> Option<String> {
+        self.game
+            .as_ref()
+            .and_then(|game| game.save_data().map(str::to_string))
+    }
+
+    pub fn set_game_save(&mut self, json: Option<String>) {
+        if let Some(game) = self.game.as_mut() {
+            game.set_save_data(json);
+            if let Some(state) = self.screen_state.as_mut() {
+                state.set_has_save(game.has_save());
+            }
+        }
+    }
+
+    pub fn take_game_save_changed(&mut self) -> bool {
+        self.game.as_mut().is_some_and(Game::take_save_changed)
     }
 
     /// Нажат ли переключатель «Во весь экран» с прошлого вопроса; страница читает после каждого `tick`,

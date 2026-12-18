@@ -540,6 +540,7 @@ pub enum Element {
         /// «Ветер и частицы» → «На экране»: свойства частиц панели; `Some` — панель названа источником,
         /// даже если ни один эффект не включён.
         particles: Option<Settings>,
+        when_save: Option<bool>,
     },
     Label {
         placement: Placement,
@@ -554,6 +555,7 @@ pub enum Element {
         /// «Наведение»: номер элемента экрана — места, пока курсор над которым надпись рисуется.
         show_on_hover: Option<usize>,
         show_on_pointer: Option<usize>,
+        when_save: Option<bool>,
     },
     Button {
         placement: Placement,
@@ -580,6 +582,7 @@ pub enum Element {
         needs_choice: Option<String>,
         /// «Выбор»: цвет подписи запертой кнопки; без него — `text_color` с прозрачностью 45 %.
         text_color_disabled: Option<[f32; 4]>,
+        when_save: Option<bool>,
     },
     /// «Шкала»: подложка на весь прямоугольник и заливка от левого края на долю `value / max`
     /// объекта элемента — объекта отбора `for_` или строки списка.
@@ -795,6 +798,20 @@ impl Element {
             | Element::Button { for_, .. }
             | Element::Bar { for_, .. } => for_.as_ref(),
             Element::List { .. }
+            | Element::Board(_)
+            | Element::Slider { .. }
+            | Element::Switch { .. }
+            | Element::Key { .. } => None,
+        }
+    }
+
+    pub fn when_save(&self) -> Option<bool> {
+        match self {
+            Element::Panel { when_save, .. }
+            | Element::Label { when_save, .. }
+            | Element::Button { when_save, .. } => *when_save,
+            Element::Bar { .. }
+            | Element::List { .. }
             | Element::Board(_)
             | Element::Slider { .. }
             | Element::Switch { .. }
@@ -1178,6 +1195,7 @@ pub struct ScreenState {
     pointer: bool,
     callback_hover: Option<CallbackHover>,
     suppress_hover: bool,
+    has_save: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1229,7 +1247,16 @@ impl ScreenState {
             pointer: false,
             callback_hover: None,
             suppress_hover: false,
+            has_save: false,
         }
+    }
+
+    pub fn has_save(&self) -> bool {
+        self.has_save
+    }
+
+    pub fn set_has_save(&mut self, has_save: bool) {
+        self.has_save = has_save;
     }
 
     /// Номер последнего открытия экрана: растёт при каждой смене экрана, в том числе на тот же, а у нового
@@ -1582,10 +1609,12 @@ fn switch_to(
 }
 
 fn enter_screen(game: &mut Game, config: &ScreensConfig, state: &mut ScreenState) {
+    state.set_has_save(game.has_save());
     state.entered = true;
     if let Some(run) = config.screens[state.active()].on_enter {
         apply_command_recording(ButtonCommand::Run(run), None, game, config, state, None);
     }
+    state.set_has_save(game.has_save());
 }
 
 pub fn initialize_screen(game: &mut Game, config: &ScreensConfig, state: &mut ScreenState) {
@@ -1614,6 +1643,7 @@ fn apply_command_recording(
     events: Option<&mut Vec<RecordedEvent>>,
 ) {
     let mut events = events;
+    state.set_has_save(game.has_save());
     if matches!(
         cmd,
         ButtonCommand::ShowScreen(_)
@@ -1672,6 +1702,7 @@ fn apply_command_recording(
             }
         }
     }
+    state.set_has_save(game.has_save());
     if let Some(events) = events {
         events.push(RecordedEvent::Command {
             screen: screen_before,
@@ -1741,7 +1772,9 @@ pub fn tick(
     dt_seconds: f64,
 ) {
     runner.advance_or_reset(game, dt_seconds, state.is_live(config));
+    state.set_has_save(game.has_save());
     handle_outcome(game, config, state);
+    state.set_has_save(game.has_save());
 }
 
 fn tick_keeping_marks(
@@ -1752,7 +1785,9 @@ fn tick_keeping_marks(
     dt_seconds: f64,
 ) {
     runner.advance_or_reset_keeping_marks(game, dt_seconds, state.is_live(config));
+    state.set_has_save(game.has_save());
     handle_outcome(game, config, state);
+    state.set_has_save(game.has_save());
 }
 
 /// «Звук» → «Один вызов движка», пункт 5: writes the active screen's
@@ -2525,6 +2560,7 @@ pub fn process_ui_queue_recording(
     mut events: Option<&mut Vec<RecordedEvent>>,
     apply_now: bool,
 ) {
+    state.set_has_save(game.has_save());
     initialize_screen(game, config, state);
     cancel_drag_from_previous_screen(mouse, state.opened());
     refresh_callback_hover(mouse, game, config, state, viewport, events.as_deref_mut());
@@ -2748,7 +2784,9 @@ pub fn advance_one_step(
         let input = game.take_input_snapshot();
         game.step(input);
     }
+    state.set_has_save(game.has_save());
     handle_outcome(game, config, state);
+    state.set_has_save(game.has_save());
     write_sound_frame(game, config, state);
     stepped
 }

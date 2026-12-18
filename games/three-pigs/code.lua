@@ -22,8 +22,8 @@ local TIER2 = {
   torch_death_frames = 16,
   torch_death_fps = 18,
   torch_strike_frame = 12,
-  torch_hp_mult = 2.4,
-  torch_dmg_mult = 1.4,
+  torch_hp_mult = 2.0,
+  torch_dmg_mult = 1.15,
   rammer_run_frames = 14,
   rammer_run_fps = 12,
   rammer_attack_frames = 16,
@@ -31,7 +31,7 @@ local TIER2 = {
   rammer_death_frames = 16,
   rammer_death_fps = 15,
   rammer_strike_frame = 9,
-  rammer_hp_mult = 4.2,
+  rammer_hp_mult = 3.2,
   rammer_armor_mult = 0.65,
   rammer_first_hit_mult = 1.5,
   rammer_stakes_stun_sec = 3.0,
@@ -39,7 +39,7 @@ local TIER2 = {
   wall_fire_fps = 14,
   wall_fire_dur = 4.0,
   wall_fire_tick = 0.5,
-  wall_fire_tick_dmg = 3,
+  wall_fire_tick_dmg = 2,
   layer_wall_fire = 43,
   wall_fire_spots = {
     { x = 11.25, y = 8.05, w = 0.86, h = 1.00, phase = 0 },
@@ -70,7 +70,7 @@ local WOLF_BASE_HP = 4
 local WOLF_BASE_COUNT = 8
 local WOLF_MAX_COUNT = 22
 local WAVE_POWER_STEP = 1.5
-local LEVEL_POWER_STEP = 6.5
+local LEVEL_POWER_STEP = 4.8
 local WOLF_BASE_REWARD = 5
 local WOLF_REWARD_PER_LEVEL = 2
 local MAX_WOLVES = 20
@@ -899,7 +899,7 @@ end
 local function wave_spawn_interval(level, wave)
   local lvl = math.max(1, math.floor((level or 1) + 0.5))
   local wv = math.max(1, math.floor((wave or 1) + 0.5))
-  local base = math.max(0.38, 1.05 * (0.88 ^ (wv - 1)) * (0.78 ^ (lvl - 1)))
+  local base = math.max(0.38, 1.05 * (0.88 ^ (wv - 1)) * (0.85 ^ (lvl - 1)))
   return base * (0.85 + math.random() * 0.30)
 end
 
@@ -1300,6 +1300,63 @@ function toggle_pause()
   end
 end
 
+local function sync_levels_from_world()
+  local nodes = find({ has = { "tree_node" } })
+  if #nodes == 0 then
+    return
+  end
+  for i = 1, #TREE_NODES do
+    upgrade_levels[TREE_NODES[i].key] = 0
+  end
+  for i = 1, #nodes do
+    local n = nodes[i]
+    local idx = math.floor((n.node_id or 0) + 0.5)
+    local def = TREE_NODES[idx]
+    if def ~= nil then
+      upgrade_levels[def.key] = math.floor((n.node_level or 0) + 0.5)
+    end
+  end
+end
+
+local function clamp_saved_int(val, min_v, max_v, fallback)
+  if type(val) ~= "number" or val ~= val or val == math.huge or val == -math.huge then
+    return fallback
+  end
+  local n = math.floor(val + 0.5)
+  if n < min_v then
+    return min_v
+  end
+  if max_v ~= nil and n > max_v then
+    return max_v
+  end
+  return n
+end
+
+local function save_game_state(hut)
+  if hut == nil then
+    return
+  end
+  sync_levels_from_world()
+  local saved_upgrades = {}
+  for i = 1, #TREE_NODES do
+    local key = TREE_NODES[i].key
+    local lvl = upg(key)
+    if lvl > 0 then
+      saved_upgrades[key] = lvl
+    end
+  end
+  save_progress({
+    v = 1,
+    level = math.max(1, math.floor((hut.level or 1) + 0.5)),
+    highest_cleared_level = math.max(0, math.floor((hut.highest_cleared_level or 0) + 0.5)),
+    coins = math.max(0, math.floor((hut.coins or 0) + 0.5)),
+    fangs = math.max(0, math.floor((hut.fangs or 0) + 0.5)),
+    best_score = math.max(0, math.floor((hut.best_score or 0) + 0.5)),
+    runs_finished = math.max(0, math.floor((hut.runs_finished or 0) + 0.5)),
+    upgrades = saved_upgrades,
+  })
+end
+
 local function finish_run(hut)
   local run_score = math.floor(hut.level + 0.5) * 100 + math.floor(hut.wave + 0.5)
   local prev_best = math.floor(hut.best_score + 0.5)
@@ -1317,6 +1374,7 @@ local function finish_run(hut)
   hut.defeat_anim_time = 0
   hut.display_run_coins = 0
   hut.display_run_wolves = 0
+  save_game_state(hut)
   set_music(nil)
   play_sound("level_lose")
 end
@@ -1371,6 +1429,7 @@ local function finish_level_victory(hut)
     c.anim_frame = 0
   end
   set_cauldron_fx_visibility(0, 0, false)
+  save_game_state(hut)
 
   set_music(nil)
   play_sound("level_win")
@@ -1393,21 +1452,6 @@ local function tick_defeat_countup(hut)
     local eased = 1 - (1 - u) * (1 - u)
     hut.display_run_coins = math.floor(target_coins * eased + 0.5)
     hut.display_run_wolves = math.floor(target_wolves * eased + 0.5)
-  end
-end
-
-local function sync_levels_from_world()
-  for i = 1, #TREE_NODES do
-    upgrade_levels[TREE_NODES[i].key] = 0
-  end
-  local nodes = find({ has = { "tree_node" } })
-  for i = 1, #nodes do
-    local n = nodes[i]
-    local idx = math.floor((n.node_id or 0) + 0.5)
-    local def = TREE_NODES[idx]
-    if def ~= nil then
-      upgrade_levels[def.key] = math.floor((n.node_level or 0) + 0.5)
-    end
   end
 end
 
@@ -1602,7 +1646,6 @@ local function refresh_tree_objects(hut, ui)
 end
 
 local function ensure_tree_objects(hut, ui)
-  sync_levels_from_world()
   local existing = find({ has = { "tree_node" } })
   if #existing > 0 then
     refresh_tree_objects(hut, ui)
@@ -1695,6 +1738,7 @@ local function try_buy_node(idx)
   sync_hut_visuals(hut)
   play_sound("upgrade_buy")
   refresh_tree_objects(hut, ui)
+  save_game_state(hut)
 end
 
 function on_enter_upgrades()
@@ -1703,6 +1747,7 @@ function on_enter_upgrades()
   if hut == nil or ui == nil then
     return
   end
+  sync_levels_from_world()
   ensure_tree_objects(hut, ui)
 end
 
@@ -1775,18 +1820,84 @@ function restart_run()
   start_wave(hut, hut.level, 1)
 end
 
-function on_enter_game()
-  sync_levels_from_world()
-  local hut = find_hut()
-  if hut ~= nil then
-    if hut.run_over then
-      restart_run()
-    elseif hut.hut_collapsing then
-      sync_hut_visuals(hut)
-      set_music(nil)
-    else
-      sync_hut_visuals(hut)
+local function apply_saved_state(hut, data)
+  for i = 1, #TREE_NODES do
+    upgrade_levels[TREE_NODES[i].key] = 0
+  end
+  if type(data.upgrades) == "table" then
+    for i = 1, #TREE_NODES do
+      local def = TREE_NODES[i]
+      upgrade_levels[def.key] = clamp_saved_int(data.upgrades[def.key], 0, def.max_level, 0)
     end
+    for i = 1, #TREE_NODES do
+      local def = TREE_NODES[i]
+      if def.parent > 0 and upg(TREE_NODES[def.parent].key) < 1 then
+        upgrade_levels[def.key] = 0
+      end
+    end
+  end
+  hut.level = clamp_saved_int(data.level, 1, 99, 1)
+  hut.highest_cleared_level = clamp_saved_int(data.highest_cleared_level, 0, 99, 0)
+  hut.coins = clamp_saved_int(data.coins, 0, nil, 0)
+  hut.fangs = clamp_saved_int(data.fangs, 0, 99, 0)
+  hut.best_score = clamp_saved_int(data.best_score, 0, nil, 0)
+  hut.runs_finished = clamp_saved_int(data.runs_finished, 0, nil, 0)
+  ensure_tree_objects(hut, find_tree_ui())
+  hut.max_hp = effective_hut_max_hp()
+  hut.hp = hut.max_hp
+  sync_hut_hp_band(hut)
+  reset_bear_trap()
+  sync_hut_visuals(hut)
+  reset_cauldron()
+  start_wave(hut, hut.level, 1)
+end
+
+function on_enter_game()
+  local hut = find_hut()
+  if hut == nil then
+    return
+  end
+  if hut.reset_save then
+    hut.reset_save = false
+    hut.save_loaded = true
+    clear_progress()
+    for i = 1, #TREE_NODES do
+      upgrade_levels[TREE_NODES[i].key] = 0
+    end
+    hut.level = 1
+    hut.highest_cleared_level = 0
+    hut.coins = 0
+    hut.fangs = 0
+    hut.best_score = 0
+    hut.runs_finished = 0
+    hut.max_hp = effective_hut_max_hp()
+    hut.hp = hut.max_hp
+    sync_hut_hp_band(hut)
+    reset_bear_trap()
+    sync_hut_visuals(hut)
+    reset_cauldron()
+    start_wave(hut, 1, 1)
+    return
+  end
+  if not hut.save_loaded then
+    hut.save_loaded = true
+    local data = load_progress()
+    if data ~= nil then
+      if type(data) == "table" and data.v == 1 then
+        apply_saved_state(hut, data)
+        return
+      end
+      clear_progress()
+    end
+  end
+  sync_levels_from_world()
+  if hut.run_over then
+    restart_run()
+  elseif hut.hut_collapsing then
+    sync_hut_visuals(hut)
+    set_music(nil)
+  else
+    sync_hut_visuals(hut)
   end
 end
 

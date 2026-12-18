@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::building;
 use super::climb;
-use super::code::{CodeError, Runner as CodeRunner};
+use super::code::{CodeError, Runner as CodeRunner, SaveStore};
 use super::footprint::Footprint;
 use super::grid::{Rect, SpatialGrid, largest_dimension};
 use super::input::{KeyAction, KeyEvent};
@@ -33,6 +33,7 @@ use super::world::World;
 pub struct CodeEnv<'a> {
     pub runner: &'a mut CodeRunner,
     pub messages: &'a mut Vec<String>,
+    pub save: &'a mut SaveStore,
 }
 
 fn run_missing() -> CodeError {
@@ -85,6 +86,7 @@ fn run_code(
             moved,
             marks.reborrow(),
             env.messages,
+            env.save,
         )
         .map_err(|mut err| {
             err.rule = Some(rule.to_string());

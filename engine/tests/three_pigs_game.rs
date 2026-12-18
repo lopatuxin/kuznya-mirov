@@ -162,7 +162,7 @@ fn load_three_pigs() -> (
 fn three_pigs_map_loads_without_errors_or_warnings() {
     let (game, _screens, warnings, image_names) = load_three_pigs();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
-    assert_eq!(image_names.len(), 207);
+    assert_eq!(image_names.len(), 213);
 
     let cauldron_id = game
         .world
@@ -1158,7 +1158,7 @@ fn wave_plaque_displays_level_and_waves_and_tracks_progression_and_reset() {
     assert_eq!(game.world.number_like(hut_id, p_level), Some(2.0));
     assert_eq!(game.world.number_like(hut_id, p_wave), Some(1.0));
     assert_eq!(game.world.number_like(hut_id, p_hp), Some(100.0));
-    assert_eq!(game.world.number_like(hut_id, p_wave_remaining), Some(12.0));
+    assert_eq!(game.world.number_like(hut_id, p_wave_remaining), Some(15.0));
     assert_eq!(
         game.world
             .ids()
@@ -9227,4 +9227,573 @@ fn level_two_torch_wolves_ignite_wall_and_armored_rammers_resist_and_disrupt_tra
     assert_eq!(game.world.number_like(hut_id, p_fire_timer), Some(0.0));
     assert_eq!(game.world.number_like(hut_id, p_stakes_stun), Some(0.0));
     assert!(!game.world.ids().any(|id| game.world.flag(id, p_wall_fire)));
+}
+
+fn simulate_level_two_wave_one(
+    buys: &[(i64, usize)],
+    min_in_zone: usize,
+) -> (bool, bool, f64, usize, usize, f64, f64, f64, f64) {
+    let (mut game, _screens, warnings, _image_names) = load_three_pigs();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let p_hut = prop(&game, "hut");
+    let p_coins = prop(&game, "coins");
+    let p_fangs = prop(&game, "fangs");
+    let p_level = prop(&game, "level");
+    let p_wave = prop(&game, "wave");
+    let p_max_hp = prop(&game, "max_hp");
+    let p_damage = prop(&game, "damage");
+    let p_collapsing = prop(&game, "hut_collapsing");
+    let p_cauldron = prop(&game, "cauldron");
+    let p_ready = prop(&game, "cauldron_ready");
+    let p_wolf = prop(&game, "wolf");
+    let p_wolf_id = prop(&game, "wolf_id");
+    let p_torch = prop(&game, "wolf_torch");
+    let p_rammer = prop(&game, "wolf_rammer");
+    let p_tree_ui = prop(&game, "tree_ui");
+    let p_sel_index = prop(&game, "sel_index");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    let ui_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_tree_ui))
+        .expect("tree_ui");
+    let cauldron_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_cauldron))
+        .expect("котёл");
+
+    game.world.set_number(hut_id, p_coins, 50_000.0);
+    game.world.set_number(hut_id, p_fangs, 5.0);
+    game.run_screen_function("on_enter_upgrades", None, "test");
+    for &(node_id, times) in buys {
+        game.world.set_number(ui_id, p_sel_index, node_id as f64);
+        for _ in 0..times {
+            game.run_screen_function("buy_selected_upgrade", None, "test");
+        }
+    }
+    game.world.set_number(hut_id, p_coins, 0.0);
+    game.world.set_number(hut_id, p_level, 2.0);
+    game.run_screen_function("restart_run", None, "test");
+
+    let mut seen_torch = BTreeSet::new();
+    let mut seen_rammer = BTreeSet::new();
+    let mut torch_hp = 0.0_f64;
+    let mut torch_dmg = 0.0_f64;
+    let mut rammer_hp = 0.0_f64;
+    let mut rammer_dmg = 0.0_f64;
+    let mut cleared = false;
+    let mut collapsed = false;
+
+    for _ in 0..3600 {
+        let in_zone = game
+            .world
+            .ids()
+            .filter(|&id| {
+                game.world.flag(id, p_wolf)
+                    && game
+                        .world
+                        .vec2(id, property::POSITION)
+                        .is_some_and(|p| p[0] <= 20.6 && p[1] >= 5.8 && p[1] <= 12.6)
+            })
+            .count();
+        if game.world.flag(cauldron_id, p_ready) && in_zone >= min_in_zone {
+            game.run_screen_function("use_cauldron", None, "test");
+        }
+        game.step(StepInput::empty());
+        if let Some(error) = game.code_error() {
+            panic!("ошибка Lua на 2-м уровне: {}", error.message);
+        }
+        for id in game.world.ids() {
+            if !game.world.flag(id, p_wolf) {
+                continue;
+            }
+            let wid = game.world.number_like(id, p_wolf_id).unwrap().round() as i64;
+            let hp = game.world.number_like(id, p_max_hp).unwrap();
+            let dmg = game.world.number_like(id, p_damage).unwrap();
+            if game.world.flag(id, p_rammer) {
+                seen_rammer.insert(wid);
+                rammer_hp = hp;
+                rammer_dmg = dmg;
+            } else if game.world.flag(id, p_torch) {
+                seen_torch.insert(wid);
+                torch_hp = hp;
+                torch_dmg = dmg;
+            }
+        }
+        let wave = game.world.number_like(hut_id, p_wave).unwrap().round() as i64;
+        if wave >= 2 {
+            cleared = true;
+            break;
+        }
+        if game.world.flag(hut_id, p_collapsing) {
+            collapsed = true;
+            break;
+        }
+    }
+
+    let coins = game.world.number_like(hut_id, p_coins).unwrap_or(0.0);
+    (
+        cleared,
+        collapsed,
+        coins,
+        seen_torch.len(),
+        seen_rammer.len(),
+        torch_hp,
+        torch_dmg,
+        rammer_hp,
+        rammer_dmg,
+    )
+}
+
+#[test]
+fn level_two_wave_one_spawns_four_rammers_stronger_torch_wolves_and_blocks_first_run() {
+    let base_l1: Vec<(i64, usize)> = vec![
+        (1, 1),
+        (2, 3),
+        (3, 3),
+        (19, 3),
+        (20, 3),
+        (21, 2),
+        (25, 3),
+        (26, 3),
+        (27, 2),
+        (28, 2),
+    ];
+    let mut l1_with_traps2 = base_l1.clone();
+    l1_with_traps2.extend_from_slice(&[(9, 2), (10, 2)]);
+
+    let mut best_l1_coins = 0.0_f64;
+    for min_in_zone in [2usize, 3, 4] {
+        let (cleared, collapsed, coins, n_torch, n_rammer, t_hp, t_dmg, r_hp, r_dmg) =
+            simulate_level_two_wave_one(&l1_with_traps2, min_in_zone);
+        assert!(
+            !cleared && collapsed,
+            "1-я волна 2-го уровня не должна проходиться сборкой 1-го уровня при min_in_zone={min_in_zone}"
+        );
+        assert_eq!(
+            n_rammer, 4,
+            "на 1-й волне 2-го уровня должно быть 4 больших волка"
+        );
+        assert!(
+            n_torch >= 10,
+            "маленьких поджигателей должно быть не меньше 10: {n_torch}"
+        );
+        assert!(
+            t_hp >= 14.0 && t_dmg >= 14.0,
+            "поджигатели слишком слабые: hp={t_hp}, dmg={t_dmg}"
+        );
+        assert!(
+            r_hp >= 22.0 && r_dmg >= 19.0,
+            "таранщики слишком слабые: hp={r_hp}, dmg={r_dmg}"
+        );
+        best_l1_coins = best_l1_coins.max(coins);
+    }
+    assert!(
+        best_l1_coins >= 80.0,
+        "проигранный забег на 1-й волне 2-го уровня должен приносить монеты: вышло {best_l1_coins}"
+    );
+
+    for trophy_id in [4i64, 22, 29] {
+        let mut with_trophy = base_l1.clone();
+        with_trophy.push((trophy_id, 1));
+        let (cleared, collapsed, _, _, _, _, _, _, _) =
+            simulate_level_two_wave_one(&with_trophy, 3);
+        assert!(
+            !cleared && collapsed,
+            "с одним стартовым трофеем {trophy_id} без дальнейшей прокачки 1-я волна 2-го уровня не должна проходиться с первого захода"
+        );
+    }
+
+    let mut bow_path = base_l1.clone();
+    bow_path.extend_from_slice(&[(29, 1), (33, 1)]);
+    let (cleared, collapsed, _, n_torch, n_rammer, _, _, _, _) =
+        simulate_level_two_wave_one(&bow_path, 3);
+    assert!(
+        cleared && !collapsed,
+        "ветка лука с 1 уровнем наконечников должна проходить 1-ю волну 2-го уровня"
+    );
+    assert_eq!(n_rammer, 4);
+    assert!(n_torch >= 10);
+
+    let mut tar_path = l1_with_traps2.clone();
+    tar_path.extend_from_slice(&[(22, 1), (23, 1)]);
+    let (cleared, collapsed, _, _, _, _, _, _, _) = simulate_level_two_wave_one(&tar_path, 3);
+    assert!(
+        cleared && !collapsed,
+        "ветка смолы с жаром толпы должна проходить 1-ю волну 2-го уровня"
+    );
+
+    let mut wood_path = l1_with_traps2.clone();
+    wood_path.extend_from_slice(&[(4, 1), (5, 2)]);
+    let (cleared, collapsed, _, _, _, _, _, _, _) = simulate_level_two_wave_one(&wood_path, 3);
+    assert!(
+        cleared && !collapsed,
+        "ветка деревянного дома с шипами должна проходить 1-ю волну 2-го уровня"
+    );
+}
+
+#[test]
+fn save_progress_persists_across_reload_and_reset_starts_fresh() {
+    let viewport = [1920.0_f32, 1080.0];
+    let rects_overlap = |a: [f32; 4], b: [f32; 4]| -> bool {
+        a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1]
+    };
+
+    let find_button_rect = |img: &str,
+                            game: &Game,
+                            screens: &engine::core::screens::ScreensConfig,
+                            state: &ScreenState,
+                            image_names: &[String]|
+     -> Option<[f32; 4]> {
+        let sid = state.active();
+        let parts = screen_layout(&screens.screens[sid], sid, &game.world, state, viewport);
+        parts.into_iter().find_map(|p| {
+            let Part::Element(placed) = p else {
+                return None;
+            };
+            let Element::Button {
+                fill: Fill::Image { image, .. },
+                ..
+            } = placed.element
+            else {
+                return None;
+            };
+            (image_names[*image] == img).then_some(placed.rect)
+        })
+    };
+
+    let click_rect = |rect: [f32; 4],
+                      queue: &mut UiQueue,
+                      mouse: &mut MouseState,
+                      game: &mut Game,
+                      screens: &engine::core::screens::ScreensConfig,
+                      state: &mut ScreenState| {
+        queue.push_mouse_move(rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
+        queue.push_mouse_down();
+        queue.push_mouse_up();
+        screens::process_ui_queue(queue, mouse, game, screens, state, viewport);
+    };
+
+    let (mut game, screens, warnings, image_names, _) = load_three_pigs_raw();
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+    let menu_id = screen_id_by_name(&screens, "menu");
+    let game_id = screen_id_by_name(&screens, "game");
+    let upgrades_id = screen_id_by_name(&screens, "upgrades");
+    let game_settings_id = screen_id_by_name(&screens, "game_settings");
+    let upgrades_settings_id = screen_id_by_name(&screens, "upgrades_settings");
+
+    let mut state = ScreenState::from_config(&screens);
+    let mut queue = UiQueue::new();
+    let mut mouse = MouseState::default();
+    assert_eq!(state.active(), menu_id);
+    assert!(!game.has_save());
+    assert!(find_button_rect("menu_play_btn", &game, &screens, &state, &image_names).is_some());
+    assert!(find_button_rect("menu_continue_btn", &game, &screens, &state, &image_names).is_none());
+    assert!(find_button_rect("menu_new_game_btn", &game, &screens, &state, &image_names).is_none());
+
+    let play_rect = find_button_rect("menu_play_btn", &game, &screens, &state, &image_names)
+        .expect("кнопка ИГРАТЬ");
+    click_rect(
+        play_rect, &mut queue, &mut mouse, &mut game, &screens, &mut state,
+    );
+    assert_eq!(state.active(), game_id);
+
+    let p_hut = prop(&game, "hut");
+    let p_level = prop(&game, "level");
+    let p_wave = prop(&game, "wave");
+    let p_wave_rem = prop(&game, "wave_remaining");
+    let p_brutes = prop(&game, "wave_brutes_remaining");
+    let p_boss = prop(&game, "wave_boss_remaining");
+    let p_coins = prop(&game, "coins");
+    let p_fangs = prop(&game, "fangs");
+    let p_highest = prop(&game, "highest_cleared_level");
+    let p_hp = prop(&game, "hp");
+    let p_max_hp = prop(&game, "max_hp");
+    let p_run_won = prop(&game, "run_won");
+    let p_tree_ui = prop(&game, "tree_ui");
+    let p_sel_index = prop(&game, "sel_index");
+    let p_tree_node = prop(&game, "tree_node");
+    let p_node_id = prop(&game, "node_id");
+    let p_node_level = prop(&game, "node_level");
+
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+    game.world.set_number(hut_id, p_level, 1.0);
+    game.world.set_number(hut_id, p_wave, 5.0);
+    game.world.set_number(hut_id, p_wave_rem, 0.0);
+    game.world.set_number(hut_id, p_brutes, 0.0);
+    game.world.set_number(hut_id, p_boss, 0.0);
+    game.world.set_number(hut_id, p_coins, 250.0);
+    for _ in 0..160 {
+        game.step(StepInput::empty());
+        if game.world.flag(hut_id, p_run_won) {
+            break;
+        }
+    }
+    assert!(
+        game.world.flag(hut_id, p_run_won),
+        "1-й уровень должен завершиться победой"
+    );
+    assert!(
+        game.has_save(),
+        "после победы на 1-м уровне должно появиться сохранение"
+    );
+    assert!(game.take_save_changed());
+
+    screens::apply_command(
+        screens::ButtonCommand::ShowScreen(upgrades_id),
+        &mut game,
+        &screens,
+        &mut state,
+    );
+    let ui_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_tree_ui))
+        .expect("tree_ui");
+    game.world.set_number(ui_id, p_sel_index, 1.0);
+    game.run_screen_function("buy_selected_upgrade", None, "test");
+    game.world.set_number(ui_id, p_sel_index, 2.0);
+    game.run_screen_function("buy_selected_upgrade", None, "test");
+    assert!(game.take_save_changed());
+    let coins_after_buy = game.world.number_like(hut_id, p_coins).unwrap();
+    let saved_json = game.save_data().expect("json сохранения").to_string();
+
+    let (mut game2, screens2, _, image_names2, _) = load_three_pigs_raw();
+    game2.set_save_data(Some(saved_json.clone()));
+    assert!(!game2.take_save_changed());
+    let mut state2 = ScreenState::from_config(&screens2);
+    state2.set_has_save(game2.has_save());
+    let mut queue2 = UiQueue::new();
+    let mut mouse2 = MouseState::default();
+
+    assert!(find_button_rect("menu_play_btn", &game2, &screens2, &state2, &image_names2).is_none());
+    let cont_rect = find_button_rect(
+        "menu_continue_btn",
+        &game2,
+        &screens2,
+        &state2,
+        &image_names2,
+    )
+    .expect("кнопка ПРОДОЛЖИТЬ");
+    let reset_rect = find_button_rect(
+        "menu_new_game_btn",
+        &game2,
+        &screens2,
+        &state2,
+        &image_names2,
+    )
+    .expect("кнопка НАЧАТЬ ЗАНОВО");
+    assert!(!rects_overlap(cont_rect, reset_rect));
+
+    click_rect(
+        cont_rect,
+        &mut queue2,
+        &mut mouse2,
+        &mut game2,
+        &screens2,
+        &mut state2,
+    );
+    assert_eq!(state2.active(), game_id);
+
+    let hut2 = game2
+        .world
+        .ids()
+        .find(|&id| game2.world.flag(id, p_hut))
+        .expect("хижина после загрузки");
+    assert_eq!(game2.world.number_like(hut2, p_level), Some(2.0));
+    assert_eq!(game2.world.number_like(hut2, p_wave), Some(1.0));
+    assert_eq!(game2.world.number_like(hut2, p_wave_rem), Some(15.0));
+    assert_eq!(game2.world.number_like(hut2, p_brutes), Some(4.0));
+    assert_eq!(
+        game2.world.number_like(hut2, p_coins),
+        Some(coins_after_buy)
+    );
+    assert_eq!(game2.world.number_like(hut2, p_fangs), Some(1.0));
+    assert_eq!(game2.world.number_like(hut2, p_highest), Some(1.0));
+    assert_eq!(game2.world.number_like(hut2, p_max_hp), Some(155.0));
+    assert_eq!(game2.world.number_like(hut2, p_hp), Some(155.0));
+    let hut_img = game2.world.image(hut2, property::IMAGE).unwrap();
+    assert_eq!(image_names2[hut_img], "straw_hut_w1");
+
+    screens::apply_command(
+        screens::ButtonCommand::ShowScreen(upgrades_id),
+        &mut game2,
+        &screens2,
+        &mut state2,
+    );
+    let node_level = |id_num: f64| -> f64 {
+        game2
+            .world
+            .ids()
+            .find(|&id| {
+                game2.world.flag(id, p_tree_node)
+                    && game2.world.number_like(id, p_node_id) == Some(id_num)
+            })
+            .and_then(|id| game2.world.number_like(id, p_node_level))
+            .unwrap_or(-1.0)
+    };
+    assert_eq!(node_level(1.0), 1.0);
+    assert_eq!(node_level(2.0), 1.0);
+
+    screens::apply_command(
+        screens::ButtonCommand::ShowScreen(upgrades_settings_id),
+        &mut game2,
+        &screens2,
+        &mut state2,
+    );
+    let upg_back = find_button_rect("menu_back_btn", &game2, &screens2, &state2, &image_names2)
+        .expect("НАЗАД в настройках дерева");
+    let upg_reset = find_button_rect(
+        "menu_new_game_btn",
+        &game2,
+        &screens2,
+        &state2,
+        &image_names2,
+    )
+    .expect("НАЧАТЬ ЗАНОВО в настройках дерева");
+    assert!(!rects_overlap(upg_back, upg_reset));
+
+    screens::apply_command(
+        screens::ButtonCommand::ShowScreen(game_id),
+        &mut game2,
+        &screens2,
+        &mut state2,
+    );
+    screens::apply_command(
+        screens::ButtonCommand::ShowScreen(game_settings_id),
+        &mut game2,
+        &screens2,
+        &mut state2,
+    );
+    let set_cont = find_button_rect(
+        "settings_continue_btn",
+        &game2,
+        &screens2,
+        &state2,
+        &image_names2,
+    )
+    .expect("ПРОДОЛЖИТЬ в настройках боя");
+    let set_reset = find_button_rect(
+        "menu_new_game_btn",
+        &game2,
+        &screens2,
+        &state2,
+        &image_names2,
+    )
+    .expect("НАЧАТЬ ЗАНОВО в настройках боя");
+    assert!(!rects_overlap(set_cont, set_reset));
+
+    click_rect(
+        set_reset,
+        &mut queue2,
+        &mut mouse2,
+        &mut game2,
+        &screens2,
+        &mut state2,
+    );
+    assert_eq!(state2.active(), game_id);
+    assert!(!game2.has_save(), "НАЧАТЬ ЗАНОВО должно стирать сохранение");
+    assert!(game2.save_data().is_none());
+    assert!(game2.take_save_changed());
+    let hut_reset = game2
+        .world
+        .ids()
+        .find(|&id| game2.world.flag(id, p_hut))
+        .expect("хижина после сброса");
+    assert_eq!(game2.world.number_like(hut_reset, p_level), Some(1.0));
+    assert_eq!(game2.world.number_like(hut_reset, p_wave), Some(1.0));
+    assert_eq!(game2.world.number_like(hut_reset, p_wave_rem), Some(8.0));
+    assert_eq!(game2.world.number_like(hut_reset, p_hp), Some(100.0));
+    assert_eq!(game2.world.number_like(hut_reset, p_max_hp), Some(100.0));
+    assert_eq!(game2.world.number_like(hut_reset, p_coins), Some(0.0));
+    assert_eq!(game2.world.number_like(hut_reset, p_fangs), Some(0.0));
+    assert_eq!(game2.world.number_like(hut_reset, p_highest), Some(0.0));
+    let reset_img = game2.world.image(hut_reset, property::IMAGE).unwrap();
+    assert_eq!(image_names2[reset_img], "straw_hut");
+
+    let (mut game3, screens3, _, image_names3, _) = load_three_pigs_raw();
+    game3.set_save_data(Some(saved_json));
+    let mut state3 = ScreenState::from_config(&screens3);
+    state3.set_has_save(game3.has_save());
+    let mut queue3 = UiQueue::new();
+    let mut mouse3 = MouseState::default();
+    let menu_reset = find_button_rect(
+        "menu_new_game_btn",
+        &game3,
+        &screens3,
+        &state3,
+        &image_names3,
+    )
+    .expect("НАЧАТЬ ЗАНОВО на главном меню");
+    click_rect(
+        menu_reset,
+        &mut queue3,
+        &mut mouse3,
+        &mut game3,
+        &screens3,
+        &mut state3,
+    );
+    assert_eq!(state3.active(), game_id);
+    assert!(!game3.has_save());
+    assert!(game3.take_save_changed());
+
+    let (mut game4, screens4, _, image_names4, _) = load_three_pigs_raw();
+    game4.set_save_data(Some("{broken-json".to_string()));
+    let mut state4 = ScreenState::from_config(&screens4);
+    state4.set_has_save(game4.has_save());
+    assert!(!game4.has_save());
+    assert!(find_button_rect("menu_play_btn", &game4, &screens4, &state4, &image_names4).is_some());
+    assert!(
+        find_button_rect(
+            "menu_continue_btn",
+            &game4,
+            &screens4,
+            &state4,
+            &image_names4
+        )
+        .is_none()
+    );
+
+    let (mut game5, screens5, _, image_names5, _) = load_three_pigs_raw();
+    game5.set_save_data(Some(r#"{"v":999,"level":5,"coins":999}"#.to_string()));
+    let mut state5 = ScreenState::from_config(&screens5);
+    state5.set_has_save(game5.has_save());
+    let mut queue5 = UiQueue::new();
+    let mut mouse5 = MouseState::default();
+    let bad_ver_cont = find_button_rect(
+        "menu_continue_btn",
+        &game5,
+        &screens5,
+        &state5,
+        &image_names5,
+    )
+    .expect("кнопка ПРОДОЛЖИТЬ при несовместимой версии");
+    click_rect(
+        bad_ver_cont,
+        &mut queue5,
+        &mut mouse5,
+        &mut game5,
+        &screens5,
+        &mut state5,
+    );
+    assert!(!game5.has_save());
+    assert!(game5.take_save_changed());
+    let hut5 = game5
+        .world
+        .ids()
+        .find(|&id| game5.world.flag(id, p_hut))
+        .expect("хижина при несовместимом сохранении");
+    assert_eq!(game5.world.number_like(hut5, p_level), Some(1.0));
+    assert_eq!(game5.world.number_like(hut5, p_coins), Some(0.0));
 }

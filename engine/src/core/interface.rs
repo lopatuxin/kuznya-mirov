@@ -415,6 +415,12 @@ pub fn layout<'a>(
         .as_ref()
         .and_then(|book| Some((book, state.visible_book_page(book)?)));
     for (index, element) in screen.elements.iter().enumerate() {
+        if element
+            .when_save()
+            .is_some_and(|want| want != state.has_save())
+        {
+            continue;
+        }
         let placement = element.placement();
         let [mut x, y] = placement.top_left(viewport);
         let [width, height] = placement.size;

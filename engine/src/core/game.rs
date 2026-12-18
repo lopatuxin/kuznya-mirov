@@ -4,7 +4,7 @@ use super::building;
 use super::camera::{
     self, Camera3d, CameraHeight, EditorCamera, FlatEditorCamera, FreeView, PlayerCamera,
 };
-use super::code::{self, CodeCreate, CodeError, ObjectParser};
+use super::code::{self, CodeCreate, CodeError, ObjectParser, SaveStore};
 use super::grid::SpatialGrid;
 use super::input::{InputQueue, KeyAction, KeyEvent, StepInput};
 use super::math3::Vec3;
@@ -75,6 +75,7 @@ pub struct Game {
     /// «Создание объектов кодом»: как запись, что код передал в `create`, становится объектом.
     object_parser: ObjectParser,
     code: Option<code::Runner>,
+    save: SaveStore,
     /// «Код игры»: ошибка кода во время партии — раз поднятая, остаётся до `new_game`/`quit`;
     /// `is_running` смотрит и сюда, и на `outcome`.
     code_error: Option<CodeError>,
@@ -283,6 +284,7 @@ impl Game {
             tables,
             object_parser,
             code: None,
+            save: SaveStore::default(),
             code_error: None,
             world_held_keys: std::collections::HashSet::new(),
             grid: SpatialGrid::new(),
@@ -650,10 +652,27 @@ impl Game {
         self.max_objects_warned = false;
         self.random_cell_warned = false;
         self.code = None;
+        self.save.clear_silently();
         self.code_error = None;
         if start_is_live {
             self.load_code();
         }
+    }
+
+    pub fn set_save_data(&mut self, json: Option<String>) {
+        self.save.set_from_host(json);
+    }
+
+    pub fn save_data(&self) -> Option<&str> {
+        self.save.data()
+    }
+
+    pub fn has_save(&self) -> bool {
+        self.save.has_save()
+    }
+
+    pub fn take_save_changed(&mut self) -> bool {
+        self.save.take_changed()
     }
 
     /// «Камера», требование 5; «Ходьба», требование 28: shared by every place that rebuilds
@@ -1208,6 +1227,7 @@ impl Game {
             &mut self.moved,
             self.sound_window.marks(),
             &mut self.messages,
+            &mut self.save,
         );
         let creates = runner.take_creates();
         let failure = result.err();
@@ -1494,6 +1514,7 @@ impl Game {
                 Some(step::CodeEnv {
                     runner,
                     messages: &mut self.messages,
+                    save: &mut self.save,
                 })
             }
             None => None,

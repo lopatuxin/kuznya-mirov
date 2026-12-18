@@ -700,3 +700,65 @@ fn valid_screens_with_all_element_kinds_loads() {
     )
     .expect("panel/label/button с корректными полями должны загрузиться");
 }
+
+#[test]
+fn when_save_validates_type_and_screen_scope() {
+    let valid = r##"{"screens":[
+        {"name":"menu","world_runs":true,"elements":[
+            {"kind":"panel","anchor":"center","offset":[0,0],"size":[100,40],"color":"#12141acc","when_save":true},
+            {"kind":"label","anchor":"center","offset":[0,0],"size":[100,40],"text":"ok","font":"ui","when_save":false},
+            {"kind":"button","anchor":"center","offset":[0,0],"size":[100,40],"text":"ok","font":"ui","color":"#5ad469","when_save":true,"on_click":["new_game","menu"]}
+        ]}
+    ]}"##;
+    load(
+        GAME,
+        PROPS,
+        SCENE,
+        RULES_EMPTY,
+        valid,
+        &[("ui", FONT_BYTES)],
+    )
+    .expect("when_save true/false на экране должен загрузиться");
+
+    let bad_type = r##"{"screens":[
+        {"name":"menu","world_runs":true,"elements":[
+            {"kind":"button","anchor":"center","offset":[0,0],"size":[100,40],"text":"ok","font":"ui","color":"#5ad469","when_save":"yes","on_click":["new_game","menu"]}
+        ]}
+    ]}"##;
+    let err = load(
+        GAME,
+        PROPS,
+        SCENE,
+        RULES_EMPTY,
+        bad_type,
+        &[("ui", FONT_BYTES)],
+    )
+    .expect_err("небулевый when_save — ошибка");
+    assert!(
+        err.errors.iter().any(|e| e.message.contains("when_save")),
+        "{:?}",
+        err.errors
+    );
+
+    let in_row = r##"{"screens":[
+        {"name":"menu","world_runs":true,"elements":[
+            {"kind":"list","anchor":"center","offset":[0,0],"size":[200,100],"for":{"has":["score"]},"row_height":30,"row":[
+                {"kind":"label","offset":[0,0],"size":[100,20],"text":"x","font":"ui","when_save":true}
+            ]}
+        ]}
+    ]}"##;
+    let err = load(
+        GAME,
+        PROPS,
+        SCENE,
+        RULES_EMPTY,
+        in_row,
+        &[("ui", FONT_BYTES)],
+    )
+    .expect_err("when_save в строке списка — ошибка");
+    assert!(
+        err.errors.iter().any(|e| e.message.contains("when_save")),
+        "{:?}",
+        err.errors
+    );
+}

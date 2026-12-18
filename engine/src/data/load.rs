@@ -8677,6 +8677,7 @@ enum ParsedElementData {
         idle_name: Option<String>,
         /// «На экране»: свойства частиц панели-источника.
         particles: Option<Settings>,
+        when_save: Option<bool>,
     },
     /// «Шкала»: в коробке, как кнопка, — вид элемента не раздувается.
     Bar(Box<ParsedBar>),
@@ -8693,6 +8694,7 @@ enum ParsedElementData {
         wrap: bool,
         for_: Option<Selector>,
         hover: HoverFields,
+        when_save: Option<bool>,
     },
     Button {
         placement: Placement,
@@ -8719,6 +8721,7 @@ enum ParsedElementData {
         for_: Option<Box<Selector>>,
         hover: HoverFields,
         choice: ChoiceFields,
+        when_save: Option<bool>,
     },
     List {
         placement: Placement,
@@ -8790,6 +8793,7 @@ const PANEL_KEYS: &[&str] = &[
     "image_scale",
     "tooltip",
     "for",
+    "when_save",
     "name",
     "show_on_hover",
     "play_on_hover",
@@ -8834,6 +8838,7 @@ const LABEL_KEYS: &[&str] = &[
     "align",
     "wrap",
     "for",
+    "when_save",
     "name",
     "show_on_hover",
     "show_on_pointer",
@@ -8865,6 +8870,7 @@ const BUTTON_KEYS: &[&str] = &[
     "on_leave",
     "drag",
     "for",
+    "when_save",
     "name",
     "show_on_hover",
     "play_on_hover",
@@ -9706,6 +9712,48 @@ fn parse_element_place(
     };
     let placement = parse_placement(obj, file, path, errors)?;
     Some((placement, for_))
+}
+
+fn parse_when_save(
+    obj: &serde_json::Map<String, Json>,
+    scope: Scope,
+    file: &str,
+    path: &str,
+    errors: &mut ErrorSink,
+) -> Option<Option<bool>> {
+    let Some(v) = obj.get("when_save") else {
+        return Some(None);
+    };
+    let field_path = join(path, "when_save");
+    if scope.is_child() {
+        let where_ = if scope == Scope::Row {
+            "в строке списка"
+        } else {
+            "в узле доски"
+        };
+        errors.push(
+            file,
+            &field_path,
+            format!(
+                "у элемента {where_} нет \"when_save\": условие сохранения работает только прямо на экране"
+            ),
+        );
+        return None;
+    }
+    match v.as_bool() {
+        Some(flag) => Some(Some(flag)),
+        None => {
+            errors.push(
+                file,
+                &field_path,
+                format!(
+                    "свойство \"when_save\" должно быть true или false, получено {}",
+                    kind_name(v)
+                ),
+            );
+            None
+        }
+    }
 }
 
 /// `wrap` надписи: `true` или `false`, по умолчанию `false`.
@@ -10589,6 +10637,7 @@ fn parse_element(
             let hover = parse_hover_fields(obj, HoverOwner::Panel, scope, file, path, errors);
             let choice = parse_choice_fields(obj, HoverOwner::Panel, scope, file, path, errors);
             let particles = parse_panel_particles(obj, scope, properties, file, path, errors);
+            let when_save = parse_when_save(obj, scope, file, path, errors);
             let (placement, for_) =
                 parse_element_place(obj, scope, properties, file, path, errors)?;
             let color = match obj.get("color") {
@@ -10656,6 +10705,7 @@ fn parse_element(
                 rest_at: rest_at?,
                 idle_name: idle_name?,
                 particles: particles?,
+                when_save: when_save?,
             })
         }
         "label" => {
@@ -10663,6 +10713,7 @@ fn parse_element(
             reject_foreign_particle_keys(obj, HoverOwner::Label, file, path, errors);
             let hover = parse_hover_fields(obj, HoverOwner::Label, scope, file, path, errors);
             let choice = parse_choice_fields(obj, HoverOwner::Label, scope, file, path, errors);
+            let when_save = parse_when_save(obj, scope, file, path, errors);
             let (placement, for_) =
                 parse_element_place(obj, scope, properties, file, path, errors)?;
             let text_json = require_field(obj, "text", file, path, errors)?;
@@ -10712,6 +10763,7 @@ fn parse_element(
                 wrap,
                 for_,
                 hover: hover?,
+                when_save: when_save?,
             })
         }
         "button" => {
@@ -10719,6 +10771,7 @@ fn parse_element(
             reject_foreign_particle_keys(obj, HoverOwner::Button, file, path, errors);
             let hover = parse_hover_fields(obj, HoverOwner::Button, scope, file, path, errors);
             let choice = parse_choice_fields(obj, HoverOwner::Button, scope, file, path, errors);
+            let when_save = parse_when_save(obj, scope, file, path, errors);
             let (placement, for_) =
                 parse_element_place(obj, scope, properties, file, path, errors)?;
             let text_json = require_field(obj, "text", file, path, errors)?;
@@ -10860,6 +10913,7 @@ fn parse_element(
                 for_: for_.map(Box::new),
                 hover: hover?,
                 choice: choice?,
+                when_save: when_save?,
             })
         }
         "bar" => {
@@ -12319,6 +12373,7 @@ fn resolve_element(
             rest_at,
             idle_name,
             particles,
+            when_save,
         } => {
             let image_path = join(path, "image");
             let show_on_hover = resolve_hover_place(
@@ -12448,6 +12503,7 @@ fn resolve_element(
                     rest_at: *rest_at,
                     idle,
                     particles: *particles,
+                    when_save: *when_save,
                 })
         }
         ParsedElementData::Bar(bar) => {
@@ -12468,6 +12524,7 @@ fn resolve_element(
             wrap,
             for_,
             hover,
+            when_save,
         } => {
             let show_on_hover = resolve_hover_place(
                 hover.show_on_hover.as_deref(),
@@ -12512,6 +12569,7 @@ fn resolve_element(
                 for_: for_.clone(),
                 show_on_hover,
                 show_on_pointer: show_on_pointer?,
+                when_save: *when_save,
             })
         }
         ParsedElementData::Button {
@@ -12537,6 +12595,7 @@ fn resolve_element(
             for_,
             hover,
             choice,
+            when_save,
         } => {
             let font = resolve_font(font_name, fonts, file, &join(path, "font"), errors);
             let tooltip_ok =
@@ -12662,6 +12721,7 @@ fn resolve_element(
                 choose: choice.choose.clone(),
                 needs_choice: choice.needs_choice.clone(),
                 text_color_disabled: choice.text_color_disabled,
+                when_save: *when_save,
             })
         }
         ParsedElementData::List {

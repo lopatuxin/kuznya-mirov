@@ -160,7 +160,7 @@ async function fitButton9Slice(buf, canvasW, canvasH, { padX = 2, padY = 3, shif
 }
 
 const [crestRaw, roundTitleRaw, titlePlaqueRaw] = await sliceSheetByRows(join(TITLE_ART, "title_kit_v2.png"), [2, 1]);
-const [, , , wideGreenRaw] = await sliceSheetByRows(join(TREE_KIT, "raw_buttons_sheet_v3.png"), [2, 2], { rowGap: 28, colGap: 32 });
+const [, amberBtnRaw, , wideGreenRaw] = await sliceSheetByRows(join(TREE_KIT, "raw_buttons_sheet_v3.png"), [2, 2], { rowGap: 28, colGap: 32 });
 
 const SS = 8;
 const ROUND_BTN_SIZE = 104;
@@ -453,6 +453,90 @@ async function renderPlayBtn(fileName, { brightness = 1, shiftY = 0 }) {
 await renderPlayBtn("menu_play_btn.png", { brightness: 1, shiftY: 0 });
 await renderPlayBtn("menu_play_btn_hover.png", { brightness: 1.11, shiftY: -1 });
 await renderPlayBtn("menu_play_btn_pressed.png", { brightness: 0.87, shiftY: 3 });
+
+async function renderMenuActionBtn(fileName, baseRaw, { label, fontSize, iconSvg, brightness = 1, shiftY = 0 }) {
+  const w = 490;
+  const h = 130;
+  const fitted = await fitButton9Slice(baseRaw, w, h, { padX: 3, padY: 4, brightness, shiftY, capRatio: 0.24 });
+  await renderChrome(
+    fileName,
+    w,
+    h,
+    wrapHtml(
+      w,
+      h,
+      `
+      <img src="${bufDataUri(fitted)}" style="position:absolute;left:0;top:0;width:${w}px;height:${h}px;"/>
+      <div style="
+        position:absolute;left:0;top:${Math.round(shiftY - 1)}px;width:${w}px;height:${h}px;
+        display:flex;align-items:center;justify-content:center;gap:14px;
+      ">
+        ${iconSvg}
+        <span style="
+          font-size:${fontSize}px;font-weight:800;letter-spacing:1.2px;color:#fffdf2;
+          -webkit-text-stroke:8px #1c1008;paint-order:stroke fill;
+          text-shadow:0 4px 0 #1c1008;white-space:nowrap;
+        ">${label}</span>
+      </div>
+      `,
+    ),
+    join(OUT, fileName),
+  );
+}
+
+const continueIconSvg = `<svg width="34" height="34" viewBox="0 0 36 36" style="flex-shrink:0;overflow:visible;">
+  <polygon points="6,4 31,18 6,32" fill="#fffdf2" stroke="#1c1008" stroke-width="5" stroke-linejoin="round"/>
+</svg>`;
+
+const resetIconSvg = `<svg width="36" height="36" viewBox="0 0 40 40" style="flex-shrink:0;overflow:visible;">
+  <path d="M 31 20 A 11 11 0 1 1 26.5 11.2" fill="none" stroke="#1c1008" stroke-width="9.5" stroke-linecap="round"/>
+  <path d="M 31 20 A 11 11 0 1 1 26.5 11.2" fill="none" stroke="#fffdf2" stroke-width="4.5" stroke-linecap="round"/>
+  <polygon points="31,5 32,17 20,15" fill="#fffdf2" stroke="#1c1008" stroke-width="4" stroke-linejoin="round"/>
+</svg>`;
+
+await renderMenuActionBtn("menu_continue_btn.png", wideGreenRaw, {
+  label: "ПРОДОЛЖИТЬ",
+  fontSize: 42,
+  iconSvg: continueIconSvg,
+  brightness: 1,
+  shiftY: 0,
+});
+await renderMenuActionBtn("menu_continue_btn_hover.png", wideGreenRaw, {
+  label: "ПРОДОЛЖИТЬ",
+  fontSize: 42,
+  iconSvg: continueIconSvg,
+  brightness: 1.11,
+  shiftY: -1,
+});
+await renderMenuActionBtn("menu_continue_btn_pressed.png", wideGreenRaw, {
+  label: "ПРОДОЛЖИТЬ",
+  fontSize: 42,
+  iconSvg: continueIconSvg,
+  brightness: 0.87,
+  shiftY: 3,
+});
+
+await renderMenuActionBtn("menu_new_game_btn.png", amberBtnRaw, {
+  label: "НАЧАТЬ ЗАНОВО",
+  fontSize: 35,
+  iconSvg: resetIconSvg,
+  brightness: 1,
+  shiftY: 0,
+});
+await renderMenuActionBtn("menu_new_game_btn_hover.png", amberBtnRaw, {
+  label: "НАЧАТЬ ЗАНОВО",
+  fontSize: 35,
+  iconSvg: resetIconSvg,
+  brightness: 1.11,
+  shiftY: -1,
+});
+await renderMenuActionBtn("menu_new_game_btn_pressed.png", amberBtnRaw, {
+  label: "НАЧАТЬ ЗАНОВО",
+  fontSize: 35,
+  iconSvg: resetIconSvg,
+  brightness: 0.87,
+  shiftY: 3,
+});
 
 // 4–5. Окно настроек и кнопки НАЗАД/ПРОДОЛЖИТЬ собирает tools/art/three-pigs-settings.mjs.
 
