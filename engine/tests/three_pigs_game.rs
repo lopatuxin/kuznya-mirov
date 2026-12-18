@@ -14,6 +14,9 @@ use engine::core::screens::{
 use engine::core::world_elements::{OverlayRun, compute_world_draws, overlay_runs};
 use engine::data::load::{ImageVerdict, MusicVerdict, load_rest_with_stamps, read_entry};
 
+#[path = "three_pigs/balance.rs"]
+mod balance;
+
 fn three_pigs_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -52,16 +55,25 @@ fn screen_id_by_name(screens: &ScreensConfig, name: &str) -> usize {
         .unwrap_or_else(|| panic!("экран {name} не найден"))
 }
 
-fn load_three_pigs_raw() -> (
+type PigsScene = (
     Game,
     ScreensConfig,
     Vec<engine::data::error::GameError>,
     Vec<String>,
     Vec<String>,
-) {
+);
+
+fn load_three_pigs_raw() -> PigsScene {
+    load_scenario(None, &read_text("code.lua"))
+}
+
+fn load_scenario(seed: Option<u64>, code: &str) -> PigsScene {
     let game_json = read_text("game.json");
-    let (config, mut warnings) =
+    let (mut config, mut warnings) =
         read_entry(&game_json).unwrap_or_else(|e| panic!("game.json не разобран: {e:?}"));
+    if let Some(seed) = seed {
+        config.random_seed = seed;
+    }
     assert_eq!(config.scene.width, 44);
     assert_eq!(config.scene.height, 18);
     assert_eq!(config.scene.view_height, Some(18.0));
@@ -121,7 +133,7 @@ fn load_three_pigs_raw() -> (
         &sounds,
         &music_verdicts,
         &images,
-        Some(&read_text("code.lua")),
+        Some(code),
         false,
         &[],
         None,
@@ -136,13 +148,7 @@ fn load_three_pigs_raw() -> (
     (game, screens, warnings, image_names, sound_names)
 }
 
-fn load_three_pigs_full() -> (
-    Game,
-    ScreensConfig,
-    Vec<engine::data::error::GameError>,
-    Vec<String>,
-    Vec<String>,
-) {
+fn load_three_pigs_full() -> PigsScene {
     let (mut game, screens, warnings, image_names, sound_names) = load_three_pigs_raw();
     game.new_game();
     (game, screens, warnings, image_names, sound_names)
@@ -1299,7 +1305,7 @@ fn coins_awarded_per_killed_wolf_and_displayed_on_plaque_across_levels_and_reset
     if let Some(error) = game.code_error() {
         panic!("ошибка Lua при старте 2-го уровня: {}", error.message);
     }
-    let expected_at_level2 = coins_before_clear + (live_ids.len() as f64) * 5.0;
+    let expected_at_level2 = coins_before_clear + (live_ids.len() as f64) * 5.0 + 420.0;
     assert_eq!(
         game.world.number_like(hut_id, p_coins),
         Some(expected_at_level2)
@@ -3771,7 +3777,8 @@ fn straw_hut_collapse_animation_sound_wolf_stand_pause_and_reset() {
     assert_eq!(game.world.number_like(hut_id, p_hp), Some(100.0));
     assert_eq!(game.world.number_like(hut_id, p_level), Some(1.0));
     assert_eq!(game.world.number_like(hut_id, p_wave), Some(1.0));
-    assert_eq!(game.world.number_like(hut_id, p_coins), Some(coins_before));
+    assert_eq!(coins_before, 5.0);
+    assert_eq!(game.world.number_like(hut_id, p_coins), Some(25.0));
     assert_eq!(game.world.number_like(pig_id, property::OPACITY), Some(1.0));
     assert_eq!(
         game.world.number_like(sill_id, property::OPACITY),
@@ -3943,23 +3950,20 @@ fn defeat_screen_stats_countup_record_retry_and_upgrades_stub_flow() {
             break;
         }
     }
-    let run1_coins = game.world.number_like(hut_id, p_run_coins).unwrap().round() as i64;
+    let earned = game.world.number_like(hut_id, p_run_coins).unwrap();
     let run1_wolves = game
         .world
         .number_like(hut_id, p_run_wolves)
         .unwrap()
         .round() as i64;
-    assert!(
-        run1_coins >= 10,
-        "за первый забег должны накопиться монеты: {run1_coins}"
-    );
+    assert_eq!(earned, 10.0);
     assert!(
         run1_wolves >= 2,
         "за первый забег должны быть убитые волки: {run1_wolves}"
     );
     assert_eq!(
-        game.world.number_like(hut_id, p_coins).unwrap().round() as i64,
-        run1_coins,
+        game.world.number_like(hut_id, p_coins).unwrap(),
+        earned,
         "на первом забеге добыча забега и копилка должны совпадать"
     );
     assert!(has_panel_image(&game, &state, "wave_plaque"));
@@ -3988,6 +3992,9 @@ fn defeat_screen_stats_countup_record_retry_and_upgrades_stub_flow() {
         );
     }
     assert!(opened, "экран поражения не открылся после развалин");
+    let run1_coins = game.world.number_like(hut_id, p_run_coins).unwrap().round() as i64;
+    assert_eq!(run1_coins, 25);
+    assert_eq!(game.world.number_like(hut_id, p_coins), Some(25.0));
     assert!(
         saw_lose_sound,
         "при открытии окна поражения должен звучать level_lose"
@@ -5309,8 +5316,8 @@ fn victory_screen_shows_rewards_fang_badge_sound_and_transitions_to_next_level_a
     assert!(find_img("cauldron_btn_cd", &game, &state).is_none());
 
     let labels = collect_labels(&game, &state);
-    assert!(labels.iter().any(|t| t == "+95"), "итог монет: {labels:?}");
-    assert!(labels.iter().any(|t| t == "Всего в копилке: 145"));
+    assert!(labels.iter().any(|t| t == "+515"), "итог монет: {labels:?}");
+    assert!(labels.iter().any(|t| t == "Всего в копилке: 565"));
     assert!(
         labels.iter().any(|t| t == "Пройден уровень: 1"),
         "пройденный уровень 1: {labels:?}"
@@ -5382,6 +5389,7 @@ fn victory_screen_shows_rewards_fang_badge_sound_and_transitions_to_next_level_a
     assert_eq!(game.world.number_like(hut_id, p_cleared_level), Some(2.0));
     assert_eq!(game.world.number_like(hut_id, p_level), Some(3.0));
     assert_eq!(game.world.number_like(hut_id, p_fangs), Some(2.0));
+    assert_eq!(game.world.number_like(hut_id, p_coins), Some(565.0));
 
     click_at(
         next_rect[0] + next_rect[2] * 0.5,
@@ -6363,6 +6371,10 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
                 .image(boss_id, property::IMAGE)
                 .is_some_and(|img| image_names[img] == "boss_death")
         {
+            assert_eq!(
+                game.world.number_like(hut_id, p_coins),
+                Some(coins_before_kill + boss_reward)
+            );
             saw_boss_death = true;
         }
         if game.world.flag(boss_id, p_corpse) {
@@ -6378,10 +6390,9 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
         became_corpse,
         "после boss_death босс должен остаться трупом"
     );
-    assert!(
-        (game.world.number_like(hut_id, p_coins).unwrap() - coins_before_kill - boss_reward).abs()
-            < 1e-6,
-        "за убийство босса должна начисляться его награда {boss_reward}"
+    assert_eq!(
+        game.world.number_like(hut_id, p_coins),
+        Some(coins_before_kill + boss_reward + 420.0)
     );
     assert!(
         reached_victory,

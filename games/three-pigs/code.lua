@@ -15,6 +15,8 @@ local BRUTE_DEATH_FRAMES = 16
 local BRUTE_DEATH_FPS = 15
 local BRUTE_STRIKE_FRAME = 4
 local TIER2 = {
+  wave_power_step = 1.12,
+  spawn_interval_step = 0.96,
   torch_run_frames = 12,
   torch_run_fps = 13,
   torch_attack_frames = 20,
@@ -70,6 +72,7 @@ local WOLF_BASE_HP = 4
 local WOLF_BASE_COUNT = 8
 local WOLF_MAX_COUNT = 22
 local WAVE_POWER_STEP = 1.5
+local FIRST_FANG_COINS = 420
 local LEVEL_POWER_STEP = 4.8
 local WOLF_BASE_REWARD = 5
 local WOLF_REWARD_PER_LEVEL = 2
@@ -141,6 +144,7 @@ local STONE_DAMAGE = 1
 local BOUNCE_DAMAGE_MULT = { 0.25, 0.50 }
 local BOUNCE_MAX_RANGE = { 3.2, 3.8 }
 local DEFENSE = {
+  spike_damage = { 4, 8, 16 },
   crit_every = { 4, 3 },
   hut_images = { "straw_hut", "straw_hut_w1", "straw_hut_w2", "straw_hut_w3" },
   sill_images = { "straw_hut_sill", "straw_hut_w1_sill", "straw_hut_w2_sill", "straw_hut_w3_sill" },
@@ -237,7 +241,7 @@ local TREE_NODES = {
   { id = 2, key = "h1_walls", parent = 1, branch = "house", trophy = false, max_level = 3, costs = { 35, 70, 120 }, x = 0, y = -148, icon = "ico_brick_wall", title = "ПЛОТНЫЕ СТЕНЫ", desc = "Повышает прочность дома (+30 за уровень)" },
   { id = 3, key = "h2_wave_repair", parent = 2, branch = "house", trophy = false, max_level = 3, costs = { 50, 95, 160 }, x = 0, y = -296, icon = "ico_repair_hammer", title = "ПОЧИНКА ПОСЛЕ ВОЛНЫ", desc = "Чинит дом между волнами (+15% прочности за уровень)" },
   { id = 4, key = "h3_wood_house", parent = 3, branch = "house", trophy = true, max_level = 1, costs = { 220 }, x = 0, y = -456, icon = "ico_wood_house", title = "ДЕРЕВЯННЫЙ ДОМ", desc = "Бревенчатый дом (+120 прочности) и ветка 2-го брата" },
-  { id = 5, key = "h4_door_spikes", parent = 4, branch = "house", trophy = false, max_level = 3, costs = { 140, 230, 350 }, x = 0, y = -616, icon = "ico_door_spikes", title = "ШИПЫ НА ДВЕРИ", desc = "Волки получают ответный урон, когда грызут дверь" },
+  { id = 5, key = "h4_door_spikes", parent = 4, branch = "house", trophy = false, max_level = 3, costs = { 140, 230, 350 }, x = 0, y = -616, icon = "ico_door_spikes", title = "ШИПЫ НА ДВЕРИ", desc = "Смягчают удары на 10% за уровень и наносят 4/8/16 урона в ответ" },
   { id = 6, key = "h5_brick_house", parent = 5, branch = "house", trophy = true, max_level = 1, costs = { 480 }, x = 0, y = -776, icon = "ico_brick_house", title = "КИРПИЧНЫЙ ДОМ", desc = "Кирпичный дом (+200 прочности) и ветка 3-го брата" },
   { id = 7, key = "h6_battle_repair", parent = 6, branch = "house", trophy = false, max_level = 2, costs = { 320, 520 }, x = 0, y = -936, icon = "ico_battle_repair", title = "ПОЧИНКА В БОЮ", desc = "Дом постепенно латает себя прямо во время волны" },
   { id = 8, key = "h7_stone_fort", parent = 7, branch = "house", trophy = true, max_level = 1, costs = { 900 }, x = 0, y = -1096, icon = "ico_stone_fort", title = "КАМЕННАЯ КРЕПОСТЬ", desc = "Финальная крепость (+350 прочности и крепкие ворота)" },
@@ -259,7 +263,7 @@ local TREE_NODES = {
   { id = 20, key = "k2_hearth", parent = 19, branch = "cauldron", trophy = false, max_level = 3, costs = { 50, 95, 165 }, x = -300, y = 0, icon = "ico_hearth", title = "ЖАРКИЙ ОЧАГ", desc = "Быстрее греет котёл (-1 с перезарядки за уровень)" },
   { id = 21, key = "k3_splash", parent = 20, branch = "cauldron", trophy = false, max_level = 2, costs = { 95, 175 }, x = -450, y = 0, icon = "ico_splash", title = "ШИРОКИЙ РАЗЛИВ", desc = "Расширяет зону обливания котлом перед дверью" },
   { id = 22, key = "k4_tar", parent = 21, branch = "cauldron", trophy = true, max_level = 1, costs = { 240 }, x = -608, y = 0, icon = "ico_tar", title = "КИПЯЩАЯ СМОЛА", desc = "Горячая смола вместо кипятка: сильнее урон по стае" },
-  { id = 23, key = "k5_crowd_heat", parent = 22, branch = "cauldron", trophy = false, max_level = 2, costs = { 260, 430 }, x = -768, y = 0, icon = "ico_crowd_heat", title = "ЖАР ТОЛПЫ", desc = "Каждый волк, убитый котлом, ускоряет следующий нагрев" },
+  { id = 23, key = "k5_crowd_heat", parent = 22, branch = "cauldron", trophy = false, max_level = 2, costs = { 260, 430 }, x = -768, y = 0, icon = "ico_crowd_heat", title = "ЖАР ТОЛПЫ", desc = "+6 урона за уровень. Убитые смолой волки ускоряют нагрев" },
   { id = 24, key = "k6_siege_cauldron", parent = 23, branch = "cauldron", trophy = true, max_level = 1, costs = { 720 }, x = -932, y = 0, icon = "ico_siege_cauldron", title = "ОСАДНЫЙ КОТЁЛ", desc = "Огромная чаша с паровой волной и широким разливом" },
 
   { id = 25, key = "p1_1_stones", parent = 1, branch = "slingshot", trophy = false, max_level = 3, costs = { 35, 75, 130 }, x = 150, y = 0, icon = "ico_stones", title = "УВЕСИСТЫЕ КАМНИ", desc = "Повышает урон камней из рогатки (+1 за уровень)" },
@@ -300,7 +304,8 @@ local function effective_cauldron_cooldown()
 end
 
 local function effective_cauldron_damage()
-  return CAULDRON_DAMAGE + upg("k1_boil") * 2 + upg("k4_tar") * 3 + upg("k6_siege_cauldron") * 5
+  return CAULDRON_DAMAGE + upg("k1_boil") * 2 + upg("k4_tar") * 5
+    + upg("k5_crowd_heat") * 6 + upg("k6_siege_cauldron") * 5
 end
 
 local function effective_stone_damage()
@@ -743,6 +748,11 @@ local function find_shadow_owner(id)
   return nil
 end
 
+local function award_coins(hut, amount)
+  hut.coins = hut.coins + amount
+  hut.run_coins = hut.run_coins + amount
+end
+
 local function kill_wolf(wolf)
   if wolf == nil or not wolf.wolf then
     return
@@ -751,8 +761,7 @@ local function kill_wolf(wolf)
   if hut ~= nil then
     local reward = wolf.reward or WOLF_BASE_REWARD
     if reward > 0 then
-      hut.coins = hut.coins + reward
-      hut.run_coins = hut.run_coins + reward
+      award_coins(hut, reward)
     end
     hut.run_wolves = hut.run_wolves + 1
   end
@@ -869,7 +878,8 @@ end
 local function wave_power(level, wave)
   local lvl = math.max(1, math.floor((level or 1) + 0.5))
   local wv = math.max(1, math.floor((wave or 1) + 0.5))
-  return (LEVEL_POWER_STEP ^ (lvl - 1)) * (WAVE_POWER_STEP ^ (wv - 1))
+  local step = lvl == 2 and TIER2.wave_power_step or WAVE_POWER_STEP
+  return (LEVEL_POWER_STEP ^ (lvl - 1)) * (step ^ (wv - 1))
 end
 
 local function wave_wolf_count(level, wave)
@@ -899,7 +909,8 @@ end
 local function wave_spawn_interval(level, wave)
   local lvl = math.max(1, math.floor((level or 1) + 0.5))
   local wv = math.max(1, math.floor((wave or 1) + 0.5))
-  local base = math.max(0.38, 1.05 * (0.88 ^ (wv - 1)) * (0.85 ^ (lvl - 1)))
+  local step = lvl == 2 and TIER2.spawn_interval_step or 0.88
+  local base = math.max(0.38, 1.05 * (step ^ (wv - 1)) * (0.85 ^ (lvl - 1)))
   return base * (0.85 + math.random() * 0.30)
 end
 
@@ -1360,6 +1371,9 @@ end
 local function finish_run(hut)
   local run_score = math.floor(hut.level + 0.5) * 100 + math.floor(hut.wave + 0.5)
   local prev_best = math.floor(hut.best_score + 0.5)
+  if hut.level == 1 and hut.wave == 1 and prev_best <= run_score and hut.run_wolves > 0 then
+    award_coins(hut, math.max(0, TREE_NODES[1].costs[1] - hut.run_coins))
+  end
   local finished = math.floor(hut.runs_finished + 0.5)
   local is_record = finished > 0 and run_score > prev_best
   if run_score > prev_best then
@@ -1385,6 +1399,9 @@ local function finish_level_victory(hut)
   if cleared >= 1 and cleared <= 8 and cleared > math.floor((hut.highest_cleared_level or 0) + 0.5) then
     hut.highest_cleared_level = cleared
     hut.fangs = math.floor((hut.fangs or 0) + 0.5) + 1
+    if cleared == 1 then
+      award_coins(hut, FIRST_FANG_COINS)
+    end
     got_fang = true
   end
   local run_score = cleared * 100 + WAVES_PER_LEVEL + 1
@@ -2304,6 +2321,8 @@ function tick_wolf(wolf)
             play_sound("trap_snap")
           end
         end
+        local spikes = upg("h4_door_spikes")
+        wolf_dmg = math.floor(wolf_dmg * (1 - spikes * 0.1) + 0.5)
         hut.hp = math.max(0, hut.hp - wolf_dmg)
         spawn_splinters(wolf)
         if first_ram then
@@ -2320,9 +2339,8 @@ function tick_wolf(wolf)
         else
           play_sound("hut_hit")
         end
-        local spikes = upg("h4_door_spikes")
         if spikes > 0 and wolf.hp > 0 then
-          wolf.hp = wolf.hp - spikes
+          wolf.hp = wolf.hp - DEFENSE.spike_damage[spikes]
           wolf.show_bar = true
           wolf.hit_flash = 0.10
           if wolf.hp <= 0 then
@@ -2957,7 +2975,7 @@ local function apply_cauldron_hit(cauldron)
   if cauldron ~= nil and kill_count > 0 then
     local heat_lvl = upg("k5_crowd_heat")
     if heat_lvl > 0 then
-      cauldron.cauldron_cd_max = math.max(2.0, effective_cauldron_cooldown() - kill_count * 0.5 * heat_lvl)
+      cauldron.cauldron_cd_max = math.max(0.6, effective_cauldron_cooldown() - kill_count * 0.75 * heat_lvl)
     end
   end
 
@@ -2965,8 +2983,7 @@ local function apply_cauldron_hit(cauldron)
     local rate = 0.5 + upg("e2_wall_rush") * 0.25
     local extra_coins = math.floor(base_sum * rate * (hit_count - 1) + 0.5)
     if extra_coins > 0 then
-      hut.coins = hut.coins + extra_coins
-      hut.run_coins = hut.run_coins + extra_coins
+      award_coins(hut, extra_coins)
       spawn_bonus_popup(sum_x / hit_count, sum_y / hit_count - 0.5, extra_coins)
     end
   end
