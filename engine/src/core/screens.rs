@@ -1577,6 +1577,7 @@ fn switch_to(
         game.release_held_keys();
     }
     state.suppress_hover = false;
+    game.sound_window_mut().clear_music_override();
     enter_screen(game, config, state);
 }
 
@@ -1761,7 +1762,10 @@ fn tick_keeping_marks(
 /// it left. «Экраны и состояние» → «Кому принадлежит состояние звука»: `game`'s own window
 /// carries the result, `config`/`state` only supply what's currently true.
 pub fn write_sound_frame(game: &mut Game, config: &ScreensConfig, state: &ScreenState) {
-    let music = config.screens[state.active()].music;
+    let music = game
+        .sound_window()
+        .music_override()
+        .unwrap_or(config.screens[state.active()].music);
     game.sound_window_mut().write_header(
         music,
         state.sound_enabled(),

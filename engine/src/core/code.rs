@@ -80,6 +80,7 @@ const RESERVED_GLOBALS: &[&str] = &[
     "delete",
     "create",
     "play_sound",
+    "set_music",
     "road_route",
     "tables",
     "wind",
@@ -1140,6 +1141,7 @@ struct Env {
     properties: Rc<PropertyTable>,
     image_names: Rc<Vec<String>>,
     sound_names: Rc<Vec<String>>,
+    music_names: Rc<Vec<String>>,
     parser: ObjectParser,
     obj_mt: LuaValue,
     vec2_mt: LuaValue,
@@ -1782,6 +1784,46 @@ fn install_play_sound(
     })
 }
 
+fn install_set_music(
+    lua: &mut Lua,
+    world_cell: &CtxCell,
+    music_names: Rc<Vec<String>>,
+) -> LuaResult<LuaFunction> {
+    let world_cell = world_cell.clone();
+    lua.create_function(move |args: Vec<LuaValue>| -> Result<(), String> {
+        let ptr = world_ptr(&world_cell)?;
+        // SAFETY: see `install_object_metatable` — same call-scoped pointer discipline.
+        let ctx = unsafe { &mut *ptr };
+        if args.is_empty() || (args.len() == 1 && args[0].is_nil()) {
+            ctx.marks.set_music(None);
+            return Ok(());
+        }
+        if args.len() != 1 {
+            return Err("set_music ждёт один аргумент: имя трека или nil".to_string());
+        }
+        let Some(name) = args[0].as_str() else {
+            return Err("set_music ждёт имя трека (строку) или nil".to_string());
+        };
+        match music_names.iter().position(|n| n == name) {
+            Some(id) => {
+                ctx.marks.set_music(Some(id));
+                Ok(())
+            }
+            None => {
+                if music_names.is_empty() {
+                    return Err(format!("трека \"{name}\" нет; треки не объявлены"));
+                }
+                let declared = music_names
+                    .iter()
+                    .map(|n| format!("\"{n}\""))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Err(format!("трека \"{name}\" нет; объявлены {declared}"))
+            }
+        }
+    })
+}
+
 /// «Код игры»: те же строки, что `tostring` без `__tostring` — ничего из того, что попадает в
 /// код игры, его не определяет — но не через сам `Display` `LuaValue`: для чисел с плавающей
 /// точкой он расходится с `tostring` (`NaN`/полное разложение больших степеней десяти вместо
@@ -1952,6 +1994,7 @@ impl Runner {
         properties: &PropertyTable,
         image_names: &[String],
         sound_names: &[String],
+        music_names: &[String],
         rng: &mut Rng,
         messages: &mut Vec<String>,
         tables_json: &[(String, Json)],
@@ -1976,6 +2019,7 @@ impl Runner {
             properties,
             image_names,
             sound_names,
+            music_names,
             &base_cell,
             &world_cell,
             &wind_cell,
@@ -2018,6 +2062,7 @@ impl Runner {
         properties: &PropertyTable,
         image_names: &[String],
         sound_names: &[String],
+        music_names: &[String],
         base_cell: &CtxCell,
         world_cell: &CtxCell,
         wind_cell: &WindCell,
@@ -2077,6 +2122,7 @@ impl Runner {
             properties: Rc::new(properties.clone()),
             image_names: Rc::new(image_names.to_vec()),
             sound_names: Rc::new(sound_names.to_vec()),
+            music_names: Rc::new(music_names.to_vec()),
             parser,
             obj_mt: obj_mt_value,
             vec2_mt: vec2_mt_value,
@@ -2105,6 +2151,7 @@ impl Runner {
         let delete_fn = install_delete(lua, world_cell)?;
         let create_fn = install_create(lua, world_cell, &env_shared)?;
         let play_sound_fn = install_play_sound(lua, world_cell, env_shared.sound_names.clone())?;
+        let set_music_fn = install_set_music(lua, world_cell, env_shared.music_names.clone())?;
         let road_route_fn = install_road_route(lua, world_cell)?;
         let print_fn = install_print(lua, base_cell)?;
         let random_fn = install_math_random(lua, base_cell)?;
@@ -2114,6 +2161,7 @@ impl Runner {
         env.set("delete", delete_fn)?;
         env.set("create", create_fn)?;
         env.set("play_sound", play_sound_fn)?;
+        env.set("set_music", set_music_fn)?;
         env.set("road_route", road_route_fn)?;
         env.set("print", print_fn)?;
         env.set("tables", build_tables_global(lua, tables_json)?)?;
@@ -2405,6 +2453,7 @@ mod tests {
             &properties,
             &[],
             &[],
+            &[],
             &mut rng,
             &mut messages,
             &[],
@@ -2431,6 +2480,7 @@ mod tests {
             "function touch(obj) return obj.score end",
             "code.lua",
             &properties,
+            &[],
             &[],
             &[],
             &mut rng,
@@ -2487,6 +2537,7 @@ mod tests {
             &properties,
             &[],
             &[],
+            &[],
             &mut rng,
             &mut messages,
             &[],
@@ -2534,6 +2585,7 @@ mod tests {
             "function route() road_route({x = 0.5, y = 0.5}, {x = 9.5, y = 0.5}, 4) end",
             "code.lua",
             &properties,
+            &[],
             &[],
             &[],
             &mut rng,
@@ -2603,6 +2655,7 @@ mod tests {
             &properties,
             &[],
             &[],
+            &[],
             &mut rng,
             &mut messages,
             &[],
@@ -2656,6 +2709,7 @@ mod tests {
             &properties,
             &[],
             &[],
+            &[],
             &mut rng,
             &mut messages,
             &[],
@@ -2693,6 +2747,7 @@ mod tests {
             source,
             "code.lua",
             &properties,
+            &[],
             &[],
             &[],
             &mut rng,
@@ -2889,5 +2944,155 @@ mod tests {
             "bad argument #1 to 'setmetatable' (table expected, got userdata)"
         );
         assert_eq!(err.line, Some(1));
+    }
+
+    #[test]
+    fn set_music_controls_override_and_rejects_invalid_calls() {
+        let properties = PropertyTable::new();
+        let mut world = World::new(&properties);
+        let mut rng = Rng::new(1);
+        let mut messages = Vec::new();
+        let sounds = vec!["hit".to_string()];
+        let music = vec!["menu".to_string(), "game".to_string()];
+        let source = r#"
+            function silence_nil() set_music(nil) end
+            function silence_empty() set_music() end
+            function play_game() set_music("game") end
+            function silence_and_sound() set_music(nil); play_sound("hit") end
+            function bad_name() set_music("boss") end
+            function bad_type() set_music(123) end
+            function bad_arity() set_music("menu", "game") end
+        "#;
+        let mut runner = Runner::compile(
+            source,
+            "code.lua",
+            &properties,
+            &[],
+            &sounds,
+            &music,
+            &mut rng,
+            &mut messages,
+            &[],
+            Rc::default(),
+            ObjectParser::default(),
+        )
+        .expect("compile");
+
+        let mut deletes = Vec::new();
+        let mut moved = Vec::new();
+        let mut window = super::super::sound::SoundWindow::new(1);
+
+        runner
+            .run(
+                "silence_nil",
+                &[],
+                &mut world,
+                &mut rng,
+                &mut deletes,
+                &mut moved,
+                window.marks(),
+                &mut messages,
+            )
+            .expect("silence_nil");
+        assert_eq!(window.music_override(), Some(None));
+
+        runner
+            .run(
+                "play_game",
+                &[],
+                &mut world,
+                &mut rng,
+                &mut deletes,
+                &mut moved,
+                window.marks(),
+                &mut messages,
+            )
+            .expect("play_game");
+        assert_eq!(window.music_override(), Some(Some(1)));
+
+        runner
+            .run(
+                "silence_empty",
+                &[],
+                &mut world,
+                &mut rng,
+                &mut deletes,
+                &mut moved,
+                window.marks(),
+                &mut messages,
+            )
+            .expect("silence_empty");
+        assert_eq!(window.music_override(), Some(None));
+
+        window.clear_marks();
+        runner
+            .run(
+                "silence_and_sound",
+                &[],
+                &mut world,
+                &mut rng,
+                &mut deletes,
+                &mut moved,
+                window.marks(),
+                &mut messages,
+            )
+            .expect("silence_and_sound");
+        assert_eq!(window.music_override(), Some(None));
+        assert!(window.mark(0));
+
+        let err = runner
+            .run(
+                "bad_name",
+                &[],
+                &mut world,
+                &mut rng,
+                &mut deletes,
+                &mut moved,
+                window.marks(),
+                &mut messages,
+            )
+            .expect_err("unknown track must fail");
+        assert!(
+            err.message.contains("boss") && err.message.contains("menu"),
+            "{}",
+            err.message
+        );
+
+        assert!(
+            runner
+                .run(
+                    "bad_type",
+                    &[],
+                    &mut world,
+                    &mut rng,
+                    &mut deletes,
+                    &mut moved,
+                    window.marks(),
+                    &mut messages
+                )
+                .is_err()
+        );
+        assert!(
+            runner
+                .run(
+                    "bad_arity",
+                    &[],
+                    &mut world,
+                    &mut rng,
+                    &mut deletes,
+                    &mut moved,
+                    window.marks(),
+                    &mut messages
+                )
+                .is_err()
+        );
+
+        let top_err =
+            load_and_capture_error("set_music(nil)").expect("top-level set_music must fail");
+        assert!(
+            top_err.message.contains("мира ещё нет"),
+            "{}",
+            top_err.message
+        );
     }
 }

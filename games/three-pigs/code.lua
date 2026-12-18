@@ -22,7 +22,8 @@ local TIER2 = {
   torch_death_frames = 16,
   torch_death_fps = 18,
   torch_strike_frame = 12,
-  torch_hp_mult = 1.25,
+  torch_hp_mult = 2.4,
+  torch_dmg_mult = 1.4,
   rammer_run_frames = 14,
   rammer_run_fps = 12,
   rammer_attack_frames = 16,
@@ -30,6 +31,7 @@ local TIER2 = {
   rammer_death_frames = 16,
   rammer_death_fps = 15,
   rammer_strike_frame = 9,
+  rammer_hp_mult = 4.2,
   rammer_armor_mult = 0.65,
   rammer_first_hit_mult = 1.5,
   rammer_stakes_stun_sec = 3.0,
@@ -37,7 +39,7 @@ local TIER2 = {
   wall_fire_fps = 14,
   wall_fire_dur = 4.0,
   wall_fire_tick = 0.5,
-  wall_fire_tick_dmg = 2,
+  wall_fire_tick_dmg = 3,
   layer_wall_fire = 43,
   wall_fire_spots = {
     { x = 11.25, y = 8.05, w = 0.86, h = 1.00, phase = 0 },
@@ -68,7 +70,7 @@ local WOLF_BASE_HP = 4
 local WOLF_BASE_COUNT = 8
 local WOLF_MAX_COUNT = 22
 local WAVE_POWER_STEP = 1.5
-local LEVEL_POWER_STEP = 3.2
+local LEVEL_POWER_STEP = 6.5
 local WOLF_BASE_REWARD = 5
 local WOLF_REWARD_PER_LEVEL = 2
 local MAX_WOLVES = 20
@@ -698,6 +700,7 @@ local function start_hut_collapse(hut)
   hut.hp = 0
   sync_hut_hp_band(hut)
   set_hut_parts_visible(false)
+  set_music(nil)
   play_sound("hut_collapse")
 end
 
@@ -896,7 +899,7 @@ end
 local function wave_spawn_interval(level, wave)
   local lvl = math.max(1, math.floor((level or 1) + 0.5))
   local wv = math.max(1, math.floor((wave or 1) + 0.5))
-  local base = math.max(0.38, 1.05 * (0.88 ^ (wv - 1)) * (0.90 ^ (lvl - 1)))
+  local base = math.max(0.38, 1.05 * (0.88 ^ (wv - 1)) * (0.78 ^ (lvl - 1)))
   return base * (0.85 + math.random() * 0.30)
 end
 
@@ -942,7 +945,7 @@ local function wave_brute_count(level, wave)
       return 2
     end
   end
-  return math.min(6, math.max(1, math.floor((lvl - 1) + (wv - 1) * 0.75)))
+  return math.min(10, math.max(4, math.floor((lvl - 1) + 3 + (wv - 1))))
 end
 
 local function wave_boss_count(level, wave)
@@ -1006,14 +1009,23 @@ local function spawn_wolf(hut, is_brute)
   local base_dmg = wave_wolf_damage(hut.level, hut.wave)
   local base_reward = wave_wolf_reward(hut.level)
   local max_hp
-  if brute then
+  if is_rammer then
+    max_hp = math.floor(base_hp * TIER2.rammer_hp_mult + 0.5)
+  elseif brute then
     max_hp = math.floor(base_hp * 3.0 + 0.5)
   elseif is_torch then
     max_hp = math.floor(base_hp * TIER2.torch_hp_mult + 0.5)
   else
     max_hp = base_hp
   end
-  local damage = brute and math.floor(base_dmg * 1.6 + 0.5) or base_dmg
+  local damage
+  if brute then
+    damage = math.floor(base_dmg * 1.6 + 0.5)
+  elseif is_torch then
+    damage = math.floor(base_dmg * TIER2.torch_dmg_mult + 0.5)
+  else
+    damage = base_dmg
+  end
   local reward = brute and (base_reward * 3 + upg("e3_generous_boss") * 5) or base_reward
 
   local start_x = 36.8
@@ -1305,6 +1317,8 @@ local function finish_run(hut)
   hut.defeat_anim_time = 0
   hut.display_run_coins = 0
   hut.display_run_wolves = 0
+  set_music(nil)
+  play_sound("level_lose")
 end
 
 local function finish_level_victory(hut)
@@ -1358,6 +1372,7 @@ local function finish_level_victory(hut)
   end
   set_cauldron_fx_visibility(0, 0, false)
 
+  set_music(nil)
   play_sound("level_win")
 end
 
@@ -1756,6 +1771,7 @@ function restart_run()
   reset_bear_trap()
   sync_hut_visuals(hut)
   reset_cauldron()
+  set_music("game")
   start_wave(hut, hut.level, 1)
 end
 
@@ -1765,9 +1781,19 @@ function on_enter_game()
   if hut ~= nil then
     if hut.run_over then
       restart_run()
+    elseif hut.hut_collapsing then
+      sync_hut_visuals(hut)
+      set_music(nil)
     else
       sync_hut_visuals(hut)
     end
+  end
+end
+
+function on_enter_game_settings()
+  local hut = find_hut()
+  if hut ~= nil and (hut.run_over or hut.hut_collapsing) then
+    set_music(nil)
   end
 end
 
@@ -1780,11 +1806,13 @@ function tick_hut(hut)
   end
 
   if hut.run_over then
+    set_music(nil)
     tick_defeat_countup(hut)
     return
   end
 
   if hut.hut_collapsing then
+    set_music(nil)
     hut.collapse_time = hut.collapse_time + DT
     local frame = math.floor(hut.collapse_time * HUT_COLLAPSE_FPS)
     if frame >= HUT_COLLAPSE_FRAMES then
@@ -1916,7 +1944,6 @@ local function apply_boss_wind_hit(boss, hut, dmg_amount)
   hut.hp = math.max(0, hut.hp - dmg_amount)
   spawn_wind_straw(hut)
   sync_hut_hp_band(hut)
-  play_sound("hut_hit")
   if hut.hp <= 0 then
     start_hut_collapse(hut)
   end
@@ -1969,6 +1996,7 @@ local function tick_boss(boss, hut)
       boss.anim_time = 0
       boss.anim_frame = 0
       boss.strike_done = 0
+      play_sound("boss_inhale")
     else
       boss.position.x = boss.position.x + (dx / dist) * step
       boss.position.y = boss.position.y + (dy / dist) * step
@@ -1989,6 +2017,7 @@ local function tick_boss(boss, hut)
       boss.anim_time = 0
       boss.anim_frame = 0
       boss.strike_done = 0
+      play_sound("boss_blow")
     else
       local frame = math.floor(boss.anim_time * BOSS_INHALE_FPS)
       boss.anim_frame = math.min(BOSS_INHALE_FRAMES - 1, frame)
@@ -2008,6 +2037,7 @@ local function tick_boss(boss, hut)
         boss.boss_state = "inhale"
         boss.attacking = true
         boss.image = "boss_inhale"
+        play_sound("boss_inhale")
       end
       boss.anim_time = 0
       boss.anim_frame = 0
@@ -2172,7 +2202,13 @@ function tick_wolf(wolf)
           TIER2.ignite_hut_wall(hut)
         end
         sync_hut_hp_band(hut)
-        play_sound("hut_hit")
+        if wolf.wolf_brute or wolf.wolf_rammer then
+          play_sound("hut_hit_heavy")
+        elseif wolf.wolf_torch and not wolf.torch_doused then
+          play_sound("hut_hit_fire")
+        else
+          play_sound("hut_hit")
+        end
         local spikes = upg("h4_door_spikes")
         if spikes > 0 and wolf.hp > 0 then
           wolf.hp = wolf.hp - spikes

@@ -1,11 +1,11 @@
 menu.mp3 — меню, настройки и дерево улучшений
-  Название: Medieval: Market Day (Loop)
-  Автор: RandomMind
-  Источник: https://opengameart.org/content/medieval-market-day
-  Лицензия: CC0
+  Источник: сгенерировано в Google Gemini (Lyria), исходник art/three-pigs/music/menu_raw.mp3 («Whispering Woods»)
 
 game.mp3 — бой
-  Название: Medieval: Minstrel Dance
-  Автор: RandomMind
-  Источник: https://opengameart.org/content/medieval-minstrel-dance
-  Лицензия: CC0
+  Источник: сгенерировано в Google Gemini (Lyria), исходник art/three-pigs/music/game_raw.mp3 («Wolf Defense»)
+
+sounds/level_win.wav — фанфара победы
+  Источник: сгенерировано в Google Gemini (Lyria), исходник art/three-pigs/music/level_win_raw.mp3 («Victory Fanfare»)
+
+sounds/level_lose.wav — отбивка поражения
+  Источник: сгенерировано в Google Gemini (Lyria), исходник art/three-pigs/music/level_lose_raw.mp3 («Game Over»)

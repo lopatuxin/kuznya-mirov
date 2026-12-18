@@ -66,6 +66,7 @@ pub struct Game {
     /// а не по номеру, так что рантайму нужна обратная таблица, которой правилам не требовалось.
     image_names: Vec<String>,
     sound_names: Vec<String>,
+    music_names: Vec<String>,
     /// «Таблицы данных», требования 27, 29: разобранный JSON `files.tables`, в порядке объявления
     /// — хранится тут, а не только внутри `code`, чтобы каждая партия (`load_code`) строила
     /// глобальную `tables` заново из исходных данных, а не из того, что успел переписать код
@@ -250,6 +251,7 @@ impl Game {
         code_path: String,
         image_names: Vec<String>,
         sound_names: Vec<String>,
+        music_names: Vec<String>,
         start_is_live: bool,
         tables: Vec<(String, serde_json::Value)>,
         object_parser: ObjectParser,
@@ -277,6 +279,7 @@ impl Game {
             code_path,
             image_names,
             sound_names,
+            music_names,
             tables,
             object_parser,
             code: None,
@@ -359,6 +362,7 @@ impl Game {
             &self.properties,
             &self.image_names,
             &self.sound_names,
+            &self.music_names,
             &mut self.rng,
             &mut self.messages,
             &self.tables,
@@ -543,6 +547,7 @@ impl Game {
         // «доставлена ли она уже шагу» — первый шаг новой партии видит текущее положение курсора,
         // как если бы оно только что сдвинулось.
         self.cursor_last_step = None;
+        self.sound_window.clear_music_override();
         self.reset_camera_and_walk();
         // «Код игры»: свежий исполнитель на каждую партию — счётчик случайности уже сброшен
         // строкой выше, так что вторая партия идёт как первая.
@@ -610,6 +615,7 @@ impl Game {
         // next `new_game` (not `quit`) is the one that loads a fresh one.
         self.code = None;
         self.code_error = None;
+        self.sound_window.clear_music_override();
         self.camera_release_input();
     }
 
@@ -639,6 +645,7 @@ impl Game {
         self.cursor_current = None;
         self.cursor_eye = None;
         self.cursor_last_step = None;
+        self.sound_window.clear_music_override();
         self.reset_camera_and_walk();
         self.max_objects_warned = false;
         self.random_cell_warned = false;

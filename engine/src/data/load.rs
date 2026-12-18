@@ -3415,6 +3415,26 @@ pub fn read_texts_with_imported(
     terrain_json: Option<&str>,
     imported_index: Option<&str>,
 ) -> NeededMedia {
+    read_texts_with_code(
+        config,
+        properties_json,
+        scene_json,
+        screens_json,
+        None,
+        terrain_json,
+        imported_index,
+    )
+}
+
+pub fn read_texts_with_code(
+    config: &GameConfig,
+    properties_json: Option<&str>,
+    scene_json: Option<&str>,
+    screens_json: Option<&str>,
+    code_json: Option<&str>,
+    terrain_json: Option<&str>,
+    imported_index: Option<&str>,
+) -> NeededMedia {
     let plan = ImportedPlan::new(&config.files.models, imported_index);
     let mut scratch = ErrorSink::new();
     let properties = match properties_json {
@@ -3427,10 +3447,7 @@ pub fn read_texts_with_imported(
         }
         None => Vec::new(),
     };
-    let referenced: std::collections::HashSet<&str> = parsed_screens
-        .iter()
-        .filter_map(|s| s.music.as_deref())
-        .collect();
+    let referenced = collect_referenced_music(&config.files.music, &parsed_screens, code_json);
     let scene_images = match scene_json {
         Some(text) => {
             let scene = parse_scene_json(
@@ -3450,7 +3467,7 @@ pub fn read_texts_with_imported(
         .files
         .music
         .iter()
-        .filter(|(name, _)| referenced.contains(name.as_str()))
+        .filter(|(name, _)| referenced.contains(name))
         .cloned()
         .collect();
     // «Текст»: два имени на один файл — файл читается один раз, под первым из имён.
@@ -15073,6 +15090,25 @@ fn validate_unused_sounds(
     }
 }
 
+fn collect_referenced_music(
+    music: &[(String, String)],
+    parsed_screens: &[ParsedScreen],
+    code_json: Option<&str>,
+) -> std::collections::HashSet<String> {
+    let mut referenced: std::collections::HashSet<String> = parsed_screens
+        .iter()
+        .filter_map(|s| s.music.clone())
+        .collect();
+    if let Some(code) = code_json {
+        for (name, _) in music {
+            if code_mentions_word(code, name) {
+                referenced.insert(name.clone());
+            }
+        }
+    }
+    referenced
+}
+
 /// «Звук» → «Загрузка и проверка»: unlike an unused sound, an
 /// unreferenced track isn't read or checked by anything, so its warning names that consequence
 /// rather than just "declared but unused".
@@ -15087,7 +15123,7 @@ fn validate_unreferenced_tracks(
                 "game.json",
                 &format!("files → music → {name}"),
                 format!(
-                    "трек \"{name}\" объявлен, но его не называет ни один экран: он не прочитан и потому не проверен; сославшись на него, проверку придётся проходить заново"
+                    "трек \"{name}\" объявлен, но его не называет ни один экран и не упоминает код игры: он не прочитан и потому не проверен; сославшись на него, проверку придётся проходить заново"
                 ),
             );
         }
@@ -15669,6 +15705,7 @@ pub fn load_rest_with_motions(
     let image_names: Vec<String> = config.files.images.iter().map(|d| d.name.clone()).collect();
     let parser = object_parser(config.files.images.clone());
     let sound_names: Vec<String> = config.files.sounds.iter().map(|(n, _)| n.clone()).collect();
+    let music_names: Vec<String> = config.files.music.iter().map(|(n, _)| n.clone()).collect();
     let declared_functions: Option<Vec<String>> = match (&config.files.code, code_json) {
         (Some(path), None) => {
             errors.push(
@@ -15691,6 +15728,7 @@ pub fn load_rest_with_motions(
                 &properties,
                 &image_names,
                 &sound_names,
+                &music_names,
                 &mut check_rng,
                 &mut check_messages,
                 &tables_json,
@@ -15767,10 +15805,8 @@ pub fn load_rest_with_motions(
     // «Звук» → «Загрузка и проверка»: captured from the raw parse,
     // before `resolve_screens` resolves each screen's `music` name, so an unknown or malformed
     // name still counts as "referenced" here — its own error comes from `resolve_music` regardless.
-    let referenced_music: std::collections::HashSet<String> = parsed_screens
-        .iter()
-        .filter_map(|s| s.music.clone())
-        .collect();
+    let referenced_music =
+        collect_referenced_music(&config.files.music, &parsed_screens, code_json);
     if !skip_media_validation {
         validate_music_files(
             &config.files.music,
@@ -16119,6 +16155,7 @@ pub fn load_rest_with_motions(
         config.files.code.clone().unwrap_or_default(),
         image_names,
         sound_names,
+        music_names,
         start_is_live,
         tables_json,
         parser,

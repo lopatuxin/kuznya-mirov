@@ -3822,6 +3822,10 @@ fn defeat_screen_stats_countup_record_retry_and_upgrades_stub_flow() {
         .iter()
         .position(|n| n == "cauldron_pour")
         .expect("звук cauldron_pour не найден");
+    let s_lose = sound_names
+        .iter()
+        .position(|n| n == "level_lose")
+        .expect("звук level_lose не найден");
 
     let mut state = ScreenState::new(game_screen_id);
     let mut queue = UiQueue::default();
@@ -3964,18 +3968,35 @@ fn defeat_screen_stats_countup_record_retry_and_upgrades_stub_flow() {
     // Обрушаем домик и ждём ровно до появления экрана поражения
     game.world.set_number(hut_id, p_hp, 0.0);
     let mut opened = false;
+    let mut saw_lose_sound = false;
     for _ in 0..240 {
         step_frame(&mut queue, &mut mouse, &mut runner, &mut game, &mut state);
+        if game.sound_window().mark(s_lose) {
+            saw_lose_sound = true;
+        }
         if game.world.flag(hut_id, p_run_over) {
             opened = true;
             break;
         }
+        assert!(
+            !saw_lose_sound,
+            "звук поражения не должен звучать до открытия окна поражения"
+        );
         assert!(
             !has_panel_image(&game, &state, "defeat_panel"),
             "экран поражения не должен появляться раньше окончания паузы на развалинах"
         );
     }
     assert!(opened, "экран поражения не открылся после развалин");
+    assert!(
+        saw_lose_sound,
+        "при открытии окна поражения должен звучать level_lose"
+    );
+    assert_eq!(
+        game.sound_window().music(),
+        None,
+        "при поражении боевая музыка должна молчать"
+    );
 
     // На старте показа окна: боевой HUD скрыт, доска поражения и две кнопки видны, значка «Рекорд!» на 1-м забеге нет
     assert!(!has_panel_image(&game, &state, "wave_plaque"));
@@ -5431,6 +5452,116 @@ fn background_music_switches_between_menu_and_battle_and_respects_volume_setting
         Some(game_music),
         "в бою должен включиться трек game"
     );
+
+    let p_hut = prop(&game, "hut");
+    let p_hp = prop(&game, "hp");
+    let p_paused = prop(&game, "paused");
+    let p_wave = prop(&game, "wave");
+    let p_wave_rem = prop(&game, "wave_remaining");
+    let p_wave_pause = prop(&game, "wave_pause");
+    let p_wolf = prop(&game, "wolf");
+    let p_run_won = prop(&game, "run_won");
+    let game_settings_id = screen_id_by_name(&screens, "game_settings");
+    let hut_id = game
+        .world
+        .ids()
+        .find(|&id| game.world.flag(id, p_hut))
+        .expect("хижина");
+
+    // Обрушение дома глушит боевую музыку; пауза и переход в настройки во время обрушения её не возвращают
+    game.world.set_number(hut_id, p_hp, 0.0);
+    game.step(StepInput::empty());
+    screens::write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        None,
+        "при обрушении дома боевая музыка должна стихнуть"
+    );
+
+    game.run_screen_function("toggle_pause", None, "test");
+    assert!(
+        game.world.flag(hut_id, p_paused),
+        "во время обрушения хижины пауза должна работать"
+    );
+
+    screens::apply_command(
+        screens::ButtonCommand::ShowScreen(game_settings_id),
+        &mut game,
+        &screens,
+        &mut state,
+    );
+    screens::write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        None,
+        "настройки во время обрушения хижины не должны возвращать боевую музыку"
+    );
+
+    screens::apply_command(
+        screens::ButtonCommand::Resume,
+        &mut game,
+        &screens,
+        &mut state,
+    );
+    screens::write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        None,
+        "возврат из настроек во время паузы при обрушении хижины должен сразу сохранять тишину"
+    );
+    game.run_screen_function("toggle_pause", None, "test");
+
+    // Повторный забег возвращает боевую музыку
+    game.run_screen_function("restart_run", None, "test");
+    screens::write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        Some(game_music),
+        "restart_run должен снова включить боевую музыку"
+    );
+
+    // Победа в уровне глушит боевую музыку
+    game.world.set_number(hut_id, p_wave, 5.0);
+    game.world.set_number(hut_id, p_wave_rem, 0.0);
+    game.world.set_number(hut_id, p_wave_pause, 0.0);
+    let live_ids: Vec<u32> = game
+        .world
+        .ids()
+        .filter(|&id| game.world.flag(id, p_wolf))
+        .collect();
+    for id in live_ids {
+        game.world.set_number(id, p_hp, 0.0);
+    }
+    for _ in 0..160 {
+        game.step(StepInput::empty());
+        if game.world.flag(hut_id, p_run_won) {
+            break;
+        }
+    }
+    assert!(
+        game.world.flag(hut_id, p_run_won),
+        "должна наступить победа"
+    );
+    screens::write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        None,
+        "при победе боевая музыка должна стихнуть"
+    );
+
+    // Переход в улучшения сбрасывает тишину и включает музыку меню
+    screens::apply_command(
+        screens::ButtonCommand::ShowScreen(upgrades_id),
+        &mut game,
+        &screens,
+        &mut state,
+    );
+    screens::write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        Some(menu_music),
+        "в улучшениях после победы должна играть музыка меню"
+    );
 }
 
 #[test]
@@ -5812,6 +5943,14 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
     let p_anim_frame = prop(&game, "anim_frame");
     let p_wolf_id = prop(&game, "wolf_id");
 
+    let boss_inhale_sound = sound_names
+        .iter()
+        .position(|s| s == "boss_inhale")
+        .expect("звук boss_inhale");
+    let boss_blow_sound = sound_names
+        .iter()
+        .position(|s| s == "boss_blow")
+        .expect("звук boss_blow");
     let hut_hit_sound = sound_names
         .iter()
         .position(|s| s == "hut_hit")
@@ -5934,10 +6073,12 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
 
     // 2. Сценарий A: босс доходит до края зоны котла -> быстрый вдох -> порыв ветра срывает солому и бьёт шалаш
     let mut saw_inhale = false;
+    let mut saw_inhale_sound = false;
     let mut inhale_steps = 0usize;
     let mut saw_blow = false;
     let mut saw_wind_straw = false;
     let mut saw_blow_sound = false;
+    let mut saw_wood_hit_on_blow = false;
     let mut returned_to_inhale = false;
     let hut_hp_before_blow = game.world.number_like(hut_id, p_hp).unwrap();
 
@@ -5959,6 +6100,9 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
                 break;
             }
             saw_inhale = true;
+            if game.sound_window().mark(boss_inhale_sound) {
+                saw_inhale_sound = true;
+            }
             inhale_steps += 1;
             assert!(
                 game.world
@@ -5972,8 +6116,11 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
                     .image(boss_id, property::IMAGE)
                     .is_some_and(|img| image_names[img] == "boss_blow")
             );
-            if game.sound_window().mark(hut_hit_sound) {
+            if game.sound_window().mark(boss_blow_sound) {
                 saw_blow_sound = true;
+            }
+            if game.sound_window().mark(hut_hit_sound) {
+                saw_wood_hit_on_blow = true;
             }
             for id in game.world.ids() {
                 if game.world.flag(id, p_splinter)
@@ -5990,6 +6137,10 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
     }
     assert!(saw_inhale, "босс у края зоны котла должен начать вдох");
     assert!(
+        saw_inhale_sound,
+        "при вдохе босса должен звучать boss_inhale"
+    );
+    assert!(
         (60..=95).contains(&inhale_steps),
         "вдох босса должен быть быстрым (~1.3 с / 60..95 шагов), фактически {inhale_steps} шагов ({:.2} с)",
         inhale_steps as f64 / 60.0
@@ -5999,7 +6150,11 @@ fn level_one_boss_blower_inhales_blows_straw_gets_scalded_and_dies() {
         saw_wind_straw,
         "при дутье с шалаша должна срываться солома влево по ветру"
     );
-    assert!(saw_blow_sound, "при порыве ветра должен звучать hut_hit");
+    assert!(saw_blow_sound, "при порыве ветра должен звучать boss_blow");
+    assert!(
+        !saw_wood_hit_on_blow,
+        "при порыве ветра босса не должен звучать деревянный hut_hit"
+    );
     assert!(
         returned_to_inhale,
         "после дутья босс должен зайти на следующий вдох"
@@ -8249,7 +8404,10 @@ fn settings_accessible_from_battle_and_upgrades_without_losing_state() {
     let menu_music = screens.screens[menu_id].music.expect("музыка меню");
     let game_music = screens.screens[game_id].music.expect("музыка боя");
     assert_eq!(screens.screens[game_settings_id].music, Some(game_music));
-    assert_eq!(screens.screens[upgrades_settings_id].music, Some(menu_music));
+    assert_eq!(
+        screens.screens[upgrades_settings_id].music,
+        Some(menu_music)
+    );
     assert!(!screens.screens[game_settings_id].world_runs);
     assert!(!screens.screens[upgrades_settings_id].world_runs);
 
@@ -8271,37 +8429,40 @@ fn settings_accessible_from_battle_and_upgrades_without_losing_state() {
         screens::process_ui_queue(queue, mouse, game, &screens, state, viewport);
     };
 
-    let find_image_rect =
-        |img: &str, game: &Game, state: &ScreenState| -> Option<[f32; 4]> {
-            let sid = state.active();
-            let parts = screen_layout(&screens.screens[sid], sid, &game.world, state, viewport);
-            parts.into_iter().find_map(|p| {
-                let Part::Element(placed) = p else {
-                    return None;
-                };
-                let matched = match placed.element {
-                    Element::Panel {
-                        fill: PanelFill::Fixed(Fill::Image { image, .. }),
-                        ..
-                    } => image_names[*image] == img,
-                    Element::Button {
-                        fill: Fill::Image { image, .. },
-                        ..
-                    } => image_names[*image] == img,
-                    Element::Switch {
-                        setting, on, off, ..
-                    } => {
-                        let active_fill = if state.toggle_is_on(*setting) { on } else { off };
-                        matches!(active_fill, Fill::Image { image, .. } if image_names[*image] == img)
-                    }
-                    Element::Slider { track, .. } => {
-                        matches!(track, Some(Fill::Image { image, .. }) if image_names[*image] == img)
-                    }
-                    _ => false,
-                };
-                matched.then_some(placed.rect)
-            })
-        };
+    let find_image_rect = |img: &str, game: &Game, state: &ScreenState| -> Option<[f32; 4]> {
+        let sid = state.active();
+        let parts = screen_layout(&screens.screens[sid], sid, &game.world, state, viewport);
+        parts.into_iter().find_map(|p| {
+            let Part::Element(placed) = p else {
+                return None;
+            };
+            let matched = match placed.element {
+                Element::Panel {
+                    fill: PanelFill::Fixed(Fill::Image { image, .. }),
+                    ..
+                } => image_names[*image] == img,
+                Element::Button {
+                    fill: Fill::Image { image, .. },
+                    ..
+                } => image_names[*image] == img,
+                Element::Switch {
+                    setting, on, off, ..
+                } => {
+                    let active_fill = if state.toggle_is_on(*setting) {
+                        on
+                    } else {
+                        off
+                    };
+                    matches!(active_fill, Fill::Image { image, .. } if image_names[*image] == img)
+                }
+                Element::Slider { track, .. } => {
+                    matches!(track, Some(Fill::Image { image, .. }) if image_names[*image] == img)
+                }
+                _ => false,
+            };
+            matched.then_some(placed.rect)
+        })
+    };
 
     let rects_overlap = |a: [f32; 4], b: [f32; 4]| -> bool {
         a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1]
@@ -8309,7 +8470,9 @@ fn settings_accessible_from_battle_and_upgrades_without_losing_state() {
 
     queue.push_key_down("Enter");
     queue.push_key_up("Enter");
-    screens::process_ui_queue(&mut queue, &mut mouse, &mut game, &screens, &mut state, viewport);
+    screens::process_ui_queue(
+        &mut queue, &mut mouse, &mut game, &screens, &mut state, viewport,
+    );
     assert_eq!(state.active(), game_id);
 
     let wave_rect = find_image_rect("wave_plaque", &game, &state).expect("плашка волн");
@@ -8445,7 +8608,9 @@ fn settings_accessible_from_battle_and_upgrades_without_losing_state() {
     assert_eq!(state.active(), game_settings_id);
     queue.push_key_down("Escape");
     queue.push_key_up("Escape");
-    screens::process_ui_queue(&mut queue, &mut mouse, &mut game, &screens, &mut state, viewport);
+    screens::process_ui_queue(
+        &mut queue, &mut mouse, &mut game, &screens, &mut state, viewport,
+    );
     assert_eq!(state.active(), game_id);
 
     click_at(
@@ -8468,7 +8633,9 @@ fn settings_accessible_from_battle_and_upgrades_without_losing_state() {
     assert_eq!(state.active(), game_settings_id);
     queue.push_key_down("Escape");
     queue.push_key_up("Escape");
-    screens::process_ui_queue(&mut queue, &mut mouse, &mut game, &screens, &mut state, viewport);
+    screens::process_ui_queue(
+        &mut queue, &mut mouse, &mut game, &screens, &mut state, viewport,
+    );
     assert_eq!(state.active(), game_id);
     assert!(game.world.flag(hut_id, p_paused));
     assert!(game.time_is_stopped());
@@ -8485,7 +8652,8 @@ fn settings_accessible_from_battle_and_upgrades_without_losing_state() {
     assert_eq!(state.active(), upgrades_id);
     let upg_settings_rect =
         find_image_rect("settings_btn", &game, &state).expect("кнопка настроек в улучшениях");
-    let upg_coin_no_fang = find_image_rect("coin_plaque", &game, &state).expect("монеты без клыков");
+    let upg_coin_no_fang =
+        find_image_rect("coin_plaque", &game, &state).expect("монеты без клыков");
     assert!(!rects_overlap(upg_coin_no_fang, upg_settings_rect));
 
     game.world.set_flag(hut_id, p_show_fangs, true);
@@ -8529,8 +8697,20 @@ fn settings_accessible_from_battle_and_upgrades_without_losing_state() {
 
 #[test]
 fn level_two_torch_wolves_ignite_wall_and_armored_rammers_resist_and_disrupt_traps() {
-    let (mut game, _screens, warnings, image_names) = load_three_pigs();
+    let (mut game, _screens, warnings, image_names, sound_names) = load_three_pigs_full();
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
+    let s_hut_hit = sound_names
+        .iter()
+        .position(|s| s == "hut_hit")
+        .expect("звук hut_hit");
+    let s_hut_hit_heavy = sound_names
+        .iter()
+        .position(|s| s == "hut_hit_heavy")
+        .expect("звук hut_hit_heavy");
+    let s_hut_hit_fire = sound_names
+        .iter()
+        .position(|s| s == "hut_hit_fire")
+        .expect("звук hut_hit_fire");
 
     let p_hut = prop(&game, "hut");
     let p_pig = prop(&game, "pig");
@@ -8683,14 +8863,24 @@ fn level_two_torch_wolves_ignite_wall_and_armored_rammers_resist_and_disrupt_tra
     game.world.set_number(tid, p_hp, 200.0);
 
     let mut saw_torch_attack = false;
+    let mut saw_torch_fire_sound = false;
+    let mut saw_plain_hit_on_lit_torch = false;
     let mut saw_wall_fire = false;
     let mut wall_fire_frames = BTreeSet::new();
+    game.sound_window_mut().clear_marks();
     for _ in 0..300 {
         game.world.set_number(pig_id, p_shoot_cd, 9.0);
         game.world.set_vec2(rid, property::POSITION, [30.0, 9.0]);
+        game.sound_window_mut().clear_marks();
         game.step(StepInput::empty());
         if let Some(error) = game.code_error() {
             panic!("ошибка Lua при атаке факелом: {}", error.message);
+        }
+        if game.sound_window().mark(s_hut_hit_fire) {
+            saw_torch_fire_sound = true;
+        }
+        if game.sound_window().mark(s_hut_hit) {
+            saw_plain_hit_on_lit_torch = true;
         }
         if game.world.flag(tid, p_attacking)
             && game
@@ -8717,6 +8907,14 @@ fn level_two_torch_wolves_ignite_wall_and_armored_rammers_resist_and_disrupt_tra
     assert!(
         saw_torch_attack,
         "поджигатель должен перейти на wolf_torch_attack"
+    );
+    assert!(
+        saw_torch_fire_sound,
+        "удар горящего факела должен проигрывать hut_hit_fire"
+    );
+    assert!(
+        !saw_plain_hit_on_lit_torch,
+        "горящий факел не должен проигрывать обычный hut_hit"
     );
     assert!(saw_wall_fire, "удар поджигателя должен поджечь стену дома");
     assert!(
@@ -8764,11 +8962,28 @@ fn level_two_torch_wolves_ignite_wall_and_armored_rammers_resist_and_disrupt_tra
         "котёл должен потушить факел у облитого волка-поджигателя"
     );
 
+    let mut saw_doused_plain_hit = false;
+    let mut saw_doused_fire_hit = false;
     for _ in 0..240 {
         game.world.set_number(pig_id, p_shoot_cd, 9.0);
         game.world.set_vec2(rid, property::POSITION, [30.0, 9.0]);
+        game.sound_window_mut().clear_marks();
         game.step(StepInput::empty());
+        if game.sound_window().mark(s_hut_hit) {
+            saw_doused_plain_hit = true;
+        }
+        if game.sound_window().mark(s_hut_hit_fire) {
+            saw_doused_fire_hit = true;
+        }
     }
+    assert!(
+        saw_doused_plain_hit,
+        "потушенный поджигатель должен бить обычным звуком hut_hit"
+    );
+    assert!(
+        !saw_doused_fire_hit,
+        "потушенный поджигатель не должен играть огненный hut_hit_fire"
+    );
     assert_eq!(
         game.world.number_like(hut_id, p_fire_timer),
         Some(0.0),
@@ -8892,10 +9107,19 @@ fn level_two_torch_wolves_ignite_wall_and_armored_rammers_resist_and_disrupt_tra
     game.world.set_flag(rid, p_attacking, false);
 
     let mut saw_ram_attack = false;
+    let mut saw_ram_heavy_sound = false;
+    let mut saw_ram_plain_sound = false;
     let mut first_hit_dmg = 0.0;
     for _ in 0..160 {
         game.world.set_number(pig_id, p_shoot_cd, 9.0);
+        game.sound_window_mut().clear_marks();
         game.step(StepInput::empty());
+        if game.sound_window().mark(s_hut_hit_heavy) {
+            saw_ram_heavy_sound = true;
+        }
+        if game.sound_window().mark(s_hut_hit) {
+            saw_ram_plain_sound = true;
+        }
         if game.world.flag(rid, p_attacking)
             && game
                 .world
@@ -8913,6 +9137,14 @@ fn level_two_torch_wolves_ignite_wall_and_armored_rammers_resist_and_disrupt_tra
     assert!(
         saw_ram_attack,
         "таранщик у стены должен перейти на wolf_rammer_attack"
+    );
+    assert!(
+        saw_ram_heavy_sound,
+        "удар таранщика должен проигрывать тяжёлый hut_hit_heavy"
+    );
+    assert!(
+        !saw_ram_plain_sound,
+        "удар таранщика не должен проигрывать обычный hut_hit"
     );
     let expected_first = (ram_base_dmg * 1.5).round();
     assert!(

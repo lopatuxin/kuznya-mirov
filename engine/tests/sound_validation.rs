@@ -4,7 +4,7 @@
 //! `prestart_validation.rs` and `screens_validation.rs`, which cover everything else.
 
 use engine::data::error::LoadFailure;
-use engine::data::load::{MusicVerdict, load_rest, read_entry};
+use engine::data::load::{MusicVerdict, load_rest, read_entry, read_texts_with_code};
 
 /// Builds `game.json` with `files_extra` spliced right after `"fonts":{}` in the `files` block —
 /// e.g. `,"sounds":{"eat":"sounds/eat.wav"}` — so each test only has to name the one table shape
@@ -947,4 +947,81 @@ fn a_game_without_any_sound_tables_loads_with_no_errors_and_no_sound_warnings() 
     )
     .expect("игра без звука должна грузиться, как и раньше");
     assert_eq!(warnings, Vec::new(), "{warnings:?}");
+}
+
+#[test]
+fn code_only_music_track_is_requested_by_read_texts_and_validated_without_warning() {
+    let game = game_json(
+        r#","code":"code.lua","music":{"boss":"music/boss.mp3","unused":"music/unused.mp3"}"#,
+    );
+    let code = r#"
+function tick_world()
+  set_music("boss")
+end
+"#;
+    let (config, _entry_warnings) = read_entry(&game).expect("game.json должен разбираться");
+    let needed = read_texts_with_code(
+        &config,
+        Some(PROPS_EMPTY),
+        Some(SCENE_EMPTY),
+        Some(SCREENS_MAIN),
+        Some(code),
+        None,
+        None,
+    );
+    assert_eq!(
+        needed.music,
+        vec![("boss".to_string(), "music/boss.mp3".to_string())],
+        "read_texts_with_code должен включать треки из set_music и пропускать неиспользуемые"
+    );
+
+    let (config_missing, _) = read_entry(&game).expect("game.json");
+    let LoadFailure { errors, .. } = load_rest(
+        &game,
+        config_missing,
+        Some(PROPS_EMPTY),
+        Some(SCENE_EMPTY),
+        Some(RULES_EMPTY),
+        Some(SCREENS_MAIN),
+        &[],
+        &[],
+        &[("boss".to_string(), MusicVerdict::Missing)],
+        &[],
+        Some(code),
+        false,
+    )
+    .expect_err("пропавший трек из set_music должен падать до запуска");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.message.contains("boss.mp3") && e.message.contains("не найден")),
+        "{errors:?}"
+    );
+
+    let (config_ok, _) = read_entry(&game).expect("game.json");
+    let (_game, _screens, warnings, _images) = load_rest(
+        &game,
+        config_ok,
+        Some(PROPS_EMPTY),
+        Some(SCENE_EMPTY),
+        Some(RULES_EMPTY),
+        Some(SCREENS_MAIN),
+        &[],
+        &[],
+        &[("boss".to_string(), MusicVerdict::Ok)],
+        &[],
+        Some(code),
+        false,
+    )
+    .expect("рабочий трек из set_music должен загрузиться");
+    assert!(
+        !warnings.iter().any(|w| w.message.contains("boss")),
+        "упомянутый в коде трек не должен вызывать предупреждение: {warnings:?}"
+    );
+    assert!(
+        warnings.iter().any(
+            |w| w.message.contains("unused") && w.message.contains("не называет ни один экран")
+        ),
+        "неупомянутый трек по-прежнему должен вызывать предупреждение: {warnings:?}"
+    );
 }

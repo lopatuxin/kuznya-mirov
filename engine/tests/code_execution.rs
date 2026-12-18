@@ -1450,3 +1450,176 @@ fn math_random_with_mininteger_and_maxinteger_does_not_panic() {
     game.step(StepInput::empty());
     assert!(game.code_error().is_none(), "{:?}", game.code_error());
 }
+
+#[test]
+fn set_music_overrides_screen_music_and_resets_on_screen_switch() {
+    use engine::core::screens::{ButtonCommand, ScreenState, apply_command, write_sound_frame};
+    use engine::data::load::{MusicVerdict, load_rest};
+
+    let game_json = r##"{
+        "name": "music-test",
+        "scene": { "width": 10, "height": 10, "background": "#000000" },
+        "random_seed": 1,
+        "max_objects": 16,
+        "start_screen": "game",
+        "files": {
+            "properties": "properties.json",
+            "scene": "scene.json",
+            "rules": "rules.json",
+            "screens": "screens.json",
+            "code": "code.lua",
+            "fonts": {},
+            "music": { "menu": "menu.mp3", "game": "game.mp3" }
+        }
+    }"##;
+    let props = r#"{"properties":{"actor":"flag","phase":"number"}}"#;
+    let scene = r#"{"objects":[{"position":[1,1],"size":[1,1],"actor":true,"phase":0}]}"#;
+    let rules =
+        r#"{"rules":[{"kind":"check","for":{"has":["actor"]},"do":[["run","tick_actor"]]}]}"#;
+    let screens_json = r#"{
+        "screens": [
+            { "name": "menu", "world_runs": false, "music": "menu", "keys": { "KeyQ": ["show_screen", "quiet"], "KeyM": ["toggle_sound"] }, "elements": [] },
+            { "name": "game", "world_runs": true, "music": "game", "keys": { "Escape": ["show_screen", "menu"], "KeyM": ["toggle_sound"] }, "elements": [] },
+            { "name": "quiet", "world_runs": false, "music": "menu", "on_enter": ["run", "mute_on_enter"], "elements": [] }
+        ]
+    }"#;
+    let code = r#"
+        function tick_actor(a)
+            if a.phase == 1 then
+                set_music(nil)
+            elseif a.phase == 2 then
+                set_music("menu")
+            elseif a.phase == 3 then
+                set_music("game")
+            end
+        end
+        function mute_on_enter()
+            set_music(nil)
+        end
+    "#;
+    let music_verdicts = vec![
+        ("menu".to_string(), MusicVerdict::Ok),
+        ("game".to_string(), MusicVerdict::Ok),
+    ];
+    let (config, entry_warnings) = engine::data::load::read_entry(game_json).expect("entry");
+    assert_eq!(entry_warnings, Vec::new(), "{entry_warnings:?}");
+    let (mut game, screens, warnings, _images) = load_rest(
+        game_json,
+        config,
+        Some(props),
+        Some(scene),
+        Some(rules),
+        Some(screens_json),
+        &[],
+        &[],
+        &music_verdicts,
+        &[],
+        Some(code),
+        false,
+    )
+    .expect("load_rest");
+    assert_eq!(warnings, Vec::new(), "{warnings:?}");
+
+    let mut state = ScreenState::new(screens.start_screen);
+    let menu_id = screens
+        .screens
+        .iter()
+        .position(|s| s.name == "menu")
+        .unwrap();
+    let game_id = screens
+        .screens
+        .iter()
+        .position(|s| s.name == "game")
+        .unwrap();
+    let quiet_id = screens
+        .screens
+        .iter()
+        .position(|s| s.name == "quiet")
+        .unwrap();
+    let menu_music = screens.screens[menu_id].music.unwrap();
+    let game_music = screens.screens[game_id].music.unwrap();
+    let p_phase = game.properties.resolve("phase").unwrap();
+
+    write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(game.sound_window().music(), Some(game_music));
+
+    game.world.set_number(0, p_phase, 1.0);
+    game.step(StepInput::empty());
+    write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        None,
+        "set_music(nil) должен заглушить музыку"
+    );
+
+    game.world.set_number(0, p_phase, 0.0);
+    game.step(StepInput::empty());
+    write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        None,
+        "тишина держится на следующих шагах"
+    );
+
+    game.world.set_number(0, p_phase, 2.0);
+    game.step(StepInput::empty());
+    write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        Some(menu_music),
+        "set_music(\"menu\") переключает трек"
+    );
+
+    game.world.set_number(0, p_phase, 3.0);
+    game.step(StepInput::empty());
+    write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        Some(game_music),
+        "set_music(\"game\") возвращает боевой трек"
+    );
+
+    game.world.set_number(0, p_phase, 1.0);
+    game.step(StepInput::empty());
+    write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(game.sound_window().music(), None);
+
+    apply_command(
+        ButtonCommand::ShowScreen(menu_id),
+        &mut game,
+        &screens,
+        &mut state,
+    );
+    write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        Some(menu_music),
+        "переход на экран сбрасывает переопределение"
+    );
+
+    apply_command(
+        ButtonCommand::ShowScreen(quiet_id),
+        &mut game,
+        &screens,
+        &mut state,
+    );
+    write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        None,
+        "on_enter нового экрана может снова переопределить музыку"
+    );
+
+    apply_command(
+        ButtonCommand::NewGame(game_id, None),
+        &mut game,
+        &screens,
+        &mut state,
+    );
+    write_sound_frame(&mut game, &screens, &state);
+    assert_eq!(
+        game.sound_window().music(),
+        Some(game_music),
+        "new_game возвращает музыку стартового боевого экрана"
+    );
+}

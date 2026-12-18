@@ -18,19 +18,29 @@ function resolveFfmpegPath() {
 }
 const ffmpegPath = resolveFfmpegPath();
 
-// Звуки «Трёх поросят»: натяжение и выстрел — из `pig_shoot_v4.mp4`, глухой удар по волку —
-// из сухого импульса `wolf_run.mp4`, удар волка по хижине — тяжёлый деревянный толчок с сухим
-// хрустом щепок и соломы, кипение и опрокидывание котла — из `cauldron_pour_v2.mp4`,
-// обрушение соломенной хижины — из `hut_collapse_v1.mp4`.
+// Звуки «Трёх поросят»: натяжение и выстрел — из `pig_shoot_v4.mp4` и `pig_bow_far_v1.mp4`,
+// глухой удар по волку — из сухого импульса `wolf_run.mp4`, удары волков по хижине — живые
+// удары по дереву и огню из `brute_attack_v3.mp4`, `brute_attack.mp4` и `wolf_torch_attack.mp4`,
+// вдох и порыв ветра босса — из `boss_blow.mp4`, кипение и опрокидывание котла — из
+// `cauldron_pour_v2.mp4`, обрушение соломенной хижины — из `hut_collapse_v1.mp4`, фанфары победы
+// и поражения — из `music/level_win_raw.mp3` и `music/level_lose_raw.mp3`.
 // Запуск: `node art/three-pigs/sounds.mjs` из корня репозитория.
 
 const RATE = 44100;
+const MAX_WAV_SEC = 5;
+const MAX_WAV_SAMPLES = MAX_WAV_SEC * RATE;
 const here = dirname(fileURLToPath(import.meta.url));
 const pigVideo = resolve(here, "pig/raw/pig_shoot_v4.mp4");
 const pigBowVideo = resolve(here, "pig/raw/pig_bow_far_v1.mp4");
 const wolfRunVideo = resolve(here, "wolf/raw/wolf_run.mp4");
+const bruteHitLightVideo = resolve(here, "wolf-brute/raw/brute_attack_v3.mp4");
+const bruteHitHeavyVideo = resolve(here, "wolf-brute/raw/brute_attack.mp4");
+const torchAttackVideo = resolve(here, "wolf-torch/raw/wolf_torch_attack.mp4");
+const bossBlowVideo = resolve(here, "boss/raw/boss_blow.mp4");
 const cauldronPourVideo = resolve(here, "cauldron/raw/cauldron_pour_v2.mp4");
 const hutCollapseVideo = resolve(here, "straw-hut/raw/hut_collapse_v1.mp4");
+const levelWinAudio = resolve(here, "music/level_win_raw.mp3");
+const levelLoseAudio = resolve(here, "music/level_lose_raw.mp3");
 const outDir = resolve(here, "../../games/three-pigs/sounds");
 
 function makeRng(seed) {
@@ -202,11 +212,24 @@ function shapeAndNormalize(samples, { peak, fadeInSec, fadeOutSec, softClip = 0 
     const a = Math.abs(s);
     if (a > maxAbs) maxAbs = a;
   }
-  const scale = maxAbs > 0 ? peak / maxAbs : 1;
+  if (maxAbs === 0) {
+    throw new Error("Нельзя нормализовать тишину: выбранный фрагмент не содержит сигнала");
+  }
+  const scale = peak / maxAbs;
   for (let i = 0; i < out.length; i++) {
     out[i] *= scale;
   }
   return applyFades(out, fadeInSec, fadeOutSec);
+}
+
+function trimAndNormalize(mediaPath, { start, end, highpassHz, atempo = 0, peak, fadeInSec, fadeOutSec }) {
+  const filters = [`atrim=start=${start}:end=${end}`, "asetpts=PTS-STARTPTS"];
+  if (atempo > 0) {
+    filters.push(`atempo=${atempo}`);
+  }
+  filters.push(`highpass=f=${highpassHz}`);
+  const raw = extractMonoFloat(mediaPath, ["-af", filters.join(",")]);
+  return shapeAndNormalize(raw, { peak, fadeInSec, fadeOutSec });
 }
 
 function makeSlingshotStretch(track) {
@@ -242,32 +265,70 @@ function makeWolfHit(runTrack) {
   return shapeAndNormalize(dull, { peak: 0.36, fadeInSec: 0.005, fadeOutSec: 0.035 });
 }
 
-function makeHutHit(runTrack) {
-  // Удар волка по соломенно-деревянной хижине: плотный толчок в доски плюс сухой хруст щепок и соломы.
-  const out = new Float64Array(Math.round(0.215 * RATE));
-  const baseThump = sliceAudio(runTrack, 1.332, 1.400);
-  const heavyBase = biquadLowpass(highpass(resampleRate(baseThump, 0.65), 48), 400);
-  mixInto(out, heavyBase, 0, 1.2);
-  addLowThump(out, { at: 0.006, dur: 0.125, fStart: 130, fEnd: 60, curve: 5.8, amp: 0.36, decay: 0.036, attack: 0.004 });
+function makeHutHit(videoPath) {
+  // Живой плотный удар обычного волка по деревянной стене хижины из `brute_attack_v3.mp4`
+  // (чистый деревянный удар без рычания, 1.04..1.42 с).
+  return trimAndNormalize(videoPath, {
+    start: 1.04,
+    end: 1.42,
+    highpassHz: 50,
+    peak: 0.74,
+    fadeInSec: 0.004,
+    fadeOutSec: 0.055,
+  });
+}
 
-  const board = biquadBandpass(makeNoiseBurst({ dur: 0.055, attack: 0.001, decay: 0.013, seed: 51 }), 420, 2.1);
-  mixInto(out, board, 0.003, 1.3);
+function makeHutHitHeavy(videoPath) {
+  // Живой тяжёлый сокрушительный удар большого волка и таранщика по дому с треском щепок
+  // из `brute_attack.mp4` (чистый удар без рычания, 1.08..1.72 с).
+  return trimAndNormalize(videoPath, {
+    start: 1.08,
+    end: 1.72,
+    highpassHz: 42,
+    peak: 0.84,
+    fadeInSec: 0.004,
+    fadeOutSec: 0.09,
+  });
+}
 
-  const cracks = [
-    { at: 0.006, hz: 1500, q: 1.5, decay: 0.010, gain: 0.82, seed: 61 },
-    { at: 0.021, hz: 2200, q: 1.8, decay: 0.009, gain: 0.62, seed: 62 },
-    { at: 0.039, hz: 2650, q: 2.0, decay: 0.009, gain: 0.48, seed: 63 },
-    { at: 0.056, hz: 1750, q: 1.5, decay: 0.014, gain: 0.38, seed: 64 },
-  ];
-  for (const c of cracks) {
-    const layer = biquadBandpass(makeNoiseBurst({ dur: 0.06, attack: 0.0008, decay: c.decay, seed: c.seed }), c.hz, c.q);
-    mixInto(out, layer, c.at, c.gain);
-  }
+function makeHutHitFire(videoPath) {
+  // Живой огненный замах и треск факела волка-поджигателя из `wolf_torch_attack.mp4`
+  // (0.78..1.34 с, без голоса).
+  return trimAndNormalize(videoPath, {
+    start: 0.78,
+    end: 1.34,
+    highpassHz: 75,
+    peak: 0.74,
+    fadeInSec: 0.006,
+    fadeOutSec: 0.07,
+  });
+}
 
-  const straw = biquadLowpass(highpass(makeNoiseBurst({ dur: 0.14, attack: 0.008, decay: 0.038, seed: 74 }), 1350), 4400);
-  mixInto(out, straw, 0.012, 0.25);
+function makeBossInhale(videoPath) {
+  // Живой глубокий вдох Волка-Сдувателя из `boss_blow.mp4` (0.58..1.86 с, ~1.28 с — в такт
+  // 1.33-секундной анимации вдоха босса).
+  return trimAndNormalize(videoPath, {
+    start: 0.58,
+    end: 1.86,
+    highpassHz: 60,
+    peak: 0.70,
+    fadeInSec: 0.04,
+    fadeOutSec: 0.08,
+  });
+}
 
-  return shapeAndNormalize(biquadLowpass(out, 3700), { peak: 0.62, fadeInSec: 0.002, fadeOutSec: 0.04 });
+function makeBossBlow(videoPath) {
+  // Живой мощный порыв ветра Волка-Сдувателя из `boss_blow.mp4` (1.96..3.76 с, ускорен на 1.2x
+  // до ~1.50 с — ровно в темпе 1.52-секундной анимации дутья).
+  return trimAndNormalize(videoPath, {
+    start: 1.96,
+    end: 3.76,
+    atempo: 1.2,
+    highpassHz: 45,
+    peak: 0.82,
+    fadeInSec: 0.02,
+    fadeOutSec: 0.14,
+  });
 }
 
 function applyEqualPowerFades(samples, fadeInSec, fadeOutSec) {
@@ -337,33 +398,30 @@ function makeUpgradeBuy() {
   return shapeAndNormalize(out, { peak: 0.65, fadeInSec: 0.002, fadeOutSec: 0.04 });
 }
 
-function makeLevelWin() {
-  // Тёплая сказочная фанфара победы в уровне: мягкий барабанный удар и восходящий мажорный аккорд C5–E5–G5–C6.
-  const len = Math.round(RATE * 0.92);
-  const out = new Float64Array(len);
-  addLowThump(out, { at: 0, dur: 0.14, fStart: 150, fEnd: 78, curve: 4.5, amp: 0.28, decay: 0.045, attack: 0.003 });
-  const notes = [
-    { at: 0.02, hz: 523.25, dur: 0.24, amp: 0.34 },
-    { at: 0.13, hz: 659.25, dur: 0.24, amp: 0.36 },
-    { at: 0.24, hz: 783.99, dur: 0.28, amp: 0.40 },
-    { at: 0.36, hz: 1046.5, dur: 0.54, amp: 0.48 },
-    { at: 0.36, hz: 659.25, dur: 0.50, amp: 0.22 },
-    { at: 0.36, hz: 783.99, dur: 0.50, amp: 0.24 },
-  ];
-  for (const n of notes) {
-    const start = Math.round(n.at * RATE);
-    const count = Math.min(len - start, Math.round(n.dur * RATE));
-    for (let i = 0; i < count; i++) {
-      const t = i / RATE;
-      const env = Math.min(1, t / 0.008) * Math.exp(-t / (n.dur * 0.52));
-      const tone =
-        Math.sin(2 * Math.PI * n.hz * t) * 0.65 +
-        Math.sin(2 * Math.PI * n.hz * 2 * t) * 0.25 +
-        Math.sin(2 * Math.PI * n.hz * 3 * t) * 0.10;
-      out[start + i] += n.amp * env * tone;
-    }
-  }
-  return shapeAndNormalize(biquadLowpass(out, 5200), { peak: 0.72, fadeInSec: 0.004, fadeOutSec: 0.12 });
+function makeLevelWin(audioPath) {
+  // Классическая трубная фанфара победы из `music/level_win_raw.mp3` (финальная каденция
+  // 16.46..21.15 с, 4.69 с — укладывается в лимит 5 с для WAV).
+  return trimAndNormalize(audioPath, {
+    start: 16.46,
+    end: 21.15,
+    highpassHz: 45,
+    peak: 0.78,
+    fadeInSec: 0.008,
+    fadeOutSec: 0.15,
+  });
+}
+
+function makeLevelLose(audioPath) {
+  // Классическая медная отбивка поражения из `music/level_lose_raw.mp3` (нисходящая финальная
+  // фраза 32.42..36.95 с, 4.53 с — укладывается в лимит 5 с для WAV).
+  return trimAndNormalize(audioPath, {
+    start: 32.42,
+    end: 36.95,
+    highpassHz: 45,
+    peak: 0.78,
+    fadeInSec: 0.02,
+    fadeOutSec: 0.15,
+  });
 }
 
 function makeTrapSnap() {
@@ -437,18 +495,28 @@ const files = {
   "bow_draw.wav": makeBowDraw(pigBowTrack),
   "bow_shoot.wav": makeBowShoot(pigBowTrack),
   "wolf_hit.wav": makeWolfHit(runTrack),
-  "hut_hit.wav": makeHutHit(runTrack),
+  "hut_hit.wav": makeHutHit(bruteHitLightVideo),
+  "hut_hit_heavy.wav": makeHutHitHeavy(bruteHitHeavyVideo),
+  "hut_hit_fire.wav": makeHutHitFire(torchAttackVideo),
+  "boss_inhale.wav": makeBossInhale(bossBlowVideo),
+  "boss_blow.wav": makeBossBlow(bossBlowVideo),
   "cauldron_boil.wav": makeCauldronBoil(cauldronPourVideo),
   "cauldron_pour.wav": makeCauldronPour(cauldronPourVideo),
   "hut_collapse.wav": makeHutCollapse(hutCollapseVideo),
   "upgrade_buy.wav": makeUpgradeBuy(),
-  "level_win.wav": makeLevelWin(),
+  "level_win.wav": makeLevelWin(levelWinAudio),
+  "level_lose.wav": makeLevelLose(levelLoseAudio),
   "trap_snap.wav": makeTrapSnap(),
   "crit_hit.wav": makeCritHit(runTrack),
 };
 
 mkdirSync(outDir, { recursive: true });
 for (const [name, samples] of Object.entries(files)) {
+  if (samples.length > MAX_WAV_SAMPLES) {
+    throw new Error(
+      `${name}: длительность ${(samples.length / RATE).toFixed(3)}с превышает лимит движка ${MAX_WAV_SEC}с`,
+    );
+  }
   const wav = encodeWav(samples);
   writeFileSync(resolve(outDir, name), wav);
   console.log(`${name}: ${(samples.length / RATE).toFixed(3)}s, ${wav.length} bytes`);

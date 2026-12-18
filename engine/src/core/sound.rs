@@ -17,6 +17,7 @@ const HEADER_LEN: usize = 4;
 /// the guard, not a convention that a rule could get around.
 pub struct SoundMarks<'a> {
     marks: &'a mut [i32],
+    music_override: &'a mut Option<Option<MusicId>>,
 }
 
 impl SoundMarks<'_> {
@@ -28,11 +29,18 @@ impl SoundMarks<'_> {
         }
     }
 
+    pub fn set_music(&mut self, music: Option<MusicId>) {
+        *self.music_override = Some(music);
+    }
+
     /// A fresh, shorter-lived handle onto the same marks — «Код игры»: `code::Runner::run` takes
     /// its own `SoundMarks` by value, so a call site holding one by `&mut` re-borrows it this way
     /// rather than moving the original out.
     pub fn reborrow(&mut self) -> SoundMarks<'_> {
-        SoundMarks { marks: self.marks }
+        SoundMarks {
+            marks: self.marks,
+            music_override: self.music_override,
+        }
     }
 }
 
@@ -44,6 +52,7 @@ impl SoundMarks<'_> {
 #[derive(Debug)]
 pub struct SoundWindow {
     cells: Vec<i32>,
+    music_override: Option<Option<MusicId>>,
 }
 
 impl SoundWindow {
@@ -53,7 +62,10 @@ impl SoundWindow {
         cells[MUSIC_INDEX] = -1;
         cells[MUSIC_VOLUME_INDEX] = i32::from(MAX_VOLUME);
         cells[SOUND_VOLUME_INDEX] = i32::from(MAX_VOLUME);
-        SoundWindow { cells }
+        SoundWindow {
+            cells,
+            music_override: None,
+        }
     }
 
     /// «Порядок работ за один вызов», пункт 1: clears every mark at the start of a call, before
@@ -69,7 +81,16 @@ impl SoundWindow {
     pub fn marks(&mut self) -> SoundMarks<'_> {
         SoundMarks {
             marks: &mut self.cells[HEADER_LEN..],
+            music_override: &mut self.music_override,
         }
+    }
+
+    pub fn music_override(&self) -> Option<Option<MusicId>> {
+        self.music_override
+    }
+
+    pub fn clear_music_override(&mut self) {
+        self.music_override = None;
     }
 
     /// «Порядок работ за один вызов», пункт 5: written once per call, after the mouse and screen
@@ -188,5 +209,18 @@ mod tests {
     fn raising_an_out_of_range_id_does_not_panic() {
         let mut window = SoundWindow::new(1);
         window.marks().raise(5);
+    }
+
+    #[test]
+    fn music_override_persists_across_clear_marks_until_cleared() {
+        let mut window = SoundWindow::new(2);
+        assert_eq!(window.music_override(), None);
+        window.marks().set_music(None);
+        window.clear_marks();
+        assert_eq!(window.music_override(), Some(None));
+        window.marks().set_music(Some(3));
+        assert_eq!(window.music_override(), Some(Some(3)));
+        window.clear_music_override();
+        assert_eq!(window.music_override(), None);
     }
 }

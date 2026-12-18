@@ -2408,9 +2408,8 @@ impl Engine {
         scene_json: Option<String>,
         _rules_json: Option<String>,
         screens_json: Option<String>,
-        // «Код игры»: движок его здесь не читает — принят только для единообразия с остальными
-        // текстами второго захода; `load()` читает его по-настоящему.
-        _code_json: Option<String>,
+        // «Код игры»: используется здесь для отбора треков `files.music`, которые вызывает `set_music`.
+        code_json: Option<String>,
         // «Свет и материалы»: текст файла рельефа — из него берутся пути масок покрытий.
         terrain_json: Option<String>,
         imported_index: Option<String>,
@@ -2418,11 +2417,12 @@ impl Engine {
         let Some(config) = self.pending_config.peek() else {
             return js_needed_media_ok(&NeededMedia::default(), &[]);
         };
-        let needed = load::read_texts_with_imported(
+        let needed = load::read_texts_with_code(
             config,
             properties_json.as_deref(),
             scene_json.as_deref(),
             screens_json.as_deref(),
+            code_json.as_deref(),
             terrain_json.as_deref(),
             imported_index.as_deref(),
         );

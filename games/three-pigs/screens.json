@@ -504,6 +504,7 @@
       "name": "game_settings",
       "world_runs": false,
       "music": "game",
+      "on_enter": ["run", "on_enter_game_settings"],
       "keys": {
         "Escape": ["resume"]
       },
